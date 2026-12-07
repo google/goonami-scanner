@@ -83,22 +83,22 @@ type frameReadWriter interface {
 }
 
 func probeCommTCP(ctx context.Context, authority string, useTLS bool, timeout time.Duration, a, b int32) (*commResult, error) {
-	conn, err := dialCommSocket(ctx, authority, useTLS, timeout)
+	conn, cleanup, err := dialCommSocket(ctx, authority, useTLS, timeout)
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
+	defer cleanup()
 
 	rw := &tcpFrameRW{r: bufio.NewReaderSize(conn, 8192), w: conn}
 	return runCommSession(rw, authority, a, b)
 }
 
 func probeCommWebSocket(ctx context.Context, authority string, useTLS bool, timeout time.Duration, a, b int32) (*commResult, error) {
-	conn, err := dialCommSocket(ctx, authority, useTLS, timeout)
+	conn, cleanup, err := dialCommSocket(ctx, authority, useTLS, timeout)
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
+	defer cleanup()
 
 	br := bufio.NewReaderSize(conn, 8192)
 	if err := performWebSocketUpgrade(br, conn, authority); err != nil {
@@ -109,9 +109,8 @@ func probeCommWebSocket(ctx context.Context, authority string, useTLS bool, time
 	return runCommSession(rw, authority, a, b)
 }
 
-func dialCommSocket(ctx context.Context, authority string, useTLS bool, timeout time.Duration) (net.Conn, error) {
-	dialCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+func dialCommSocket(ctx context.Context, authority string, useTLS bool, timeout time.Duration) (net.Conn, func(), error) {
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 
 	var (
 		dialer net.Dialer
@@ -127,23 +126,34 @@ func dialCommSocket(ctx context.Context, authority string, useTLS bool, timeout 
 				InsecureSkipVerify: true, // NOLINT
 			},
 		}
-		conn, err = tlsDialer.DialContext(dialCtx, "tcp", authority)
+		conn, err = tlsDialer.DialContext(reqCtx, "tcp", authority)
 	} else {
-		conn, err = dialer.DialContext(dialCtx, "tcp", authority)
+		conn, err = dialer.DialContext(reqCtx, "tcp", authority)
 	}
 	if err != nil {
+		cancel()
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return nil, nil, ctxErr
 		}
-		return nil, err
+		return nil, nil, err
 	}
 
-	deadline := time.Now().Add(timeout) // NOMUTANTS -- defensive socket deadline
-	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
-		deadline = ctxDeadline // NOMUTANTS -- defensive socket deadline
+	afterDone := make(chan struct{})
+	stop := context.AfterFunc(reqCtx, func() {
+		defer close(afterDone)
+		// Expire the socket strictly after reqCtx (and any parent ctx) has
+		// transitioned to done so callers checking ctx.Err() never observe
+		// an i/o timeout ahead of ctx's deadline timer.
+		_ = conn.SetDeadline(time.Unix(1, 0))
+	})
+	cleanup := func() {
+		if !stop() { // NOMUTANTS -- wait for in-flight AfterFunc goroutine before closing conn
+			<-afterDone // NOMUTANTS -- wait for in-flight AfterFunc goroutine before closing conn
+		}
+		cancel()
+		_ = conn.Close() // NOMUTANTS -- resource cleanup
 	}
-	_ = conn.SetDeadline(deadline) // NOMUTANTS -- defensive socket deadline
-	return conn, nil
+	return conn, cleanup, nil
 }
 
 func hasUnsafeHTTPByte(s string) bool {

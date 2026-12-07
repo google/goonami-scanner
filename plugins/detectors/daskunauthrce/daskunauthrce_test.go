@@ -636,6 +636,13 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 			wantErr:        context.Canceled,
 		},
 		{
+			name:           "when_context_canceled_during_raw_comm_session_aborts_immediately_and_returns_error",
+			timeoutSeconds: 10,
+			cancelOnAccept: true,
+			maxElapsed:     2 * time.Second,
+			wantErr:        context.Canceled,
+		},
+		{
 			name:           "when_raw_comm_service_with_short_ctx_deadline_hits_stalled_listener_returns_deadline_exceeded",
 			timeoutSeconds: 10,
 			ctxTimeout:     150 * time.Millisecond,
@@ -656,9 +663,6 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 			var cancel context.CancelFunc
 			if tc.cancelOnAccept {
 				ctx, cancel = context.WithCancel(t.Context())
-				t.Cleanup(cancel)
-			} else if tc.ctxTimeout > 0 {
-				ctx, cancel = context.WithTimeout(t.Context(), tc.ctxTimeout)
 				t.Cleanup(cancel)
 			}
 
@@ -688,14 +692,21 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 					}.Build(),
 				}.Build(),
 			}.Build())
-			detector, err := New(ctx, cfg)
+			detector, err := New(t.Context(), cfg)
 			if err != nil {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 			svc := newService("127.0.0.1", port, "unknown", nil, tc.sslVersions)
 
+			detectCtx := ctx
+			if tc.ctxTimeout > 0 {
+				var expCancel context.CancelFunc
+				detectCtx, expCancel = context.WithTimeout(ctx, tc.ctxTimeout)
+				defer expCancel()
+			}
+
 			start := time.Now()
-			reports, err := detector.Detect(ctx, svc)
+			reports, err := detector.Detect(detectCtx, svc)
 			elapsed := time.Since(start)
 			if elapsed > tc.maxElapsed {
 				t.Errorf("Detect() elapsed = %v, want <= %v", elapsed, tc.maxElapsed)
