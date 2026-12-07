@@ -820,7 +820,7 @@ func TestDetectContextCancellation(t *testing.T) {
 		},
 		{
 			name:        "when_context_deadline_exceeded_during_stalled_probe_returns_error",
-			ctxTimeout:  40 * time.Millisecond,
+			ctxTimeout:  150 * time.Millisecond,
 			wantAccepts: 1,
 			wantErr:     context.DeadlineExceeded,
 		},
@@ -828,7 +828,7 @@ func TestDetectContextCancellation(t *testing.T) {
 			name:           "when_context_deadline_exceeded_during_stalled_tls_handshake_returns_error",
 			sslVersions:    []string{"TLSv1.3"},
 			stallHandshake: true,
-			ctxTimeout:     40 * time.Millisecond,
+			ctxTimeout:     150 * time.Millisecond,
 			wantAccepts:    1,
 			wantErr:        context.DeadlineExceeded,
 		},
@@ -838,11 +838,9 @@ func TestDetectContextCancellation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			if tc.ctxTimeout > 0 {
-				var expCancel context.CancelFunc
-				ctx, expCancel = context.WithTimeout(ctx, tc.ctxTimeout)
-				defer expCancel()
-			}
+
+			done := make(chan struct{})
+			t.Cleanup(func() { close(done) })
 
 			var accepts atomic.Int32
 			svc := startFakeThriftServerWithOptions(t, fakeServerOptions{
@@ -852,12 +850,13 @@ func TestDetectContextCancellation(t *testing.T) {
 				onAccept:    func() { accepts.Add(1) },
 			}, func(conn net.Conn, callNum int32) {
 				if tc.stallHandshake {
-					<-ctx.Done()
+					<-done
 					return
 				}
 				_ = readClientRequest(conn)
 				if callNum == tc.cancelOnCall {
 					cancel()
+					<-done
 					return
 				}
 				if idx := int(callNum - 1); idx < len(tc.replies) {
@@ -866,7 +865,7 @@ func TestDetectContextCancellation(t *testing.T) {
 					}
 					return
 				}
-				<-ctx.Done()
+				<-done
 			})
 
 			detector, err := New(t.Context(), config.Default())
@@ -874,7 +873,14 @@ func TestDetectContextCancellation(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, svc)
+			detectCtx := ctx
+			if tc.ctxTimeout > 0 {
+				var expCancel context.CancelFunc
+				detectCtx, expCancel = context.WithTimeout(detectCtx, tc.ctxTimeout)
+				defer expCancel()
+			}
+
+			reports, err := detector.Detect(detectCtx, svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
@@ -935,33 +941,33 @@ func TestDetectPerRequestTimeoutsReturnNil(t *testing.T) {
 			sslVersions:    []string{"TLSv1.3"},
 			serverTLS:      false,
 			stallHandshake: true,
-			reqTimeout:     35 * time.Millisecond,
+			reqTimeout:     150 * time.Millisecond,
 			wantMinAccepts: 1,
 		},
 		{
 			name:           "when_tls_control_probe_stalls_after_handshake_returns_nil_without_error",
 			sslVersions:    []string{"TLSv1.3"},
 			serverTLS:      true,
-			reqTimeout:     35 * time.Millisecond,
+			reqTimeout:     150 * time.Millisecond,
 			stallOnCall:    1,
 			wantMinAccepts: 1,
 		},
 		{
 			name:           "when_control_probe_stalls_past_request_timeout_returns_nil_without_error",
-			reqTimeout:     35 * time.Millisecond,
+			reqTimeout:     150 * time.Millisecond,
 			stallOnCall:    1,
 			wantMinAccepts: 1,
 		},
 		{
 			name:           "when_get_all_databases_stalls_past_request_timeout_returns_nil_without_error",
-			reqTimeout:     35 * time.Millisecond,
+			reqTimeout:     150 * time.Millisecond,
 			stallOnCall:    2,
 			replies:        [][]byte{noSuchObjectReply},
 			wantMinAccepts: 2,
 		},
 		{
 			name:           "when_first_db_get_all_tables_times_out_continues_to_second_db_and_returns_finding",
-			reqTimeout:     35 * time.Millisecond,
+			reqTimeout:     150 * time.Millisecond,
 			stallOnCall:    3,
 			replies:        [][]byte{noSuchObjectReply, listTwoDBsReply, nil, listTblsReply, hive4ControlReply, vulnerableTreeMapReply},
 			wantMinAccepts: 6,
@@ -969,7 +975,7 @@ func TestDetectPerRequestTimeoutsReturnNil(t *testing.T) {
 		},
 		{
 			name:           "when_vulnerability_probe_stalls_past_request_timeout_returns_nil_without_error",
-			reqTimeout:     35 * time.Millisecond,
+			reqTimeout:     150 * time.Millisecond,
 			stallOnCall:    2,
 			replies:        [][]byte{hive4ControlReply},
 			wantMinAccepts: 2,

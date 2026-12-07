@@ -351,15 +351,18 @@ func (c *thriftClient) openConn(ctx context.Context, req []byte) (net.Conn, func
 		cancel()
 		return nil, nil, err
 	}
-	if deadline, ok := reqCtx.Deadline(); ok { // NOMUTANTS -- defensive deadline guard; WithTimeout always sets a deadline
-		_ = conn.SetDeadline(deadline) // NOMUTANTS -- defensive socket deadline alongside AfterFunc teardown
-	}
+	afterDone := make(chan struct{})
 	stop := context.AfterFunc(reqCtx, func() {
-		_ = conn.SetDeadline(time.Now()) // NOMUTANTS -- immediate netpoll wakeup before TLS closeNotify
-		_ = conn.Close()                 // NOMUTANTS -- defensive deadline socket teardown
+		defer close(afterDone)
+		// Expire the socket strictly after reqCtx (and any parent ctx) has
+		// transitioned to done so callers checking ctx.Err() never observe
+		// an i/o timeout ahead of ctx's deadline timer.
+		_ = conn.SetDeadline(time.Unix(1, 0))
 	})
 	cleanup := func() {
-		stop()
+		if !stop() { // NOMUTANTS -- wait for in-flight AfterFunc goroutine before closing conn
+			<-afterDone // NOMUTANTS -- wait for in-flight AfterFunc goroutine before closing conn
+		}
 		cancel()
 		_ = conn.Close() // NOMUTANTS -- resource cleanup
 	}
