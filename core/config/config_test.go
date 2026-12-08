@@ -279,6 +279,44 @@ func TestTimeoutPerRequest(t *testing.T) {
 	}
 }
 
+func TestMaxHTTPResponseBodySizeBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  *Config
+		want int
+	}{
+		{
+			name: "when_config_is_nil_returns_default",
+			cfg:  nil,
+			want: 1048576,
+		},
+		{
+			name: "when_config_is_default_returns_default",
+			cfg:  Default(),
+			want: 1048576,
+		},
+		{
+			name: "when_config_sets_custom_value_returns_configured_size",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						MaxHttpResponseBodySizeBytes: proto.Int32(4096),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			want: 4096,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cfg.MaxHTTPResponseBodySizeBytes(); got != tc.want {
+				t.Errorf("MaxHTTPResponseBodySizeBytes() = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFromProto(t *testing.T) {
 	input := cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{

@@ -22,13 +22,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
 
+	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -171,8 +172,8 @@ func (c *Cache) Fetch(ctx context.Context, req *http.Request) (*CachedResponse, 
 		}
 		defer resp.Body.Close()
 
-		body, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBodyBytes))
-		if err != nil {
+		body, err := goohttp.ReadBody(resp, int(min(c.maxBodyBytes, int64(math.MaxInt))))
+		if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
 			return nil, fmt.Errorf("reading response body: %w", err)
 		}
 

@@ -69,8 +69,6 @@ const (
 	callbackTimeoutSec = 3.0
 )
 
-var errResponseTooLarge = errors.New("HTTP response body exceeds maxResponseBytes")
-
 type updateWeightsRequest struct {
 	SerializedNamedTensors []string `json:"serialized_named_tensors"`
 	LoadFormat             string   `json:"load_format"`
@@ -356,8 +354,8 @@ func (m *Module) sendVerificationProbe(ctx context.Context, client goohttp.Clien
 		}
 		return false, err
 	}
-	_, _ = io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes)) // NOMUTANTS -- best-effort body drain for connection reuse
-	_ = resp.Body.Close()                                          // NOMUTANTS -- resource cleanup
+	_, _ = io.CopyN(io.Discard, resp.Body, maxResponseBytes) // NOMUTANTS -- best-effort body drain for connection reuse
+	_ = resp.Body.Close()                                    // NOMUTANTS -- resource cleanup
 	return false, nil
 }
 
@@ -371,13 +369,10 @@ func doGET(ctx context.Context, client goohttp.Client, targetURL string) (int, [
 	if err != nil {
 		return 0, nil, err
 	}
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	body, readErr := goohttp.ReadBody(resp, maxResponseBytes)
 	_ = resp.Body.Close() // NOMUTANTS -- resource cleanup
 	if readErr != nil {
 		return resp.StatusCode, nil, readErr
-	}
-	if len(body) > maxResponseBytes {
-		return resp.StatusCode, nil, errResponseTooLarge
 	}
 	return resp.StatusCode, body, nil
 }

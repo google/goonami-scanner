@@ -110,6 +110,9 @@ message GlobalConfig {
     // when rate-limited (HTTP 429). If a server requests a longer delay, the
     // client aborts retrying immediately.
     int32 max_http_retry_after_seconds = 8 [default = 15];
+
+    // Maximum size in bytes of an HTTP response body read by default.
+    int32 max_http_response_body_size_bytes = 9 [default = 1048576];
   }
 
   // Performance related configurations.

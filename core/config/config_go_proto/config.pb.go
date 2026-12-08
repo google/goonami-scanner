@@ -909,6 +909,7 @@ type GlobalConfig_Performance struct {
 	xxx_hidden_MaxHttpAttemptsWhenRatelimit   int32                  `protobuf:"varint,6,opt,name=max_http_attempts_when_ratelimit,json=maxHttpAttemptsWhenRatelimit,def=3"`
 	xxx_hidden_HttpRetryInitialBackoffSeconds int32                  `protobuf:"varint,7,opt,name=http_retry_initial_backoff_seconds,json=httpRetryInitialBackoffSeconds,def=2"`
 	xxx_hidden_MaxHttpRetryAfterSeconds       int32                  `protobuf:"varint,8,opt,name=max_http_retry_after_seconds,json=maxHttpRetryAfterSeconds,def=15"`
+	xxx_hidden_MaxHttpResponseBodySizeBytes   int32                  `protobuf:"varint,9,opt,name=max_http_response_body_size_bytes,json=maxHttpResponseBodySizeBytes,def=1048576"`
 	XXX_raceDetectHookData                    protoimpl.RaceDetectHookData
 	XXX_presence                              [1]uint32
 	unknownFields                             protoimpl.UnknownFields
@@ -925,6 +926,7 @@ const (
 	Default_GlobalConfig_Performance_MaxHttpAttemptsWhenRatelimit   = int32(3)
 	Default_GlobalConfig_Performance_HttpRetryInitialBackoffSeconds = int32(2)
 	Default_GlobalConfig_Performance_MaxHttpRetryAfterSeconds       = int32(15)
+	Default_GlobalConfig_Performance_MaxHttpResponseBodySizeBytes   = int32(1048576)
 )
 
 func (x *GlobalConfig_Performance) Reset() {
@@ -1024,44 +1026,58 @@ func (x *GlobalConfig_Performance) GetMaxHttpRetryAfterSeconds() int32 {
 	return Default_GlobalConfig_Performance_MaxHttpRetryAfterSeconds
 }
 
+func (x *GlobalConfig_Performance) GetMaxHttpResponseBodySizeBytes() int32 {
+	if x != nil {
+		if protoimpl.X.Present(&(x.XXX_presence[0]), 8) {
+			return x.xxx_hidden_MaxHttpResponseBodySizeBytes
+		}
+	}
+	return Default_GlobalConfig_Performance_MaxHttpResponseBodySizeBytes
+}
+
 func (x *GlobalConfig_Performance) SetMaxConcurrency(v int32) {
 	x.xxx_hidden_MaxConcurrency = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 9)
 }
 
 func (x *GlobalConfig_Performance) SetTimeoutPerRequestSeconds(v int32) {
 	x.xxx_hidden_TimeoutPerRequestSeconds = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 9)
 }
 
 func (x *GlobalConfig_Performance) SetMaxPacketsPerSecond(v int32) {
 	x.xxx_hidden_MaxPacketsPerSecond = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 9)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpRequestsPerSecond(v int32) {
 	x.xxx_hidden_MaxHttpRequestsPerSecond = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 9)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpRedirects(v int32) {
 	x.xxx_hidden_MaxHttpRedirects = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 9)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpAttemptsWhenRatelimit(v int32) {
 	x.xxx_hidden_MaxHttpAttemptsWhenRatelimit = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 9)
 }
 
 func (x *GlobalConfig_Performance) SetHttpRetryInitialBackoffSeconds(v int32) {
 	x.xxx_hidden_HttpRetryInitialBackoffSeconds = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 9)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpRetryAfterSeconds(v int32) {
 	x.xxx_hidden_MaxHttpRetryAfterSeconds = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 9)
+}
+
+func (x *GlobalConfig_Performance) SetMaxHttpResponseBodySizeBytes(v int32) {
+	x.xxx_hidden_MaxHttpResponseBodySizeBytes = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 9)
 }
 
 func (x *GlobalConfig_Performance) HasMaxConcurrency() bool {
@@ -1120,6 +1136,13 @@ func (x *GlobalConfig_Performance) HasMaxHttpRetryAfterSeconds() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 7)
 }
 
+func (x *GlobalConfig_Performance) HasMaxHttpResponseBodySizeBytes() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 8)
+}
+
 func (x *GlobalConfig_Performance) ClearMaxConcurrency() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 }
@@ -1152,6 +1175,10 @@ func (x *GlobalConfig_Performance) ClearMaxHttpRetryAfterSeconds() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 7)
 }
 
+func (x *GlobalConfig_Performance) ClearMaxHttpResponseBodySizeBytes() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 8)
+}
+
 type GlobalConfig_Performance_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -1179,6 +1206,8 @@ type GlobalConfig_Performance_builder struct {
 	// when rate-limited (HTTP 429). If a server requests a longer delay, the
 	// client aborts retrying immediately.
 	MaxHttpRetryAfterSeconds *int32
+	// Maximum size in bytes of an HTTP response body read by default.
+	MaxHttpResponseBodySizeBytes *int32
 }
 
 func (b0 GlobalConfig_Performance_builder) Build() *GlobalConfig_Performance {
@@ -1186,36 +1215,40 @@ func (b0 GlobalConfig_Performance_builder) Build() *GlobalConfig_Performance {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.MaxConcurrency != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 9)
 		x.xxx_hidden_MaxConcurrency = *b.MaxConcurrency
 	}
 	if b.TimeoutPerRequestSeconds != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 9)
 		x.xxx_hidden_TimeoutPerRequestSeconds = *b.TimeoutPerRequestSeconds
 	}
 	if b.MaxPacketsPerSecond != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 9)
 		x.xxx_hidden_MaxPacketsPerSecond = *b.MaxPacketsPerSecond
 	}
 	if b.MaxHttpRequestsPerSecond != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 9)
 		x.xxx_hidden_MaxHttpRequestsPerSecond = *b.MaxHttpRequestsPerSecond
 	}
 	if b.MaxHttpRedirects != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 9)
 		x.xxx_hidden_MaxHttpRedirects = *b.MaxHttpRedirects
 	}
 	if b.MaxHttpAttemptsWhenRatelimit != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 9)
 		x.xxx_hidden_MaxHttpAttemptsWhenRatelimit = *b.MaxHttpAttemptsWhenRatelimit
 	}
 	if b.HttpRetryInitialBackoffSeconds != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 9)
 		x.xxx_hidden_HttpRetryInitialBackoffSeconds = *b.HttpRetryInitialBackoffSeconds
 	}
 	if b.MaxHttpRetryAfterSeconds != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 9)
 		x.xxx_hidden_MaxHttpRetryAfterSeconds = *b.MaxHttpRetryAfterSeconds
+	}
+	if b.MaxHttpResponseBodySizeBytes != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 9)
+		x.xxx_hidden_MaxHttpResponseBodySizeBytes = *b.MaxHttpResponseBodySizeBytes
 	}
 	return m0
 }
@@ -1236,14 +1269,14 @@ const file_core_config_config_proto_rawDesc = "" +
 	"\tdetectors\x18\x03 \x01(\v21.goonami.proto.WorkflowConfiguration.ModuleFilterR\tdetectors\x1a@\n" +
 	"\fModuleFilter\x12\x18\n" +
 	"\arequire\x18\x01 \x03(\tR\arequire\x12\x16\n" +
-	"\x06ignore\x18\x02 \x03(\tR\x06ignore\"\xd5\x05\n" +
+	"\x06ignore\x18\x02 \x03(\tR\x06ignore\"\xa7\x06\n" +
 	"\fGlobalConfig\x12I\n" +
 	"\vperformance\x18\x01 \x01(\v2'.goonami.proto.GlobalConfig.PerformanceR\vperformance\x12\"\n" +
 	"\rports_to_scan\x18\x02 \x03(\rR\vportsToScan\x12\x1d\n" +
 	"\n" +
 	"user_agent\x18\x03 \x01(\tR\tuserAgent\x12-\n" +
 	"\vhttp_client\x18\x04 \x01(\t:\fsimpleclientR\n" +
-	"httpClient\x1a\x87\x04\n" +
+	"httpClient\x1a\xd9\x04\n" +
 	"\vPerformance\x12*\n" +
 	"\x0fmax_concurrency\x18\x01 \x01(\x05:\x015R\x0emaxConcurrency\x12A\n" +
 	"\x1btimeout_per_request_seconds\x18\x02 \x01(\x05:\x0210R\x18timeoutPerRequestSeconds\x126\n" +
@@ -1252,7 +1285,8 @@ const file_core_config_config_proto_rawDesc = "" +
 	"\x12max_http_redirects\x18\x05 \x01(\x05:\x0210R\x10maxHttpRedirects\x12I\n" +
 	" max_http_attempts_when_ratelimit\x18\x06 \x01(\x05:\x013R\x1cmaxHttpAttemptsWhenRatelimit\x12M\n" +
 	"\"http_retry_initial_backoff_seconds\x18\a \x01(\x05:\x012R\x1ehttpRetryInitialBackoffSeconds\x12B\n" +
-	"\x1cmax_http_retry_after_seconds\x18\b \x01(\x05:\x0215R\x18maxHttpRetryAfterSeconds\"\xa3\x04\n" +
+	"\x1cmax_http_retry_after_seconds\x18\b \x01(\x05:\x0215R\x18maxHttpRetryAfterSeconds\x12P\n" +
+	"!max_http_response_body_size_bytes\x18\t \x01(\x05:\a1048576R\x1cmaxHttpResponseBodySizeBytes\"\xa3\x04\n" +
 	"\rClientsConfig\x12C\n" +
 	"\x04nmap\x18\x01 \x01(\v2/.goonami.proto.configs.clients.NmapClientConfigR\x04nmap\x12Y\n" +
 	"\fhttp_crawler\x18\x02 \x01(\v26.goonami.proto.configs.clients.HttpCrawlerClientConfigR\vhttpCrawler\x12@\n" +

@@ -28,6 +28,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/goonami-scanner/core/config"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
 
@@ -137,7 +138,7 @@ func extractSetCookies(resp *http.Response) []string {
 
 // do executes the request and performs the extraction specified in the ExtractionRegex.
 // The provided substitutions are used to replace placeholders in both the body and path.
-func (r *request) do(ctx context.Context, service *nspb.NetworkService, client goohttp.Client, substitutions map[string]string) (*response, error) {
+func (r *request) do(ctx context.Context, cfg *config.Config, service *nspb.NetworkService, client goohttp.Client, substitutions map[string]string) (*response, error) {
 	req, err := r.buildHTTPRequest(ctx, service, substitutions)
 	if err != nil {
 		return nil, err
@@ -149,8 +150,8 @@ func (r *request) do(ctx context.Context, service *nspb.NetworkService, client g
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
+	body, err := goohttp.ReadBody(resp, cfg.MaxHTTPResponseBodySizeBytes())
+	if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
 		return nil, err
 	}
 

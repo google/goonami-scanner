@@ -217,14 +217,15 @@ func (c *SimpleCrawler) crawlPage(ctx context.Context, run *crawlRun, page *Page
 		}
 
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			log.DebugContextf(ctx, log.DebugLevelRequest, "skipping (empty page): %q", page.URL)
+			log.DebugContextf(ctx, log.DebugLevelRequest, "skipping (EOF): %q", page.URL)
 			return nil
 		}
 
 		return fmt.Errorf("%w: %v", ErrReadResponseBody, err)
 	}
 
-	if content == nil {
+	if len(content) == 0 {
+		log.DebugContextf(ctx, log.DebugLevelRequest, "skipping (empty page): %q", page.URL)
 		return nil
 	}
 

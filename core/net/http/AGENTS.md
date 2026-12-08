@@ -50,14 +50,16 @@ helpers for bounded response-body reads and destructive URL path filtering.
     `IsURLPathForbidden(targetURL, forbidden)` canonicalizes the URL path and
     unescapes the query string before matching against `forbidden`, ignoring the
     scheme and authority.
--   **`ReadBody`**: `ReadBody(resp, maxsize)` reads `resp.Body` into a
-    `maxsize`-byte buffer and returns the payload when its length is strictly
-    less than `maxsize`. It returns `ErrPageTooBig` if the body is at least
-    `maxsize` bytes, `io.EOF` if the body is empty, or any underlying read
-    error.
+-   **`ReadBody`**: `ReadBody(resp, maxsize)` reads up to `maxsize` bytes from
+    `resp.Body` using `io.LimitReader` so memory allocates proportionally to the
+    actual response size (callers without a specific limit should pass
+    `cfg.MaxHTTPResponseBodySizeBytes()`). It returns `nil, nil` if `resp` or
+    `resp.Body` is `nil`, an empty slice and `nil` error on an empty body, the
+    full payload when its length is at most `maxsize`, or the first `maxsize`
+    bytes alongside `ErrPageTooBig` when the body exceeds `maxsize`.
 -   **Sentinel Errors (`ErrPageTooBig`, `ErrRateLimited`)**: `ErrPageTooBig` is
-    returned when a response body reaches or exceeds the maximum allowed byte
-    size (such as in `ReadBody`). `ErrRateLimited` is returned when
+    returned when a response body exceeds the maximum allowed byte size (such as
+    in `ReadBody`). `ErrRateLimited` is returned when
     `RetryOnRateLimit` is enabled and HTTP 429 responses persist across all
     configured attempts or return a `Retry-After` delay exceeding
     `max_http_retry_after_seconds`.

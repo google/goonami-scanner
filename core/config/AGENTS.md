@@ -31,12 +31,14 @@ and allocate per-module artifact and cache directories.
     subdirectories under `artifacts/` and `cache/`, returning `ErrUninitialized`
     if directories were not initialized.
 -   **Section Accessors & Helpers (`GlobalConfig`, `ClientsConfig`,
-    `PluginsConfig`, `WorkflowConfig`, `TimeoutPerRequest`, `BruteForceTimeout`,
-    `RunBruteForce`)**: Return the typed sub-messages of the underlying
-    `Config` proto for engine, client, plugin, and workflow settings.
-    `TimeoutPerRequest()` converts
+    `PluginsConfig`, `WorkflowConfig`, `TimeoutPerRequest`,
+    `MaxHTTPResponseBodySizeBytes`, `BruteForceTimeout`, `RunBruteForce`)**:
+    Return the typed sub-messages of the underlying `Config` proto for engine,
+    client, plugin, and workflow settings. `TimeoutPerRequest()` converts
     `GlobalConfig().GetPerformance().GetTimeoutPerRequestSeconds()` into a
-    `time.Duration`, and `BruteForceTimeout()` converts
+    `time.Duration`, `MaxHTTPResponseBodySizeBytes()` returns
+    `GlobalConfig().GetPerformance().GetMaxHttpResponseBodySizeBytes()` as an
+    `int`, and `BruteForceTimeout()` converts
     `PluginsConfig().GetBruteforce().GetTimeoutSeconds()` into a `time.Duration`
     (`<= 0` disables the limit). `RunBruteForce(ctx, fn)` enforces the
     scan-wide active wall-clock brute-force budget shared across all callers on
@@ -51,7 +53,8 @@ and allocate per-module artifact and cache directories.
     `fingerprinters.ignore`, `detectors.require`, and `detectors.ignore`).
 -   **Configuration Proto (`config_go_proto`)**: Defines the root `Config`
     message composed of `GlobalConfig` (concurrency, request timeouts,
-    packet/HTTP rate limits, HTTP redirect/429 retry bounds, `ports_to_scan`,
+    packet/HTTP rate limits, HTTP redirect/429 retry bounds, default max HTTP
+    response body size `max_http_response_body_size_bytes`, `ports_to_scan`,
     `user_agent`, and `http_client`), `WorkflowConfiguration` (`portscan` name
     plus ordered `ModuleFilter` `require`/`ignore` regex lists for
     `fingerprinters` and `detectors`), `ClientsConfig` (`nmap`, `http_crawler`,

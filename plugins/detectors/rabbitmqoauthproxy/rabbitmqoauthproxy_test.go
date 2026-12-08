@@ -1350,3 +1350,49 @@ func TestVerifyTokenAgainstWhoami(t *testing.T) {
 		})
 	}
 }
+
+func TestOversizedResponsesTruncatedGracefully(t *testing.T) {
+	padding := strings.Repeat(" ", maxResponseBytes)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/" + bootstrapPath:
+			_, _ = io.WriteString(w, `set_oauth_settings({"oauth_enabled":true,"oauth_client_id":"c1","oauth_resource_servers":{}});`+padding)
+		case "/token":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, strings.Repeat("a", maxResponseBytes+100))
+		case "/whoami":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"name":"admin-client","tags":["admin"]}`+padding)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cfg := config.FromProto(&cpb.Config{})
+	client, err := goohttp.NewClient(cfg, goohttp.DefaultClientOptions())
+	if err != nil {
+		t.Fatalf("goohttp.NewClient() error = %v", err)
+	}
+
+	_, targets, err := discoverOAuthProxyTargets(t.Context(), client, ts.URL+"/")
+	if err != nil {
+		t.Errorf("discoverOAuthProxyTargets(%s) error = %v, want nil", ts.URL, err)
+	}
+	if len(targets) != 1 || targets[0].clientID != "c1" {
+		t.Errorf("discoverOAuthProxyTargets(%s) = %+v, want 1 target with clientID %q", ts.URL, targets, "c1")
+	}
+
+	status, _, respBytes, err := postTokenRequest(t.Context(), client, ts.URL+"/token", "c1", "")
+	if err != nil {
+		t.Errorf("postTokenRequest(%s) error = %v, want nil", ts.URL, err)
+	}
+	if status != http.StatusOK || len(respBytes) != maxResponseBytes {
+		t.Errorf("postTokenRequest(%s) = (status=%d, len=%d), want (200, %d)", ts.URL, status, len(respBytes), maxResponseBytes)
+	}
+
+	ok, user, tags := verifyTokenAgainstWhoami(t.Context(), client, ts.URL+"/whoami", "test-tok")
+	if !ok || user != "admin-client" || !cmp.Equal(tags, []string{"admin"}) {
+		t.Errorf("verifyTokenAgainstWhoami(%s) = (%v, %q, %v), want (true, %q, [admin])", ts.URL, ok, user, tags, "admin-client")
+	}
+}

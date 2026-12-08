@@ -231,6 +231,26 @@ func TestDetect(t *testing.T) {
 			wantWarning:     "Warning:  PHP Request Startup: Failed to write session data (redis). Please verify that the current setting of session.save_path is correct (tcp://127.0.0.1:6379) in Unknown on line 0",
 		},
 		{
+			name: "when_vulnerable_response_exceeds_max_body_bytes_truncates_and_returns_finding",
+			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+				oversizedBody := php8UnpatchedStartupWarningsHTML + strings.Repeat("A", maxResponseBodyBytes)
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					bodyBytes, _ := io.ReadAll(r.Body)
+					if strings.Contains(string(bodyBytes), "PHP_SESSION_UPLOAD_PROGRESS") {
+						_, _ = w.Write([]byte(oversizedBody))
+						return
+					}
+					_, _ = w.Write([]byte("OK\n"))
+				}))
+				t.Cleanup(srv.Close)
+				svc := newTestWebService(t, srv)
+				return t.Context(), svc, srv.URL + "/index.php"
+			},
+			wantFindings:    true,
+			wantSessionName: "PHPSESSID",
+			wantWarning:     sanitizedPhp8FlushWarning,
+		},
+		{
 			name: "when_static_page_returns_warning_text_without_upload_progress_returns_no_findings",
 			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

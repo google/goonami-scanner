@@ -21,8 +21,8 @@ package php2shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -579,8 +579,8 @@ func (m *Module) sendMultipartProbe(
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes))
-	if err != nil {
+	respBytes, err := goohttp.ReadBody(resp, maxResponseBodyBytes)
+	if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return 0, nil, "", false, ctxErr
 		}

@@ -22,8 +22,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
@@ -245,7 +245,8 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 
 func (m *Module) checkEndpoint(ctx context.Context, client goohttp.Client, targetURL string) endpointCheckOutcome {
 	// Step 1: Send valid RFC 7932 Brotli control stream (block_length < 2^24).
-	validResp, err := sendPostRequest(ctx, client, targetURL, validBrotliControl, true)
+	maxBodySize := m.coreConfig.MaxHTTPResponseBodySizeBytes()
+	validResp, err := sendPostRequest(ctx, client, targetURL, validBrotliControl, true, maxBodySize)
 	if err != nil {
 		return endpointCheckOutcome{step1IOError: true}
 	}
@@ -257,7 +258,7 @@ func (m *Module) checkEndpoint(ctx context.Context, client goohttp.Client, targe
 	}
 
 	// Step 2: Send invalid Brotli control stream of the exact same length (191 bytes).
-	invalidResp, err := sendPostRequest(ctx, client, targetURL, invalidBrotliControl, true)
+	invalidResp, err := sendPostRequest(ctx, client, targetURL, invalidBrotliControl, true, maxBodySize)
 	if err != nil {
 		return endpointCheckOutcome{}
 	}
@@ -270,12 +271,12 @@ func (m *Module) checkEndpoint(ctx context.Context, client goohttp.Client, targe
 
 	// In status-differential mode, verify pre-probe control pairs in both orders to rule out
 	// non-deterministic or alternating responses before sending the probe.
-	if !canaryDiff && !verifyControlPairs(ctx, client, targetURL, validResp.statusCode, invalidResp.statusCode, false, preProbeControlPairOrders) {
+	if !canaryDiff && !verifyControlPairs(ctx, client, targetURL, validResp.statusCode, invalidResp.statusCode, false, preProbeControlPairOrders, maxBodySize) {
 		return endpointCheckOutcome{}
 	}
 
 	// Step 3: Send the CVE-2026-111497 zero-side-effect probe.
-	probeResp, err := sendPostRequest(ctx, client, targetURL, buildCve2026111497Probe(), true)
+	probeResp, err := sendPostRequest(ctx, client, targetURL, buildCve2026111497Probe(), true, maxBodySize)
 	if err != nil || probeResp.statusCode != validResp.statusCode || (canaryDiff && !containsCanary(probeResp.body)) {
 		return endpointCheckOutcome{probeSent: true}
 	}
@@ -286,13 +287,13 @@ func (m *Module) checkEndpoint(ctx context.Context, client goohttp.Client, targe
 	if canaryDiff {
 		postOrders = postProbeCanaryControlOrders
 	}
-	if !verifyControlPairs(ctx, client, targetURL, validResp.statusCode, invalidResp.statusCode, canaryDiff, postOrders) {
+	if !verifyControlPairs(ctx, client, targetURL, validResp.statusCode, invalidResp.statusCode, canaryDiff, postOrders, maxBodySize) {
 		return endpointCheckOutcome{probeSent: true}
 	}
 
 	// Step 5: Unencoded baseline check without Content-Encoding: br to confirm that the server
 	// genuinely acts on the Content-Encoding: br header rather than echoing or matching raw bytes.
-	if !verifyUnencodedBaseline(ctx, client, targetURL, canaryDiff) {
+	if !verifyUnencodedBaseline(ctx, client, targetURL, canaryDiff, maxBodySize) {
 		return endpointCheckOutcome{probeSent: true}
 	}
 
@@ -304,8 +305,9 @@ func verifyUnencodedBaseline(
 	client goohttp.Client,
 	targetURL string,
 	canaryDiff bool,
+	maxBodySize int,
 ) bool {
-	unencodedValid, err := sendPostRequest(ctx, client, targetURL, validBrotliControl, false)
+	unencodedValid, err := sendPostRequest(ctx, client, targetURL, validBrotliControl, false, maxBodySize)
 	if err != nil {
 		return false
 	}
@@ -323,16 +325,17 @@ func verifyControlPairs(
 	expectedInvalidStatus int,
 	requireCanary bool,
 	orders []controlPairOrder,
+	maxBodySize int,
 ) bool {
 	for _, order := range orders {
 		if order == invalidFirst {
-			if !verifyControlRequest(ctx, client, targetURL, invalidBrotliControl, expectedInvalidStatus, requireCanary, false) ||
-				!verifyControlRequest(ctx, client, targetURL, validBrotliControl, expectedValidStatus, requireCanary, true) {
+			if !verifyControlRequest(ctx, client, targetURL, invalidBrotliControl, expectedInvalidStatus, requireCanary, false, maxBodySize) ||
+				!verifyControlRequest(ctx, client, targetURL, validBrotliControl, expectedValidStatus, requireCanary, true, maxBodySize) {
 				return false
 			}
 		} else {
-			if !verifyControlRequest(ctx, client, targetURL, validBrotliControl, expectedValidStatus, requireCanary, true) ||
-				!verifyControlRequest(ctx, client, targetURL, invalidBrotliControl, expectedInvalidStatus, requireCanary, false) {
+			if !verifyControlRequest(ctx, client, targetURL, validBrotliControl, expectedValidStatus, requireCanary, true, maxBodySize) ||
+				!verifyControlRequest(ctx, client, targetURL, invalidBrotliControl, expectedInvalidStatus, requireCanary, false, maxBodySize) {
 				return false
 			}
 		}
@@ -348,8 +351,9 @@ func verifyControlRequest(
 	expectedStatus int,
 	checkCanary bool,
 	wantCanary bool,
+	maxBodySize int,
 ) bool {
-	resp, err := sendPostRequest(ctx, client, targetURL, payload, true)
+	resp, err := sendPostRequest(ctx, client, targetURL, payload, true, maxBodySize)
 	if err != nil || resp.statusCode != expectedStatus {
 		return false
 	}
@@ -362,6 +366,7 @@ func sendPostRequest(
 	targetURL string,
 	body []byte,
 	includeBrotliHeader bool,
+	maxBodySize int,
 ) (*httpResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
@@ -379,8 +384,8 @@ func sendPostRequest(
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
+	respBytes, err := goohttp.ReadBody(resp, maxBodySize)
+	if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
 		return nil, err
 	}
 	return &httpResult{

@@ -36,8 +36,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -397,8 +397,8 @@ func discoverOAuthProxyTargets(
 	if resp.StatusCode != http.StatusOK {
 		return discoveryURL, nil, nil
 	}
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes)) // NOMUTANTS -- defensive body size cap
-	if err != nil {
+	bodyBytes, err := goohttp.ReadBody(resp, maxResponseBytes) // NOMUTANTS -- defensive body size cap
+	if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
 		return discoveryURL, nil, err
 	}
 
@@ -814,8 +814,8 @@ func postTokenRequest(
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes)) // NOMUTANTS -- defensive body size cap
-	if err != nil {
+	respBytes, err := goohttp.ReadBody(resp, maxResponseBytes) // NOMUTANTS -- defensive body size cap
+	if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
 		return 0, "", nil, err
 	}
 	return resp.StatusCode, resp.Header.Get("Content-Type"), respBytes, nil
@@ -963,8 +963,8 @@ func verifyTokenAgainstWhoami(
 	if resp.StatusCode != http.StatusOK || !isJSONContentType(resp.Header.Get("Content-Type")) {
 		return false, "", nil
 	}
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes)) // NOMUTANTS -- defensive body size cap
-	if err != nil {
+	bodyBytes, err := goohttp.ReadBody(resp, maxResponseBytes) // NOMUTANTS -- defensive body size cap
+	if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
 		return false, "", nil
 	}
 	var parsed whoamiResponse

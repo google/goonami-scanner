@@ -18,15 +18,18 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/goonami-scanner/core/config"
+	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
@@ -294,6 +297,40 @@ func TestAdd(t *testing.T) {
 				t.Errorf("strategy file content = %q, want %q", gotStrategy, strategyBytes)
 			}
 		})
+	}
+}
+
+func TestAdd_OversizedBody(t *testing.T) {
+	dir := t.TempDir()
+	idx := Load(t.Context(), dir)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(strings.Repeat("x", 33)))
+	}))
+	defer ts.Close()
+
+	host, portStr, err := net.SplitHostPort(ts.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("net.SplitHostPort(%q) failed: %v", ts.Listener.Addr().String(), err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		t.Fatalf("strconv.Atoi(%q) failed: %v", portStr, err)
+	}
+	svc := createNetworkService(host, port, false)
+
+	cfg := config.FromProto(cpb.Config_builder{
+		Globalcfg: cpb.GlobalConfig_builder{
+			Performance: cpb.GlobalConfig_Performance_builder{
+				MaxHttpResponseBodySizeBytes: proto.Int32(32),
+			}.Build(),
+		}.Build(),
+	}.Build())
+
+	err = idx.Add(t.Context(), cfg, svc, "/auth", []byte("strategy"))
+	if !errors.Is(err, goohttp.ErrPageTooBig) {
+		t.Errorf("Add(oversized body) error = %v, want %v", err, goohttp.ErrPageTooBig)
 	}
 }
 

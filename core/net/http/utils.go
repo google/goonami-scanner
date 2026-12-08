@@ -17,26 +17,43 @@
 package http
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 )
 
-// ReadBody reads the body of an HTTP response up to a maximum size. Note that if the response is
-// exactly of the maximum size, this function will return an error.
+// ReadBody reads up to maxsize bytes from resp.Body using io.LimitReader so
+// memory grows proportionally to the actual response size instead of
+// allocating maxsize bytes upfront.
+//
+// If resp or resp.Body is nil, ReadBody returns nil, nil. An empty response
+// body returns an empty slice and a nil error. If the response body exceeds
+// maxsize bytes, ReadBody returns the first maxsize bytes read along with
+// ErrPageTooBig.
 func ReadBody(resp *http.Response, maxsize int) ([]byte, error) {
-	buffer := make([]byte, maxsize)
-	n, err := io.ReadFull(resp.Body, buffer)
-
-	// We expect an ErrUnexpectedEOF error here (ironic, uh?). If we do not see that error, that means
-	// that there is more to read on the page than our buffer (which is the maximum we want to read).
-	if err == nil {
-		return nil, ErrPageTooBig
+	if resp == nil || resp.Body == nil {
+		return nil, nil
+	}
+	if maxsize < 0 {
+		return nil, fmt.Errorf("maxsize must be non-negative, got %d", maxsize)
 	}
 
-	// Something went wrong.
-	if err != io.ErrUnexpectedEOF {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxsize)))
+	if err != nil {
 		return nil, err
 	}
 
-	return buffer[:n], nil
+	if len(body) == maxsize {
+		var extra [1]byte
+		_, err := io.ReadFull(resp.Body, extra[:])
+		if err == nil {
+			return body, ErrPageTooBig
+		}
+		if !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+	}
+
+	return body, nil
 }

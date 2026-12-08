@@ -25,13 +25,16 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"google.golang.org/protobuf/encoding/prototext"
+	"google.golang.org/protobuf/proto"
 
+	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
@@ -264,4 +267,60 @@ func loadAction(t *testing.T, filename string) *tpb.PluginAction {
 		t.Fatalf("Failed to unmarshal action from %s: %v", filename, err)
 	}
 	return action
+}
+
+func TestHTTPActionRunner_OversizedBody(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("prefix-match" + strings.Repeat("a", 64)))
+	}))
+	defer ts.Close()
+
+	u, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatalf("url.Parse(%q) failed: %v", ts.URL, err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
+	}
+
+	service := nspb.NetworkService_builder{
+		NetworkEndpoint: npb.NetworkEndpoint_builder{
+			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
+			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
+		}.Build(),
+		SupportedHttpMethods: []string{"GET"},
+	}.Build()
+
+	action := tpb.PluginAction_builder{
+		Name: "oversized_body_action",
+		HttpRequest: tpb.HttpAction_builder{
+			Method: tpb.HttpAction_GET,
+			Uri:    []string{"/"},
+			Response: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: 200,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:     &tpb.HttpAction_HttpResponse_Body{},
+							Contains: "prefix-match",
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+		}.Build(),
+	}.Build()
+
+	cfg := config.FromProto(cpb.Config_builder{
+		Globalcfg: cpb.GlobalConfig_builder{
+			Performance: cpb.GlobalConfig_Performance_builder{
+				MaxHttpResponseBodySizeBytes: proto.Int32(32),
+			}.Build(),
+		}.Build(),
+	}.Build())
+	runner := NewHTTPActionRunner(cfg)
+	if err := runner.Run(t.Context(), service, action, environment.New(cfg)); err != nil {
+		t.Errorf("HTTPActionRunner.Run(oversized body) = %v, want nil", err)
+	}
 }

@@ -24,8 +24,12 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/goonami-scanner/core/config"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"google.golang.org/protobuf/proto"
+
+	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
@@ -179,7 +183,7 @@ func TestRequest_Do(t *testing.T) {
 		t.Fatalf("NewClient failed: %v", err)
 	}
 
-	resp, err := req.do(t.Context(), service, client, nil)
+	resp, err := req.do(t.Context(), cfg, service, client, nil)
 	if err != nil {
 		t.Fatalf("do() failed: %v", err)
 	}
@@ -191,6 +195,45 @@ func TestRequest_Do(t *testing.T) {
 	}
 	if !strings.Contains(string(resp.Body), "abc123def") {
 		t.Errorf("do() Body = %q, want containing 'abc123def'", string(resp.Body))
+	}
+}
+
+func TestRequest_Do_OversizedBody(t *testing.T) {
+	_, service := setupMockServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("token: abc123def " + strings.Repeat("x", 64)))
+	})
+
+	cfg := config.FromProto(cpb.Config_builder{
+		Globalcfg: cpb.GlobalConfig_builder{
+			Performance: cpb.GlobalConfig_Performance_builder{
+				MaxHttpResponseBodySizeBytes: proto.Int32(32),
+			}.Build(),
+		}.Build(),
+	}.Build())
+
+	req := &request{
+		Method:          "GET",
+		Path:            "/",
+		ExtractionRegex: "token: ([a-z0-9]+)",
+	}
+	if err := req.compileAndValidate(); err != nil {
+		t.Fatalf("compileAndValidate() failed: %v", err)
+	}
+
+	client, err := goohttp.NewClient(cfg, nil)
+	if err != nil {
+		t.Fatalf("NewClient() failed: %v", err)
+	}
+
+	resp, err := req.do(t.Context(), cfg, service, client, nil)
+	if err != nil {
+		t.Fatalf("do(oversized body) failed: %v", err)
+	}
+	if len(resp.Body) != 32 {
+		t.Errorf("do(oversized body) len(Body) = %d, want 32", len(resp.Body))
+	}
+	if resp.Extraction == nil || *resp.Extraction != "abc123def" {
+		t.Errorf("do(oversized body) Extraction = %v, want %q", resp.Extraction, "abc123def")
 	}
 }
 
@@ -217,7 +260,7 @@ func TestRequest_Do_NoMatch(t *testing.T) {
 		t.Fatalf("NewClient() failed: %v", err)
 	}
 
-	resp, err := req.do(t.Context(), service, client, nil)
+	resp, err := req.do(t.Context(), cfg, service, client, nil)
 	if err != nil {
 		t.Fatalf("do() failed: %v", err)
 	}
@@ -277,7 +320,7 @@ func TestRequest_Do_EmptyResponseMatching(t *testing.T) {
 				t.Fatalf("NewClient failed: %v", err)
 			}
 
-			resp, err := req.do(t.Context(), service, client, nil)
+			resp, err := req.do(t.Context(), cfg, service, client, nil)
 			if err != nil {
 				t.Fatalf("do() failed: %v", err)
 			}
@@ -626,7 +669,7 @@ func TestRequest_Do_FinalURI(t *testing.T) {
 			if client == nil {
 				client = defaultClient
 			}
-			resp, err := req.do(t.Context(), service, client, tc.substitutions)
+			resp, err := req.do(t.Context(), cfg, service, client, tc.substitutions)
 			if err != nil {
 				t.Fatalf("do() failed: %v", err)
 			}

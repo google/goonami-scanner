@@ -214,13 +214,14 @@ func TestAll(t *testing.T) {
 
 func TestFetch(t *testing.T) {
 	tests := []struct {
-		name      string
-		url       string
-		req       *http.Request
-		nilClient bool
-		wantCalls int32
-		wantBody  []byte
-		wantErr   error
+		name         string
+		url          string
+		req          *http.Request
+		nilClient    bool
+		maxBodyBytes int64
+		wantCalls    int32
+		wantBody     []byte
+		wantErr      error
 	}{
 		{
 			name:    "when_request_is_nil_returns_error",
@@ -260,6 +261,13 @@ func TestFetch(t *testing.T) {
 			wantCalls: 1,
 			wantErr:   errRead,
 		},
+		{
+			name:         "when_response_body_exceeds_max_body_bytes_truncates_to_limit",
+			url:          "http://example.com/uncached",
+			maxBodyBytes: 5,
+			wantCalls:    1,
+			wantBody:     []byte("remot"),
+		},
 	}
 
 	for _, tc := range tests {
@@ -290,7 +298,11 @@ func TestFetch(t *testing.T) {
 				}
 			}
 
-			c := New(client, WithMaxBodyBytes(1024*1024))
+			maxBytes := tc.maxBodyBytes
+			if maxBytes == 0 {
+				maxBytes = 1024 * 1024
+			}
+			c := New(client, WithMaxBodyBytes(maxBytes))
 			c.Put("GET", "http://example.com/cached", nil, []byte("cached content"))
 
 			req := tc.req

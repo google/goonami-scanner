@@ -130,8 +130,8 @@ func (r *HTTPActionRunner) runWithURI(ctx context.Context, service *nspb.Network
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
+	bodyBytes, err := goohttp.ReadBody(resp, r.cfg.MaxHTTPResponseBodySizeBytes())
+	if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
 		return fmt.Errorf("%w: %q: failed to read response body: %v", ErrActionFailed, name, err)
 	}
 	bodyString := string(bodyBytes)

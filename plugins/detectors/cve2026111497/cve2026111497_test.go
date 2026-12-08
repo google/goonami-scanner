@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -641,7 +642,7 @@ func TestSendPostRequestAndStatusHelpers(t *testing.T) {
 		t.Fatalf("goohttp.NewClient() error = %v", err)
 	}
 
-	if _, err := sendPostRequest(ctx, client, "://invalid-url", []byte("{}"), true); err == nil {
+	if _, err := sendPostRequest(ctx, client, "://invalid-url", []byte("{}"), true, cfg.MaxHTTPResponseBodySizeBytes()); err == nil {
 		t.Errorf("sendPostRequest(invalid-url) succeeded, want error")
 	}
 
@@ -653,8 +654,22 @@ func TestSendPostRequestAndStatusHelpers(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	if _, err := sendPostRequest(ctx, client, ts.URL, []byte("{}"), false); err == nil {
+	if _, err := sendPostRequest(ctx, client, ts.URL, []byte("{}"), false, cfg.MaxHTTPResponseBodySizeBytes()); err == nil {
 		t.Errorf("sendPostRequest(truncated body) succeeded, want error")
+	}
+
+	const maxSize = 64
+	oversizedTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(strings.Repeat("x", maxSize+100)))
+	}))
+	defer oversizedTS.Close()
+
+	oversizedRes, err := sendPostRequest(ctx, client, oversizedTS.URL, []byte("{}"), false, maxSize)
+	if err != nil {
+		t.Errorf("sendPostRequest(oversized body) error = %v, want nil", err)
+	} else if oversizedRes.statusCode != http.StatusOK || len(oversizedRes.body) != maxSize {
+		t.Errorf("sendPostRequest(oversized body) = (status=%d, len=%d), want (200, %d)", oversizedRes.statusCode, len(oversizedRes.body), maxSize)
 	}
 
 	acceptedCodes := []int{
