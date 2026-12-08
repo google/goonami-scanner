@@ -1,0 +1,6 @@
+# proto-file: goonami/common/clients/ncrack/ncrack_client_config.proto
+# proto-message: NcrackClientConfig
+timeout_seconds: 300
+timing_template: NORMAL
+excluded_target_services: "rdp"
+excluded_target_services: "telnet"

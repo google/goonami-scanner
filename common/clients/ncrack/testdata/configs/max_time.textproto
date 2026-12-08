@@ -1,0 +1,5 @@
+# proto-file: goonami/common/clients/ncrack/ncrack_client_config.proto
+# proto-message: NcrackClientConfig
+timeout_seconds: 300
+timing_template: NORMAL
+max_time: "15m"
