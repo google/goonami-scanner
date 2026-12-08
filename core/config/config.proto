@@ -27,6 +27,7 @@ option java_package = "com.google.goonami.proto";
 import "common/clients/httpcrawler/httpcrawler_client_config.proto";
 import "common/clients/llm/llm_client_config.proto";
 import "common/clients/mysqlclient/mysql_client_config.proto";
+import "common/clients/ncrack/ncrack_client_config.proto";
 import "common/clients/nmap/nmap_client_config.proto";
 import "common/clients/postgresclient/postgres_client_config.proto";
 import "common/clients/sshclient/ssh_client_config.proto";
@@ -139,6 +140,7 @@ message ClientsConfig {
   goonami.proto.configs.clients.SSHClientConfig ssh = 5;
   goonami.proto.configs.clients.MySQLClientConfig mysql = 6;
   goonami.proto.configs.clients.PostgresClientConfig postgres = 7;
+  goonami.proto.configs.clients.NcrackClientConfig ncrack = 8;
 }
 
 // PluginsConfig contains configuration for plugin.
