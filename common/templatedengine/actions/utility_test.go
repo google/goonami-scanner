@@ -17,6 +17,7 @@
 package actions
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -90,5 +91,28 @@ func TestUtilityActionRunner_Run(t *testing.T) {
 				t.Errorf("Run() took %v, but sleep should be disabled", elapsed)
 			}
 		})
+	}
+}
+
+func TestUtilityActionRunner_SleepRespectsContextCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	action := tpb.PluginAction_builder{
+		Utility: tpb.UtilityAction_builder{
+			Sleep: tpb.SleepUtilityAction_builder{DurationMs: 10000}.Build(),
+		}.Build(),
+	}.Build()
+
+	runner := &UtilityActionRunner{}
+	start := time.Now()
+	err := runner.Run(ctx, nil, action, environment.New(config.Default()))
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() error = %v, want context.Canceled", err)
+	}
+	if elapsed >= 1*time.Second {
+		t.Errorf("Run() took %v on canceled context, want immediate return", elapsed)
 	}
 }

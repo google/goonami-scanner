@@ -51,7 +51,17 @@ func sleepAction(ctx context.Context, sleep *tpb.SleepUtilityAction, env *enviro
 		return nil
 	}
 
+	duration := time.Duration(sleep.GetDurationMs()) * time.Millisecond
 	log.DebugContextf(ctx, log.DebugLevelRequest, "sleeping for %d ms", sleep.GetDurationMs())
-	time.Sleep(time.Duration(sleep.GetDurationMs()) * time.Millisecond)
-	return nil
+	if duration <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
