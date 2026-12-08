@@ -32,7 +32,10 @@ implementations of `Client`.
     `timing_template` (`-T0`–`-T5`, defaulting unspecified values to `-T3`),
     `-U` and `-P` credential files, `--pairwise`, `-f`, `-6` for IPv6 targets,
     `<service>://<authority>` target specifications with optional `,path=`,
-    `,domain=`, `,db=`, and `,ssl` modifiers, and optional `-g to=<max_time>`.
+    `,domain=`, `,db=`, and `,ssl` modifiers, and `-g` global options combining
+    `plugins.bruteforce` concurrency (`CL=<max_concurrency>`) and rate limiting
+    (`cd=<delay>ms` derived from `max_requests_per_second`) with optional
+    `to=<max_time>`.
 -   **`(*SimpleClient).IsTargetServiceExcluded`**: Reports whether a target
     service name is listed in `excluded_target_services` in the client config.
 -   **`ParseNormalOutput`, `OutputNormal` & `DiscoveredCredential`**: Parses raw

@@ -30,6 +30,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
+	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	nccpb "github.com/google/goonami-scanner/common/clients/ncrack/ncrack_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
@@ -140,11 +141,12 @@ func TestIsTargetServiceExcluded(t *testing.T) {
 
 func TestCommandLine(t *testing.T) {
 	testCases := []struct {
-		name       string
-		configFile string
-		req        *Request
-		want       []string
-		wantErr    error
+		name             string
+		configFile       string
+		bruteforceConfig *bfpb.BruteForceConfig
+		req              *Request
+		want             []string
+		wantErr          error
 	}{
 		{
 			name:       "when_ipv4_target_and_ssh_service_returns_correct_args",
@@ -161,6 +163,7 @@ func TestCommandLine(t *testing.T) {
 				"-U", "",
 				"-P", "",
 				"ssh://1.1.1.1",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
@@ -179,6 +182,7 @@ func TestCommandLine(t *testing.T) {
 				"-P", "",
 				"-6",
 				"ssh://[2001:4860:4860::8844]",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
@@ -200,6 +204,7 @@ func TestCommandLine(t *testing.T) {
 				"-P", "",
 				"ssh://1.1.1.1",
 				"ssh://1.1.1.2",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
@@ -219,6 +224,7 @@ func TestCommandLine(t *testing.T) {
 				"-U", "",
 				"-P", "",
 				"wordpress://1.1.1.1,path=/blog/wp-login.php,ssl",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
@@ -237,6 +243,7 @@ func TestCommandLine(t *testing.T) {
 				"-U", "",
 				"-P", "",
 				"mongodb://1.1.1.1,db=sales",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
@@ -255,6 +262,7 @@ func TestCommandLine(t *testing.T) {
 				"-U", "",
 				"-P", "",
 				"winrm://1.1.1.1,domain=ActiveDirectory",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
@@ -276,11 +284,99 @@ func TestCommandLine(t *testing.T) {
 				"--pairwise",
 				"-f",
 				"ssh://1.1.1.1:2222",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
 			name:       "when_normal_timing_and_max_time_configured_returns_correct_args",
 			configFile: "max_time.textproto",
+			req: &Request{
+				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				TargetService: "ssh",
+				Usernames:     []string{"root"},
+				Passwords:     []string{"toor"},
+			},
+			want: []string{
+				"-oN", "",
+				"-T3",
+				"-U", "",
+				"-P", "",
+				"ssh://1.1.1.1",
+				"-g", "CL=1,cd=100ms,to=15m",
+			},
+		},
+		{
+			name:       "when_custom_bruteforce_rate_limit_and_concurrency_configured_returns_correct_global_args",
+			configFile: "default.textproto",
+			bruteforceConfig: bfpb.BruteForceConfig_builder{
+				MaxConcurrency:       proto.Int32(5),
+				MaxRequestsPerSecond: proto.Int32(25),
+			}.Build(),
+			req: &Request{
+				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				TargetService: "ssh",
+				Usernames:     []string{"root"},
+				Passwords:     []string{"toor"},
+			},
+			want: []string{
+				"-oN", "",
+				"-T3",
+				"-U", "",
+				"-P", "",
+				"ssh://1.1.1.1",
+				"-g", "CL=5,cd=40ms",
+			},
+		},
+		{
+			name:       "when_bruteforce_qps_exceeds_1000_clamps_connection_delay_to_1ms",
+			configFile: "default.textproto",
+			bruteforceConfig: bfpb.BruteForceConfig_builder{
+				MaxConcurrency:       proto.Int32(2),
+				MaxRequestsPerSecond: proto.Int32(2000),
+			}.Build(),
+			req: &Request{
+				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				TargetService: "ssh",
+				Usernames:     []string{"root"},
+				Passwords:     []string{"toor"},
+			},
+			want: []string{
+				"-oN", "",
+				"-T3",
+				"-U", "",
+				"-P", "",
+				"ssh://1.1.1.1",
+				"-g", "CL=2,cd=1ms",
+			},
+		},
+		{
+			name:       "when_bruteforce_rate_limiting_and_concurrency_disabled_omits_global_args",
+			configFile: "default.textproto",
+			bruteforceConfig: bfpb.BruteForceConfig_builder{
+				MaxConcurrency:       proto.Int32(0),
+				MaxRequestsPerSecond: proto.Int32(0),
+			}.Build(),
+			req: &Request{
+				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				TargetService: "ssh",
+				Usernames:     []string{"root"},
+				Passwords:     []string{"toor"},
+			},
+			want: []string{
+				"-oN", "",
+				"-T3",
+				"-U", "",
+				"-P", "",
+				"ssh://1.1.1.1",
+			},
+		},
+		{
+			name:       "when_bruteforce_rate_limiting_disabled_and_max_time_set_returns_only_to_in_global_args",
+			configFile: "max_time.textproto",
+			bruteforceConfig: bfpb.BruteForceConfig_builder{
+				MaxConcurrency:       proto.Int32(0),
+				MaxRequestsPerSecond: proto.Int32(0),
+			}.Build(),
 			req: &Request{
 				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
@@ -311,6 +407,7 @@ func TestCommandLine(t *testing.T) {
 				"-U", "",
 				"-P", "",
 				"ssh://1.1.1.1",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
@@ -328,6 +425,7 @@ func TestCommandLine(t *testing.T) {
 				"-U", "",
 				"-P", "",
 				"ssh://1.1.1.1",
+				"-g", "CL=1,cd=100ms",
 			},
 		},
 		{
@@ -377,6 +475,9 @@ func TestCommandLine(t *testing.T) {
 			cfgpb := cpb.Config_builder{
 				Clients: cpb.ClientsConfig_builder{
 					Ncrack: loadNcrackConfig(t, tc.configFile),
+				}.Build(),
+				Plugins: cpb.PluginsConfig_builder{
+					Bruteforce: tc.bruteforceConfig,
 				}.Build(),
 			}.Build()
 			client := New(config.FromProto(cfgpb))

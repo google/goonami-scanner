@@ -31,6 +31,7 @@ import (
 	"github.com/google/goonami-scanner/core/net/iputils"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 
+	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	nccpb "github.com/google/goonami-scanner/common/clients/ncrack/ncrack_client_config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
@@ -317,10 +318,32 @@ func (c *SimpleClient) buildOpts(ctx context.Context, req *Request, outputFile, 
 	}
 
 	args = append(args, serviceSpecs...)
-
-	if maxTime := c.config.GetMaxTime(); maxTime != "" {
-		args = append(args, "-g", "to="+maxTime)
-	}
+	args = append(args, c.optGlobal()...)
 
 	return args, nil
+}
+
+func (c *SimpleClient) optGlobal() []string {
+	var globalOpts []string
+
+	var bfCfg *bfpb.BruteForceConfig
+	if c.coreConfig != nil {
+		bfCfg = c.coreConfig.PluginsConfig().GetBruteforce()
+	}
+	if maxConcurrency := bfCfg.GetMaxConcurrency(); maxConcurrency > 0 {
+		globalOpts = append(globalOpts, fmt.Sprintf("CL=%d", maxConcurrency))
+	}
+	if qps := bfCfg.GetMaxRequestsPerSecond(); qps > 0 {
+		delayMs := max(1, 1000/int(qps))
+		globalOpts = append(globalOpts, fmt.Sprintf("cd=%dms", delayMs))
+	}
+
+	if maxTime := c.config.GetMaxTime(); maxTime != "" {
+		globalOpts = append(globalOpts, "to="+maxTime)
+	}
+
+	if len(globalOpts) == 0 {
+		return nil
+	}
+	return []string{"-g", strings.Join(globalOpts, ",")}
 }
