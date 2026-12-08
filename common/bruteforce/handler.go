@@ -46,3 +46,22 @@ type Handler interface {
 	// weak credential.
 	Vulnerability() *vpb.Vulnerability
 }
+
+// BatchHandler is an optional extension of Handler for brute-force backends
+// (such as external cracking tools like ncrack) that manage their own
+// concurrency, connection pooling, and rate limiting across a batch of
+// candidate credentials.
+//
+// When a Handler implements BatchHandler, Detector.Detect bypasses the
+// internal Go worker pool and rate limiter and invokes TestCredentials once
+// with the candidate credentials (bounded by max_attempts_per_service).
+type BatchHandler interface {
+	Handler
+
+	// TestCredentials tests the provided candidate credentials against the
+	// target service and returns all valid credentials discovered.
+	// Returning an error wrapping ErrStopBruteForce stops cleanly and returns
+	// any valid credentials returned alongside the error without failing the
+	// detector module.
+	TestCredentials(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error)
+}

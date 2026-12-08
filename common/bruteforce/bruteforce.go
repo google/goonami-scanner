@@ -142,7 +142,11 @@ func (d *Detector) Detect(ctx context.Context, service *nspb.NetworkService) (*d
 	var res poolResult
 	err = d.coreConfig.RunBruteForce(ctx, func(bfCtx context.Context) error {
 		var runErr error
-		res, runErr = testCredentials(bfCtx, d.config, d.handler.NewWorker, service, creds)
+		if batchHandler, ok := d.handler.(BatchHandler); ok {
+			res, runErr = testCredentialsBatch(bfCtx, d.config, batchHandler, service, creds)
+		} else {
+			res, runErr = testCredentials(bfCtx, d.config, d.handler.NewWorker, service, creds)
+		}
 		return runErr
 	})
 	if err != nil {

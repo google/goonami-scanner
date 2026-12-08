@@ -1025,7 +1025,6 @@ func TestWorkerPool_DoneAndUserDone(t *testing.T) {
 		})
 	}
 }
-
 func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 	baseVuln := vpb.Vulnerability_builder{
 		Title: "Weak Credentials",
@@ -1134,6 +1133,188 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 			}
 			if matchReports != nil {
 				t.Errorf("matchDetector.Detect() reports = %v, want nil", matchReports)
+			}
+		})
+	}
+}
+
+type fakeBatchHandler struct {
+	fakeHandler
+	testCredsFn func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error)
+}
+
+func (h *fakeBatchHandler) TestCredentials(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+	if h.testCredsFn != nil {
+		return h.testCredsFn(ctx, service, creds)
+	}
+	return nil, nil
+}
+
+func TestDetector_Detect_BatchHandler(t *testing.T) {
+	errUnexpected := errors.New("unexpected batch error")
+	baseVuln := vpb.Vulnerability_builder{
+		Title: "Weak Credentials",
+	}.Build()
+
+	tests := []struct {
+		name                string
+		bfCfg               *bfpb.BruteForceConfig
+		store               *credentialstore.CredentialStore
+		testCredsFn         func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error)
+		wantPassedCreds     []Credential
+		wantErr             error
+		wantDetails         []string
+		wantBudgetExhausted int64
+	}{
+		{
+			name:        "when_credential_store_is_empty_skips_batch_call_and_returns_no_reports",
+			store:       credentialstore.New(),
+			wantDetails: nil,
+		},
+		{
+			name:  "when_batch_handler_finds_valid_credentials_returns_report_in_single_call",
+			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
+			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+				return []Credential{{Username: "root", Password: "password"}}, nil
+			},
+			wantPassedCreds: []Credential{
+				{Username: "admin", Password: "123"},
+				{Username: "admin", Password: "password"},
+				{Username: "root", Password: "123"},
+				{Username: "root", Password: "password"},
+			},
+			wantDetails: []string{"root:password"},
+		},
+		{
+			name: "when_max_attempts_caps_candidates_and_no_match_found_records_budget_exhausted",
+			bfCfg: bfpb.BruteForceConfig_builder{
+				MaxAttemptsPerService: proto.Int32(2),
+			}.Build(),
+			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
+			wantPassedCreds: []Credential{
+				{Username: "admin", Password: "123"},
+				{Username: "admin", Password: "password"},
+			},
+			wantDetails:         nil,
+			wantBudgetExhausted: 1,
+		},
+		{
+			name: "when_max_attempts_caps_candidates_and_match_found_with_stop_at_first_does_not_record_budget_exhausted",
+			bfCfg: bfpb.BruteForceConfig_builder{
+				MaxAttemptsPerService:       proto.Int32(2),
+				StopAtFirstValidCredentials: proto.Bool(true),
+			}.Build(),
+			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
+			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+				return []Credential{{Username: "admin", Password: "123"}}, nil
+			},
+			wantPassedCreds: []Credential{
+				{Username: "admin", Password: "123"},
+				{Username: "admin", Password: "password"},
+			},
+			wantDetails:         []string{"admin:123"},
+			wantBudgetExhausted: 0,
+		},
+		{
+			name: "when_batch_handler_returns_err_stop_brute_force_stops_cleanly_without_budget_exhausted",
+			bfCfg: bfpb.BruteForceConfig_builder{
+				MaxAttemptsPerService:       proto.Int32(2),
+				StopAtFirstValidCredentials: proto.Bool(false),
+			}.Build(),
+			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
+			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+				return []Credential{{Username: "admin", Password: "123"}}, fmt.Errorf("%w: peer closed", ErrStopBruteForce)
+			},
+			wantPassedCreds: []Credential{
+				{Username: "admin", Password: "123"},
+				{Username: "admin", Password: "password"},
+			},
+			wantDetails:         []string{"admin:123"},
+			wantBudgetExhausted: 0,
+		},
+		{
+			name:  "when_batch_handler_returns_error_aborts_and_returns_error",
+			store: smallStore([]string{"admin"}, []string{"123"}),
+			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+				return nil, errUnexpected
+			},
+			wantPassedCreds: []Credential{
+				{Username: "admin", Password: "123"},
+			},
+			wantErr: errUnexpected,
+		},
+		{
+			name:  "when_batch_handler_returns_error_with_partial_credentials_returns_partial_findings_and_error",
+			store: smallStore([]string{"admin", "root"}, []string{"123"}),
+			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+				return []Credential{{Username: "admin", Password: "123"}}, errUnexpected
+			},
+			wantPassedCreds: []Credential{
+				{Username: "admin", Password: "123"},
+				{Username: "root", Password: "123"},
+			},
+			wantErr:     errUnexpected,
+			wantDetails: []string{"admin:123"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			collector := metrics.NewCollector()
+			metrics.SetRecorder(collector)
+			t.Cleanup(func() { metrics.SetRecorder(nil) })
+
+			cfgProto := &cpb.Config{}
+			if tc.bfCfg != nil {
+				cfgProto.SetPlugins(cpb.PluginsConfig_builder{
+					Bruteforce: tc.bfCfg,
+				}.Build())
+			}
+			cfg := config.FromProto(cfgProto)
+
+			var gotPassedCreds []Credential
+			handler := &fakeBatchHandler{
+				fakeHandler: fakeHandler{
+					vuln: baseVuln,
+					newWorkerFn: func() Worker {
+						t.Errorf("NewWorker() should not be called when Handler implements BatchHandler")
+						return nil
+					},
+				},
+				testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+					gotPassedCreds = creds
+					if tc.testCredsFn != nil {
+						return tc.testCredsFn(ctx, service, creds)
+					}
+					return nil, nil
+				},
+			}
+
+			d, err := New(t.Context(), cfg, handler, &Options{CredentialStore: tc.store})
+			if err != nil {
+				t.Fatalf("New() unexpected error: %v", err)
+			}
+
+			reports, err := d.Detect(t.Context(), testService())
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
+			}
+			if diff := cmp.Diff(tc.wantPassedCreds, gotPassedCreds); diff != "" {
+				t.Errorf("TestCredentials() creds mismatch (-want +got):\n%s", diff)
+			}
+			gotDetails := additionalDetailTexts(reports)
+			if diff := cmp.Diff(tc.wantDetails, gotDetails); diff != "" {
+				t.Errorf("Detect() AdditionalDetails mismatch (-want +got):\n%s", diff)
+			}
+			if tc.wantErr != nil {
+				return
+			}
+
+			budget := collector.Value(t.Context(), metrics.BudgetExhausted,
+				metrics.Module(d.Name()),
+				metrics.LimitName(metrics.LimitMaxAttemptsPerService))
+			if budget != tc.wantBudgetExhausted {
+				t.Errorf("budget/exhausted = %d, want %d", budget, tc.wantBudgetExhausted)
 			}
 		})
 	}

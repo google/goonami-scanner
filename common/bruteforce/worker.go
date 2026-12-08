@@ -70,6 +70,36 @@ type workerPool struct {
 	matched         []int
 }
 
+func testCredentialsBatch(ctx context.Context, cfg *bfpb.BruteForceConfig, handler BatchHandler, service *nspb.NetworkService, creds []Credential) (poolResult, error) {
+	if len(creds) == 0 {
+		return poolResult{}, nil
+	}
+
+	budgetExhausted := false
+	if maxAttempts := int(cfg.GetMaxAttemptsPerService()); maxAttempts > 0 && len(creds) > maxAttempts {
+		creds = creds[:maxAttempts]
+		budgetExhausted = true
+	}
+
+	validCreds, err := handler.TestCredentials(ctx, service, creds)
+	stopped := false
+	if err != nil {
+		if errors.Is(err, ErrStopBruteForce) && ctx.Err() == nil {
+			log.DebugContextf(ctx, log.DebugLevelService, "stopping brute force for service: %v", err)
+			stopped = true
+		} else {
+			return poolResult{validCreds: validCreds}, err
+		}
+	}
+
+	stoppedAtFirst := cfg.GetStopAtFirstValidCredentials() && len(validCreds) > 0
+	return poolResult{
+		validCreds:      validCreds,
+		attempts:        int32(len(creds)),
+		budgetExhausted: budgetExhausted && !stoppedAtFirst && !stopped,
+	}, nil
+}
+
 func testCredentials(ctx context.Context, cfg *bfpb.BruteForceConfig, newWorker func() Worker, service *nspb.NetworkService, creds []Credential) (poolResult, error) {
 	workCh := make(chan int, len(creds))
 	for i := range creds {
