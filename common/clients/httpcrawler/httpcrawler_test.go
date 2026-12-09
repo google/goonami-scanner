@@ -26,6 +26,7 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/common/clients/httpcrawler/scope"
@@ -611,6 +612,107 @@ func TestCrawl_Redirects(t *testing.T) {
 			}
 			if diff := cmp.Diff(tc.wantLastRespCodes, gotRespCodes); diff != "" {
 				t.Errorf("Crawl() callback status codes diff (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestCrawl_ContextCancellationAndTimeouts(t *testing.T) {
+	tests := []struct {
+		name              string
+		perRequestSeconds int32
+		useCallerTimeout  bool
+		cancelMidRequest  bool
+		cancelDuringBody  bool
+		wantErr           error
+	}{
+		{
+			name:              "when_caller_context_deadline_expires_mid_request_returns_deadline_exceeded",
+			perRequestSeconds: 10,
+			useCallerTimeout:  true,
+			wantErr:           context.DeadlineExceeded,
+		},
+		{
+			name:              "when_caller_context_canceled_mid_request_returns_context_canceled",
+			perRequestSeconds: 10,
+			cancelMidRequest:  true,
+			wantErr:           context.Canceled,
+		},
+		{
+			name:              "when_caller_context_canceled_while_reading_body_returns_context_canceled",
+			perRequestSeconds: 10,
+			cancelDuringBody:  true,
+			wantErr:           context.Canceled,
+		},
+		{
+			name:              "when_per_request_timeout_expires_with_live_caller_ctx_skips_page",
+			perRequestSeconds: 1,
+			wantErr:           nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reqStarted := make(chan struct{})
+			var startedOnce sync.Once
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.cancelDuringBody {
+					w.Header().Set("Content-Type", "text/html")
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte("<html>"))
+					if f, ok := w.(http.Flusher); ok {
+						f.Flush()
+					}
+					startedOnce.Do(func() { close(reqStarted) })
+					<-r.Context().Done()
+					return
+				}
+				startedOnce.Do(func() { close(reqStarted) })
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+
+			cfg := config.FromProto(
+				cfgpb.Config_builder{
+					Globalcfg: cfgpb.GlobalConfig_builder{
+						Performance: cfgpb.GlobalConfig_Performance_builder{
+							TimeoutPerRequestSeconds: proto.Int32(tc.perRequestSeconds),
+						}.Build(),
+					}.Build(),
+					Clients: cfgpb.ClientsConfig_builder{
+						HttpCrawler: cpb.HttpCrawlerClientConfig_builder{
+							MaxConcurrency: proto.Int32(1),
+							MaxDepth:       proto.Int32(0),
+							MaxRequests:    proto.Int32(1),
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			)
+
+			ctx := t.Context()
+			var cancel context.CancelFunc
+			if tc.useCallerTimeout {
+				ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
+				defer cancel()
+			} else if tc.cancelMidRequest || tc.cancelDuringBody {
+				ctx, cancel = context.WithCancel(ctx)
+				defer cancel()
+				go func() {
+					select {
+					case <-reqStarted:
+						cancel()
+					case <-ctx.Done():
+					}
+				}()
+			}
+
+			sc := NewSimpleCrawler(ctx, cfg)
+			cb := func(_ context.Context, _ *PageInfo, _ *http.Response, _ []byte) error {
+				return nil
+			}
+			_, err := sc.Crawl(ctx, cb, []string{srv.URL + "/"})
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("Crawl() error = %v, want errors.Is(_, %v)", err, tc.wantErr)
 			}
 		})
 	}

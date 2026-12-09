@@ -188,6 +188,9 @@ func (c *SimpleCrawler) crawlPage(ctx context.Context, run *crawlRun, page *Page
 
 	resp, err := run.client.Do(req)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		// Do not consider deadline or EOF errors as fatal.
 		if errors.Is(err, context.DeadlineExceeded) {
 			log.DebugContextf(ctx, log.DebugLevelRequest, "skipping (deadline exceeded): %q", page.URL)
@@ -206,6 +209,9 @@ func (c *SimpleCrawler) crawlPage(ctx context.Context, run *crawlRun, page *Page
 	content, err := goohttp.ReadBody(resp, maxsize)
 	resp.Body.Close()
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if errors.Is(err, goohttp.ErrPageTooBig) {
 			log.DebugContextf(ctx, log.DebugLevelRequest, "skipping (page too big): %q", page.URL)
 			return nil
@@ -245,6 +251,9 @@ func (c *SimpleCrawler) processResponse(ctx context.Context, run *crawlRun, page
 
 	newdepth := page.Depth + 1
 	for _, link := range links {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := c.queueForCrawl(ctx, link, newdepth, run); err != nil {
 			return err
 		}
