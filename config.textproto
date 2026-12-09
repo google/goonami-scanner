@@ -25,6 +25,19 @@ globalcfg: {
     timeout_per_request_seconds: 15
     max_packets_per_second: 0  # no limit
     max_http_requests_per_second: 0  # no limit
+    default_plugin_timeout_seconds: 300  # 5 minutes
+    plugin_timeout_seconds: {
+      key: "dt/adkweakcreds"
+      value: 900  # 15 minutes
+    }
+    plugin_timeout_seconds: {
+      key: "fp/webidentity"
+      value: 600  # 10 minutes
+    }
+    plugin_timeout_seconds: {
+      key: "ps/nmap"
+      value: 600  # 10 minutes
+    }
   }
 
   user_agent: "GoonamiScanner"
@@ -61,7 +74,7 @@ clients: {
   }
 
   nmap: {
-    timeout_seconds: 900  # 15 minutes
+    timeout_seconds: 600  # 10 minutes
     min_rate: 0  # disabled
 
     scan_technique: CONNECT
