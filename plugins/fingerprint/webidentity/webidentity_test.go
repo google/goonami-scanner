@@ -1466,3 +1466,113 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 		})
 	}
 }
+
+func TestFingerprintActiveProbeBodyCap(t *testing.T) {
+	const marker = "MARKER_AFTER_128"
+	pages := map[string]string{
+		"/":      "<html><body>index</body></html>",
+		"/probe": "PREFIX" + strings.Repeat("A", 120) + marker,
+	}
+
+	fp, err := engine.CompileFingerprint(fpb.WebFingerprint_builder{
+		Info: fpb.FingerprintInfo_builder{
+			Name:     "probe-app",
+			Software: "probe-app",
+		}.Build(),
+		Steps: []*fpb.Step{
+			fpb.Step_builder{
+				Name: "active_probe",
+				Path: proto.String("/probe"),
+				Response: fpb.HttpResponse_builder{
+					StatusCodes: []int32{http.StatusOK},
+					ExpectAll: fpb.HttpResponse_ExpectAll_builder{
+						Conditions: []*fpb.HttpResponse_Expectation{
+							fpb.HttpResponse_Expectation_builder{
+								Body:     &fpb.HttpResponse_Body{},
+								Contains: marker,
+							}.Build(),
+						},
+					}.Build(),
+				}.Build(),
+			}.Build(),
+		},
+		Workflows: []*fpb.Workflow{
+			fpb.Workflow_builder{Steps: []string{"active_probe"}}.Build(),
+		},
+	}.Build())
+	if err != nil {
+		t.Fatalf("engine.CompileFingerprint() failed: %v", err)
+	}
+
+	tests := []struct {
+		name             string
+		globalBodyLimit  int32
+		crawlerBodyLimit int32
+		wantIdentified   bool
+	}{
+		{
+			name:             "when_crawler_max_page_size_is_stricter_truncates_active_probe_at_crawler_limit",
+			globalBodyLimit:  512,
+			crawlerBodyLimit: 64,
+			wantIdentified:   false,
+		},
+		{
+			name:             "when_global_body_limit_is_stricter_truncates_active_probe_at_global_limit",
+			globalBodyLimit:  64,
+			crawlerBodyLimit: 512,
+			wantIdentified:   false,
+		},
+		{
+			name:             "when_both_limits_exceed_body_size_identifies_active_probe",
+			globalBodyLimit:  512,
+			crawlerBodyLimit: 512,
+			wantIdentified:   true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newTestServer(pages)
+			defer server.Close()
+
+			_, _, service := serverInfo(t, server)
+			modConfig := wfpb.WebIdentityFpConfig_builder{WriteHtmlToFile: proto.Bool(false)}.Build()
+			cfg := config.FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						MaxHttpResponseBodySizeBytes: proto.Int32(tc.globalBodyLimit),
+					}.Build(),
+				}.Build(),
+				Clients: cpb.ClientsConfig_builder{
+					HttpCrawler: hcpb.HttpCrawlerClientConfig_builder{
+						MaxPageSizeBytes: proto.Int32(tc.crawlerBodyLimit),
+					}.Build(),
+				}.Build(),
+				Plugins: cpb.PluginsConfig_builder{
+					Webidentity: modConfig,
+				}.Build(),
+			}.Build())
+
+			mod, err := newWithEngine(t.Context(), modConfig, cfg, engine.New([]*engine.CompiledFingerprint{fp}))
+			if err != nil {
+				t.Fatalf("newWithEngine() failed: %v", err)
+			}
+
+			gotServices, err := mod.Fingerprint(t.Context(), service)
+			if err != nil {
+				t.Fatalf("Fingerprint() returned unexpected error: %v", err)
+			}
+
+			identified := false
+			for _, svc := range gotServices {
+				if svc.GetServiceContext().GetWebServiceContext().GetSoftware().GetName() == "probe-app" {
+					identified = true
+					break
+				}
+			}
+			if identified != tc.wantIdentified {
+				t.Errorf("Fingerprint() identified = %v, want %v (global=%d, crawler=%d)", identified, tc.wantIdentified, tc.globalBodyLimit, tc.crawlerBodyLimit)
+			}
+		})
+	}
+}

@@ -131,13 +131,24 @@ func (m *Module) fingerprintEndpoint(ctx context.Context, crawler *httpcrawler.S
 	run := &runInfo{
 		crawlResults: make(map[string]*wcpb.CrawlResult),
 	}
-	httpCache := cache.New(goohttp.SharedClient(m.coreConfig))
+	httpCache := cache.New(
+		goohttp.SharedClient(m.coreConfig),
+		cache.WithMaxBodyBytes(m.probeCacheMaxBodyBytes()),
+	)
 
 	if err := m.crawl(ctx, crawler, run, webroot, httpCache); err != nil {
 		return nil, nil, err
 	}
 
 	return m.matching(ctx, run, service, httpCache, webroot)
+}
+
+func (m *Module) probeCacheMaxBodyBytes() int64 {
+	maxBytes := int64(m.coreConfig.MaxHTTPResponseBodySizeBytes())
+	if crawlLimit := int64(m.coreConfig.ClientsConfig().GetHttpCrawler().GetMaxPageSizeBytes()); crawlLimit > 0 && (maxBytes <= 0 || crawlLimit < maxBytes) {
+		maxBytes = crawlLimit
+	}
+	return maxBytes
 }
 
 func (m *Module) crawl(ctx context.Context, crawler *httpcrawler.SimpleCrawler, run *runInfo, webroot string, httpCache *cache.Cache) error {
