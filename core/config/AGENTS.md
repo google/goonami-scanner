@@ -47,8 +47,10 @@ and allocate per-module artifact and cache directories.
 -   **`(*Config).ApplyOverrides`**: Mutates fields in the underlying `Config`
     proto via protobuf reflection using `"key=value"` dot-separated proto field
     paths, supporting strings, booleans, 32/64-bit signed and unsigned integers,
-    enums (by name or number), and comma-separated repeated fields (replacing
-    prior elements, or clearing on `"key="`). Also resolves shorthand key
+    enums (by name or number), comma-separated repeated fields (replacing
+    prior elements, or clearing on `"key="`), and map entries
+    (`"map_field.key=value"`, or clearing the map on `"map_field="`). Also
+    resolves shorthand key
     aliases (`ports`, `http_client`, `portscan`, `fingerprinters.require`,
     `fingerprinters.ignore`, `detectors.require`, and `detectors.ignore`).
 -   **Configuration Proto (`config_go_proto`)**: Defines the root `Config`

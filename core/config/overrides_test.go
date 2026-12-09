@@ -285,6 +285,73 @@ func TestApplyOverrides(t *testing.T) {
 			overrides: []string{"globalcfg.performance=5"},
 			wantErr:   ErrUnsupportedFieldKind,
 		},
+		{
+			name:      "when_overriding_map_entry_sets_key_and_value",
+			overrides: []string{"globalcfg.performance.plugin_timeout_seconds.fp/webidentity=600"},
+			want: func() *Config {
+				c := Default()
+				c.proto.SetGlobalcfg(cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						PluginTimeoutSeconds: map[string]int32{
+							"fp/webidentity": 600,
+						},
+					}.Build(),
+				}.Build())
+				return c
+			},
+			wantErr: nil,
+		},
+		{
+			name: "when_overriding_multiple_map_entries_including_dotted_key",
+			overrides: []string{
+				"globalcfg.performance.plugin_timeout_seconds.fp/webidentity=600",
+				"globalcfg.performance.plugin_timeout_seconds.dt/tpl/Foo.Bar=120",
+				"globalcfg.performance.plugin_timeout_seconds.fp/webidentity=300",
+			},
+			want: func() *Config {
+				c := Default()
+				c.proto.SetGlobalcfg(cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						PluginTimeoutSeconds: map[string]int32{
+							"fp/webidentity": 300,
+							"dt/tpl/Foo.Bar": 120,
+						},
+					}.Build(),
+				}.Build())
+				return c
+			},
+			wantErr: nil,
+		},
+		{
+			name: "when_overriding_map_field_with_empty_value_clears_map",
+			overrides: []string{
+				"globalcfg.performance.plugin_timeout_seconds.fp/webidentity=600",
+				"globalcfg.performance.plugin_timeout_seconds=",
+			},
+			want: func() *Config {
+				c := Default()
+				c.proto.SetGlobalcfg(cpb.GlobalConfig_builder{
+					Performance: &cpb.GlobalConfig_Performance{},
+				}.Build())
+				return c
+			},
+			wantErr: nil,
+		},
+		{
+			name:      "when_overriding_map_field_with_non_empty_value_and_no_key_returns_error",
+			overrides: []string{"globalcfg.performance.plugin_timeout_seconds=600"},
+			wantErr:   ErrUnsupportedFieldKind,
+		},
+		{
+			name:      "when_overriding_map_field_with_empty_key_returns_error",
+			overrides: []string{"globalcfg.performance.plugin_timeout_seconds.=600"},
+			wantErr:   ErrInvalidOverrideFormat,
+		},
+		{
+			name:      "when_overriding_map_field_with_invalid_int32_returns_error",
+			overrides: []string{"globalcfg.performance.plugin_timeout_seconds.fp/webidentity=not-an-int"},
+			wantErr:   ErrConfigUnmarshal,
+		},
 	}
 
 	for _, tt := range tests {

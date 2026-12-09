@@ -77,6 +77,10 @@ func setField(m protoreflect.Message, key string, value string) error {
 		return processLeaf(m, fd, value)
 	}
 
+	if fd.IsMap() {
+		return processMapEntry(m, fd, parts[1], value)
+	}
+
 	nextMsg, err := processMiddleNode(m, fd)
 	if err != nil {
 		return err
@@ -86,8 +90,8 @@ func setField(m protoreflect.Message, key string, value string) error {
 }
 
 // processMiddleNode handles intermediate nodes in the field path, ensuring the message exists.
-// Repeated and map fields are rejected: they are message kinds, but they cannot be traversed as
-// a single message.
+// Repeated and map fields are rejected: map entries are handled before processMiddleNode, and
+// repeated message fields cannot be traversed as a single message.
 func processMiddleNode(m protoreflect.Message, fd protoreflect.FieldDescriptor) (protoreflect.Message, error) {
 	if fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() {
 		return nil, fmt.Errorf("%w: field %q is not a singular message", ErrFieldNotMessage, fd.Name())
@@ -100,8 +104,36 @@ func processMiddleNode(m protoreflect.Message, fd protoreflect.FieldDescriptor) 
 	return m.Mutable(fd).Message(), nil
 }
 
+// processMapEntry parses and sets a single map entry on a protobuf map field.
+func processMapEntry(m protoreflect.Message, fd protoreflect.FieldDescriptor, mapKey, value string) error {
+	if mapKey == "" {
+		return fmt.Errorf("%w: empty map key for field %q", ErrInvalidOverrideFormat, fd.Name())
+	}
+
+	pk, err := parseValue(fd.MapKey(), mapKey)
+	if err != nil {
+		return err
+	}
+
+	pv, err := parseValue(fd.MapValue(), value)
+	if err != nil {
+		return err
+	}
+
+	m.Mutable(fd).Map().Set(pk.MapKey(), pv)
+	return nil
+}
+
 // processLeaf handles the final field in the path, parsing and setting the value.
 func processLeaf(m protoreflect.Message, fd protoreflect.FieldDescriptor, value string) error {
+	if fd.IsMap() {
+		if value == "" {
+			m.Clear(fd)
+			return nil
+		}
+		return fmt.Errorf("%w: map field %q requires a key or empty value to clear", ErrUnsupportedFieldKind, fd.Name())
+	}
+
 	// If the field is a list, we truncate its content.
 	if fd.IsList() {
 		list := m.Mutable(fd).List()
