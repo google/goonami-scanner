@@ -88,7 +88,7 @@ type Config struct {
 	tempDir      string
 	artifactsDir string
 	cacheDir     string
-	bfBudget     bruteForceBudget
+	bfBudget     activeBudget
 }
 
 // FromFile creates a new Config from a textproto file. Caller is still responsible for explicitly

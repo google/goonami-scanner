@@ -62,7 +62,7 @@ func (c *fakeClock) Now() time.Time {
 	return c.cur
 }
 
-func (c *fakeClock) AfterFunc(d time.Duration, fn func()) bruteForceTimer {
+func (c *fakeClock) AfterFunc(d time.Duration, fn func()) budgetTimer {
 	c.mu.Lock()
 	timer := &fakeTimer{
 		clock:  c,
