@@ -33,6 +33,12 @@ import (
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
+const (
+	// maxDiscardDrainBytes bounds best-effort body draining for HTTP keep-alive reuse when the
+	// response body does not need to be inspected.
+	maxDiscardDrainBytes int64 = 4096
+)
+
 // HTTPActionRunner runs HTTP actions.
 type HTTPActionRunner struct {
 	cfg *config.Config
@@ -130,16 +136,22 @@ func (r *HTTPActionRunner) runWithURI(ctx context.Context, service *nspb.Network
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := goohttp.ReadBody(resp, r.cfg.MaxHTTPResponseBodySizeBytes())
-	if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
-		return fmt.Errorf("%w: %q: failed to read response body: %v", ErrActionFailed, name, err)
-	}
-	bodyString := string(bodyBytes)
-
 	if expectedStatus := httpAction.GetResponse().GetHttpStatus(); expectedStatus != 0 {
 		if int64(resp.StatusCode) != expectedStatus {
+			_, _ = io.CopyN(io.Discard, resp.Body, maxDiscardDrainBytes)
 			return fmt.Errorf("%w: %q: response code mismatch: want %d, got %d", ErrActionFailed, name, expectedStatus, resp.StatusCode)
 		}
+	}
+
+	var bodyString string
+	if needsResponseBody(httpAction.GetResponse()) {
+		bodyBytes, err := goohttp.ReadBody(resp, r.cfg.MaxHTTPResponseBodySizeBytes())
+		if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
+			return fmt.Errorf("%w: %q: failed to read response body: %v", ErrActionFailed, name, err)
+		}
+		bodyString = string(bodyBytes)
+	} else {
+		_, _ = io.CopyN(io.Discard, resp.Body, maxDiscardDrainBytes)
 	}
 
 	if err := r.checkExpectations(ctx, resp, bodyString, name, httpAction, env); err != nil {
@@ -151,6 +163,33 @@ func (r *HTTPActionRunner) runWithURI(ctx context.Context, service *nspb.Network
 	}
 
 	return nil
+}
+
+func needsResponseBody(response *tpb.HttpAction_HttpResponse) bool {
+	if response == nil {
+		return false
+	}
+	for _, cond := range response.GetExpectAll().GetConditions() {
+		if cond.HasBody() {
+			return true
+		}
+	}
+	for _, cond := range response.GetExpectAny().GetConditions() {
+		if cond.HasBody() {
+			return true
+		}
+	}
+	for _, ext := range response.GetExtractAll().GetPatterns() {
+		if ext.HasFromBody() {
+			return true
+		}
+	}
+	for _, ext := range response.GetExtractAny().GetPatterns() {
+		if ext.HasFromBody() {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *HTTPActionRunner) checkExpectations(ctx context.Context, resp *http.Response, body string, name string, httpAction *tpb.HttpAction, env *environment.Environment) error {

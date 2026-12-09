@@ -324,3 +324,115 @@ func TestHTTPActionRunner_OversizedBody(t *testing.T) {
 		t.Errorf("HTTPActionRunner.Run(oversized body) = %v, want nil", err)
 	}
 }
+
+func TestHTTPActionRunner_SkipsUnneededBodyReads(t *testing.T) {
+	// Respond with headers promising a 100 KiB body, write 8 KiB, then abruptly close
+	// the connection so any full body read fails with io.ErrUnexpectedEOF.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("ResponseWriter does not support Hijacker")
+			return
+		}
+		conn, buf, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("Hijack() failed: %v", err)
+			return
+		}
+		defer conn.Close()
+
+		statusLine := "HTTP/1.1 200 OK\r\n"
+		if r.URL.Path == "/mismatch" {
+			statusLine = "HTTP/1.1 404 Not Found\r\n"
+		}
+		_, _ = buf.WriteString(statusLine)
+		_, _ = buf.WriteString("X-Status: Ready\r\n")
+		_, _ = buf.WriteString("Content-Length: 102400\r\n\r\n")
+		_, _ = buf.WriteString(strings.Repeat("X", 8192))
+		_ = buf.Flush()
+	}))
+	defer ts.Close()
+
+	u, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatalf("url.Parse(%q) failed: %v", ts.URL, err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
+	}
+
+	service := nspb.NetworkService_builder{
+		NetworkEndpoint: npb.NetworkEndpoint_builder{
+			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
+			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
+		}.Build(),
+		SupportedHttpMethods: []string{"GET"},
+	}.Build()
+
+	tests := []struct {
+		name           string
+		action         *tpb.PluginAction
+		wantErr        error
+		wantErrContain string
+	}{
+		{
+			name: "when_status_code_mismatches_skips_body_read",
+			action: tpb.PluginAction_builder{
+				Name: "status_mismatch_action",
+				HttpRequest: tpb.HttpAction_builder{
+					Method: tpb.HttpAction_GET,
+					Uri:    []string{"/mismatch"},
+					Response: tpb.HttpAction_HttpResponse_builder{
+						HttpStatus: http.StatusOK,
+						ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+							Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+								tpb.HttpAction_HttpResponse_Expectation_builder{
+									Body:     tpb.HttpAction_HttpResponse_Body_builder{}.Build(),
+									Contains: "never_read",
+								}.Build(),
+							},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			}.Build(),
+			wantErr:        ErrActionFailed,
+			wantErrContain: "response code mismatch",
+		},
+		{
+			name: "when_only_headers_are_inspected_skips_full_body_read",
+			action: tpb.PluginAction_builder{
+				Name: "header_only_action",
+				HttpRequest: tpb.HttpAction_builder{
+					Method: tpb.HttpAction_GET,
+					Uri:    []string{"/header-only"},
+					Response: tpb.HttpAction_HttpResponse_builder{
+						HttpStatus: http.StatusOK,
+						ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+							Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+								tpb.HttpAction_HttpResponse_Expectation_builder{
+									Header:   tpb.HttpAction_HttpResponse_Header_builder{Name: "X-Status"}.Build(),
+									Contains: "Ready",
+								}.Build(),
+							},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			}.Build(),
+		},
+	}
+
+	cfg := config.Default()
+	runner := NewHTTPActionRunner(cfg)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runner.Run(t.Context(), service, tc.action, environment.New(cfg))
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Run() error = %v, want %v", err, tc.wantErr)
+			}
+			if tc.wantErrContain != "" && !strings.Contains(err.Error(), tc.wantErrContain) {
+				t.Errorf("Run() error = %q, want substring %q", err.Error(), tc.wantErrContain)
+			}
+		})
+	}
+}
