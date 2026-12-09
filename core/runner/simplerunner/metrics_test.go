@@ -438,3 +438,141 @@ func TestRunRecordsFindings(t *testing.T) {
 		})
 	}
 }
+
+func TestRunRecordsPluginTimeoutMetrics(t *testing.T) {
+	testCases := []struct {
+		name           string
+		cfg            *config.Config
+		portScanner    module.PortScanner
+		fingerprinters []module.Fingerprinter
+		detectors      []module.VulnDetector
+		preCancel      bool
+		wantErr        error
+		wantBudget     map[string]int64
+		wantErrors     map[string]int64
+		wantErrSample  error
+	}{
+		{
+			name: "when_port_scanner_times_out_records_budget_exhausted_and_deadline_exceeded",
+			cfg: config.FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						DefaultPluginTimeoutSeconds: new(int32(1)),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			portScanner: fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}),
+			wantErr:       config.ErrPluginTimeout,
+			wantBudget:    map[string]int64{"ps1": 1},
+			wantErrors:    map[string]int64{"ps1": 1},
+			wantErrSample: context.DeadlineExceeded,
+		},
+		{
+			name: "when_fingerprinter_times_out_records_budget_exhausted_for_each_skipped_or_expired_call",
+			cfg: config.FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						MaxConcurrency:       new(int32(1)),
+						PluginTimeoutSeconds: map[string]int32{"fp1": 1},
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			portScanner: fakemodule.NewFakePortScanner("ps1", scanReport("svc1", "svc2")),
+			fingerprinters: []module.Fingerprinter{
+				fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}),
+			},
+			wantBudget:    map[string]int64{"fp1": 2, "ps1": 0},
+			wantErrors:    map[string]int64{"fp1": 2, "ps1": 0},
+			wantErrSample: context.DeadlineExceeded,
+		},
+		{
+			name: "when_detector_times_out_records_budget_exhausted_and_deadline_exceeded",
+			cfg: config.FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						PluginTimeoutSeconds: map[string]int32{"d1": 1},
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			portScanner: fakemodule.NewFakePortScanner("ps1", scanReport("svc1")),
+			detectors: []module.VulnDetector{
+				fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}),
+			},
+			wantBudget:    map[string]int64{"d1": 1, "ps1": 0},
+			wantErrors:    map[string]int64{"d1": 1, "ps1": 0},
+			wantErrSample: context.DeadlineExceeded,
+		},
+		{
+			name: "when_parent_context_is_canceled_does_not_record_plugin_timeout_budget_exhausted",
+			cfg: config.FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						DefaultPluginTimeoutSeconds: new(int32(60)),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			portScanner: fakemodule.NewFakePortScanner("ps1", fakemodule.FakePortScanFnErrors),
+			preCancel:   true,
+			wantErr:     context.Canceled,
+			wantBudget:  map[string]int64{"ps1": 0},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			collector := installCollector(t)
+			runner, err := New(tc.cfg)
+			if err != nil {
+				t.Fatalf("New() error = %v, want nil", err)
+			}
+			if tc.portScanner != nil {
+				if err := runner.RegisterPortScanner(t.Context(), tc.portScanner); err != nil {
+					t.Fatalf("RegisterPortScanner() error = %v", err)
+				}
+			}
+			for _, fp := range tc.fingerprinters {
+				if err := runner.RegisterFingerprinter(t.Context(), fp); err != nil {
+					t.Fatalf("RegisterFingerprinter() error = %v", err)
+				}
+			}
+			for _, dt := range tc.detectors {
+				if err := runner.RegisterDetector(t.Context(), dt); err != nil {
+					t.Fatalf("RegisterDetector() error = %v", err)
+				}
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			if tc.preCancel {
+				cancel()
+			} else {
+				defer cancel()
+			}
+
+			if _, err := runner.Run(ctx, "1.1.1.1"); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Run() error = %v, wantErr %v", err, tc.wantErr)
+			}
+
+			for mod, want := range tc.wantBudget {
+				got := collector.Value(t.Context(), metrics.BudgetExhausted, metrics.Module(mod), metrics.LimitName(metrics.LimitPluginTimeout))
+				if got != want {
+					t.Errorf("budget/exhausted[%s, %s] = %d, want %d", mod, metrics.LimitPluginTimeout, got, want)
+				}
+			}
+			for mod, want := range tc.wantErrors {
+				got := collector.Value(t.Context(), metrics.ModuleErrors, metrics.Module(mod), metrics.ErrorClass(tc.wantErrSample))
+				if got != want {
+					t.Errorf("module/errors[%s, %s] = %d, want %d", mod, metrics.ErrorClass(tc.wantErrSample).Value, got, want)
+				}
+			}
+		})
+	}
+}

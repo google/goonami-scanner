@@ -31,7 +31,8 @@ exports aggregated `ScanMetrics` protobuf or textproto summaries.
     sanitized string value, while metrics drop undeclared or duplicate keys
     automatically. Constructors `Module`, `LLMModel`, `Fingerprint`,
     `FingerprintRule`, `LimitName` (`LimitMaxAttemptsPerService`,
-    `LimitMaxRequestsPerService`, `LimitMaxHTTPRedirects`, `LimitMaxAttempts`),
+    `LimitMaxRequestsPerService`, `LimitMaxHTTPRedirects`, `LimitMaxAttempts`,
+    `LimitPluginTimeout`),
     and `ErrorClass` build normalized labels with bounded values.
 -   **Catalog Metric Handles**: Pre-declared handles record scan phase latencies
     (`ScanDuration`, `PortScanDuration`, `FingerprintDuration`,

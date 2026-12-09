@@ -61,6 +61,9 @@ const (
 
 	// LimitMaxAttempts is the LLM agent retry budget.
 	LimitMaxAttempts LimitNameValue = "max_attempts"
+
+	// LimitPluginTimeout is the per-plugin scan-wide active runtime budget.
+	LimitPluginTimeout LimitNameValue = "plugin_timeout"
 )
 
 // Bounded classifications of an error, used by ErrorClass.

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -1193,4 +1194,215 @@ func TestRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRun_PluginTimeout(t *testing.T) {
+	portScanReport := rpb.PortScanningReport_builder{
+		TargetInfo: rpb.TargetInfo_builder{
+			NetworkEndpoints: []*npb.NetworkEndpoint{
+				npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV4,
+						Address:       "1.1.1.1",
+					}.Build(),
+				}.Build(),
+			},
+		}.Build(),
+		NetworkServices: []*nspb.NetworkService{
+			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+			nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+		},
+	}.Build()
+	portScanReportFn := func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+		return portScanReport, nil
+	}
+
+	t.Run("when_port_scanner_times_out_returns_plugin_timeout_error", func(t *testing.T) {
+		cfg := config.FromProto(cpb.Config_builder{
+			Globalcfg: cpb.GlobalConfig_builder{
+				Performance: cpb.GlobalConfig_Performance_builder{
+					DefaultPluginTimeoutSeconds: new(int32(1)),
+				}.Build(),
+			}.Build(),
+		}.Build())
+		r, err := New(cfg)
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
+
+		ps := fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		r.portScanner = ps
+
+		_, err = r.Run(t.Context(), "1.1.1.1")
+		if !errors.Is(err, config.ErrPluginTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Run() error = %v, want errors.Is(ErrPluginTimeout) and errors.Is(context.DeadlineExceeded)", err)
+		}
+	})
+
+	t.Run("when_fingerprinter_times_out_skips_remaining_services_and_runs_next_fingerprinter", func(t *testing.T) {
+		cfg := config.FromProto(cpb.Config_builder{
+			Globalcfg: cpb.GlobalConfig_builder{
+				Performance: cpb.GlobalConfig_Performance_builder{
+					MaxConcurrency:       new(int32(1)),
+					PluginTimeoutSeconds: map[string]int32{"fp1": 1},
+				}.Build(),
+			}.Build(),
+		}.Build())
+		r, err := New(cfg)
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
+
+		fp1 := fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		fp2 := fakemodule.NewFakeFingerprinter("fp2", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+			svc.SetServiceName(svc.GetServiceName() + "_fp2")
+			return []*nspb.NetworkService{svc}, nil
+		})
+		r.portScanner = fakemodule.NewFakePortScanner("ps1", portScanReportFn)
+		r.fingerprinters = []module.Fingerprinter{fp1, fp2}
+
+		got, err := r.Run(t.Context(), "1.1.1.1")
+		if err != nil {
+			t.Fatalf("Run() error = %v, want nil", err)
+		}
+		if got.GetScanStatus() != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
+			t.Errorf("Run() ScanStatus = %v, want %v", got.GetScanStatus(), srpb.ScanStatus_PARTIALLY_SUCCEEDED)
+		}
+		if fp1.CountCalls() != 1 {
+			t.Errorf("fp1.CountCalls() = %d, want 1 (second service skipped after budget exhaustion)", fp1.CountCalls())
+		}
+		if fp2.CountCalls() != 2 {
+			t.Errorf("fp2.CountCalls() = %d, want 2", fp2.CountCalls())
+		}
+
+		wantServices := []*nspb.NetworkService{
+			nspb.NetworkService_builder{ServiceName: "svc1_fp2"}.Build(),
+			nspb.NetworkService_builder{ServiceName: "svc2_fp2"}.Build(),
+		}
+		if diff := cmp.Diff(wantServices, got.GetReconnaissanceReport().GetNetworkServices(),
+			protocmp.Transform(),
+			cmpopts.SortSlices(func(a, b *nspb.NetworkService) bool { return a.GetServiceName() < b.GetServiceName() }),
+		); diff != "" {
+			t.Errorf("Run() NetworkServices diff (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("when_detector_times_out_preserves_partial_findings_and_runs_remaining_detectors", func(t *testing.T) {
+		cfg := config.FromProto(cpb.Config_builder{
+			Globalcfg: cpb.GlobalConfig_builder{
+				Performance: cpb.GlobalConfig_Performance_builder{
+					MaxConcurrency:       new(int32(1)),
+					PluginTimeoutSeconds: map[string]int32{"d1": 1},
+				}.Build(),
+			}.Build(),
+		}.Build())
+		r, err := New(cfg)
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
+
+		d1 := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+			<-ctx.Done()
+			return dpb.DetectionReportList_builder{
+				DetectionReports: []*dpb.DetectionReport{
+					dpb.DetectionReport_builder{
+						DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+						NetworkService:  svc,
+						Vulnerability: vpb.Vulnerability_builder{
+							MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+							Title:  "Partial Vulnerability",
+						}.Build(),
+					}.Build(),
+				},
+			}.Build(), ctx.Err()
+		})
+		d2 := fakemodule.NewFakeVulnDetector("d2", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+			if svc.GetServiceName() != "svc2" {
+				return nil, nil
+			}
+			return dpb.DetectionReportList_builder{
+				DetectionReports: []*dpb.DetectionReport{
+					dpb.DetectionReport_builder{
+						DetectionStatus: dpb.DetectionStatus_VULNERABILITY_PRESENT,
+						NetworkService:  svc,
+						Vulnerability: vpb.Vulnerability_builder{
+							MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
+							Title:  "Second Detector Vulnerability",
+						}.Build(),
+					}.Build(),
+				},
+			}.Build(), nil
+		})
+
+		r.portScanner = fakemodule.NewFakePortScanner("ps1", portScanReportFn)
+		r.detectors = []module.VulnDetector{d1, d2}
+
+		got, err := r.Run(t.Context(), "1.1.1.1")
+		if err != nil {
+			t.Fatalf("Run() error = %v, want nil", err)
+		}
+		if got.GetScanStatus() != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
+			t.Errorf("Run() ScanStatus = %v, want %v", got.GetScanStatus(), srpb.ScanStatus_PARTIALLY_SUCCEEDED)
+		}
+		if d1.CountCalls() != 1 {
+			t.Errorf("d1.CountCalls() = %d, want 1 (second service skipped after budget exhaustion)", d1.CountCalls())
+		}
+		if d2.CountCalls() != 2 {
+			t.Errorf("d2.CountCalls() = %d, want 2", d2.CountCalls())
+		}
+		if len(got.GetScanFindings()) != 2 {
+			t.Errorf("len(ScanFindings) = %d, want 2 (partial finding from d1 + finding from d2)", len(got.GetScanFindings()))
+		}
+	})
+
+	t.Run("when_per_plugin_override_is_zero_disables_default_timeout", func(t *testing.T) {
+		cfg := config.FromProto(cpb.Config_builder{
+			Globalcfg: cpb.GlobalConfig_builder{
+				Performance: cpb.GlobalConfig_Performance_builder{
+					DefaultPluginTimeoutSeconds: new(int32(1)),
+					PluginTimeoutSeconds:        map[string]int32{"fp1": 0},
+				}.Build(),
+			}.Build(),
+		}.Build())
+		r, err := New(cfg)
+		if err != nil {
+			t.Fatalf("New() error = %v, want nil", err)
+		}
+
+		singlePortScan := rpb.PortScanningReport_builder{
+			NetworkServices: []*nspb.NetworkService{
+				nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+			},
+		}.Build()
+		r.portScanner = fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+			return singlePortScan, nil
+		})
+		r.fingerprinters = []module.Fingerprinter{
+			fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+				timer := time.NewTimer(1100 * time.Millisecond)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+					return []*nspb.NetworkService{svc}, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}),
+		}
+
+		got, err := r.Run(t.Context(), "1.1.1.1")
+		if err != nil {
+			t.Fatalf("Run() error = %v, want nil", err)
+		}
+		if got.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
+			t.Errorf("Run() ScanStatus = %v, want %v", got.GetScanStatus(), srpb.ScanStatus_SUCCEEDED)
+		}
+	})
 }

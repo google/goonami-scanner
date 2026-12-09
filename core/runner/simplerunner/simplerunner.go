@@ -127,7 +127,12 @@ func (r *SimpleRunner) PortScanStep(ctx context.Context, target string) (*rpb.Po
 	}
 
 	start := time.Now()
-	report, err := r.portScanner.Scan(ctx, target)
+	var report *rpb.PortScanningReport
+	err := r.config.RunPlugin(ctx, r.portScanner.Name(), func(pluginCtx context.Context) error {
+		var scanErr error
+		report, scanErr = r.portScanner.Scan(pluginCtx, target)
+		return scanErr
+	})
 	recordModuleRun(ctx, r.portScanner.Name(), start, err)
 	return report, err
 }
@@ -145,6 +150,9 @@ func recordModuleRun(ctx context.Context, name string, start time.Time, err erro
 
 	if err != nil {
 		metrics.ModuleErrors.Add(ctx, 1, module, metrics.ErrorClass(err))
+		if errors.Is(err, config.ErrPluginTimeout) {
+			metrics.BudgetExhausted.Add(ctx, 1, module, metrics.LimitName(metrics.LimitPluginTimeout))
+		}
 	}
 }
 
@@ -324,7 +332,12 @@ func (r *SimpleRunner) fingerprintService(ctx context.Context, svc *nspb.Network
 			ctx = log.ContextForModuleAndService(ctx, fp.Name(), sv)
 
 			start := time.Now()
-			res, err := fp.Fingerprint(ctx, sv)
+			var res []*nspb.NetworkService
+			err := r.config.RunPlugin(ctx, fp.Name(), func(pluginCtx context.Context) error {
+				var fpErr error
+				res, fpErr = fp.Fingerprint(pluginCtx, sv)
+				return fpErr
+			})
 			recordModuleRun(ctx, fp.Name(), start, err)
 
 			if err != nil {
@@ -361,7 +374,12 @@ func (r *SimpleRunner) detectService(ctx context.Context, svc *nspb.NetworkServi
 		ctx = log.ContextForModuleAndService(ctx, dt.Name(), svc)
 
 		start := time.Now()
-		res, err := dt.Detect(ctx, svc)
+		var res *dpb.DetectionReportList
+		err := r.config.RunPlugin(ctx, dt.Name(), func(pluginCtx context.Context) error {
+			var dtErr error
+			res, dtErr = dt.Detect(pluginCtx, svc)
+			return dtErr
+		})
 		recordModuleRun(ctx, dt.Name(), start, err)
 
 		if err != nil {

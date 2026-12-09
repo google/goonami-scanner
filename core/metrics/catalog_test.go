@@ -197,6 +197,7 @@ func TestCatalogHasNoAggregateLabelValues(t *testing.T) {
 	closedSetLabels := []Label{
 		LimitName(LimitMaxAttemptsPerService), LimitName(LimitMaxRequestsPerService),
 		LimitName(LimitMaxHTTPRedirects), LimitName(LimitMaxAttempts),
+		LimitName(LimitPluginTimeout),
 	}
 
 	for _, label := range closedSetLabels {

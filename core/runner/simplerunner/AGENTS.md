@@ -12,7 +12,11 @@ and finding metrics are recorded automatically.
 
 -   **`SimpleRunner`**: Default `runner.Runner` orchestrator holding the scan
     `*config.Config`, a single `module.PortScanner`, and ordered slices of
-    `module.Fingerprinter` and `module.VulnDetector` modules.
+    `module.Fingerprinter` and `module.VulnDetector` modules. Every module call
+    (`Scan`, `Fingerprint`, `Detect`) runs under `config.RunPlugin(ctx,
+    module.Name(), ...)` to enforce scan-wide active per-plugin runtime limits,
+    recording `metrics.BudgetExhausted` (`LimitPluginTimeout`) and
+    `metrics.ModuleErrors` (`deadline_exceeded`) on expiry.
 -   **`New(config)`**: Creates a `*SimpleRunner` backed by `config` (reading
     `GlobalConfig().GetPerformance().GetMaxConcurrency()` for service-level
     parallelism), or returns `ErrConfigNil` if `config` is nil.
