@@ -936,6 +936,8 @@ type GlobalConfig_Performance struct {
 	xxx_hidden_HttpRetryInitialBackoffSeconds int32                  `protobuf:"varint,7,opt,name=http_retry_initial_backoff_seconds,json=httpRetryInitialBackoffSeconds,def=2"`
 	xxx_hidden_MaxHttpRetryAfterSeconds       int32                  `protobuf:"varint,8,opt,name=max_http_retry_after_seconds,json=maxHttpRetryAfterSeconds,def=15"`
 	xxx_hidden_MaxHttpResponseBodySizeBytes   int32                  `protobuf:"varint,9,opt,name=max_http_response_body_size_bytes,json=maxHttpResponseBodySizeBytes,def=1048576"`
+	xxx_hidden_DefaultPluginTimeoutSeconds    int32                  `protobuf:"varint,10,opt,name=default_plugin_timeout_seconds,json=defaultPluginTimeoutSeconds,def=0"`
+	xxx_hidden_PluginTimeoutSeconds           map[string]int32       `protobuf:"bytes,11,rep,name=plugin_timeout_seconds,json=pluginTimeoutSeconds" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	XXX_raceDetectHookData                    protoimpl.RaceDetectHookData
 	XXX_presence                              [1]uint32
 	unknownFields                             protoimpl.UnknownFields
@@ -953,6 +955,7 @@ const (
 	Default_GlobalConfig_Performance_HttpRetryInitialBackoffSeconds = int32(2)
 	Default_GlobalConfig_Performance_MaxHttpRetryAfterSeconds       = int32(15)
 	Default_GlobalConfig_Performance_MaxHttpResponseBodySizeBytes   = int32(1048576)
+	Default_GlobalConfig_Performance_DefaultPluginTimeoutSeconds    = int32(0)
 )
 
 func (x *GlobalConfig_Performance) Reset() {
@@ -1061,49 +1064,74 @@ func (x *GlobalConfig_Performance) GetMaxHttpResponseBodySizeBytes() int32 {
 	return Default_GlobalConfig_Performance_MaxHttpResponseBodySizeBytes
 }
 
+func (x *GlobalConfig_Performance) GetDefaultPluginTimeoutSeconds() int32 {
+	if x != nil {
+		if protoimpl.X.Present(&(x.XXX_presence[0]), 9) {
+			return x.xxx_hidden_DefaultPluginTimeoutSeconds
+		}
+	}
+	return Default_GlobalConfig_Performance_DefaultPluginTimeoutSeconds
+}
+
+func (x *GlobalConfig_Performance) GetPluginTimeoutSeconds() map[string]int32 {
+	if x != nil {
+		return x.xxx_hidden_PluginTimeoutSeconds
+	}
+	return nil
+}
+
 func (x *GlobalConfig_Performance) SetMaxConcurrency(v int32) {
 	x.xxx_hidden_MaxConcurrency = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 11)
 }
 
 func (x *GlobalConfig_Performance) SetTimeoutPerRequestSeconds(v int32) {
 	x.xxx_hidden_TimeoutPerRequestSeconds = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 11)
 }
 
 func (x *GlobalConfig_Performance) SetMaxPacketsPerSecond(v int32) {
 	x.xxx_hidden_MaxPacketsPerSecond = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 11)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpRequestsPerSecond(v int32) {
 	x.xxx_hidden_MaxHttpRequestsPerSecond = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 11)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpRedirects(v int32) {
 	x.xxx_hidden_MaxHttpRedirects = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 11)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpAttemptsWhenRatelimit(v int32) {
 	x.xxx_hidden_MaxHttpAttemptsWhenRatelimit = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 11)
 }
 
 func (x *GlobalConfig_Performance) SetHttpRetryInitialBackoffSeconds(v int32) {
 	x.xxx_hidden_HttpRetryInitialBackoffSeconds = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 11)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpRetryAfterSeconds(v int32) {
 	x.xxx_hidden_MaxHttpRetryAfterSeconds = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 11)
 }
 
 func (x *GlobalConfig_Performance) SetMaxHttpResponseBodySizeBytes(v int32) {
 	x.xxx_hidden_MaxHttpResponseBodySizeBytes = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 11)
+}
+
+func (x *GlobalConfig_Performance) SetDefaultPluginTimeoutSeconds(v int32) {
+	x.xxx_hidden_DefaultPluginTimeoutSeconds = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 9, 11)
+}
+
+func (x *GlobalConfig_Performance) SetPluginTimeoutSeconds(v map[string]int32) {
+	x.xxx_hidden_PluginTimeoutSeconds = v
 }
 
 func (x *GlobalConfig_Performance) HasMaxConcurrency() bool {
@@ -1169,6 +1197,13 @@ func (x *GlobalConfig_Performance) HasMaxHttpResponseBodySizeBytes() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 8)
 }
 
+func (x *GlobalConfig_Performance) HasDefaultPluginTimeoutSeconds() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 9)
+}
+
 func (x *GlobalConfig_Performance) ClearMaxConcurrency() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 }
@@ -1205,6 +1240,10 @@ func (x *GlobalConfig_Performance) ClearMaxHttpResponseBodySizeBytes() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 8)
 }
 
+func (x *GlobalConfig_Performance) ClearDefaultPluginTimeoutSeconds() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 9)
+}
+
 type GlobalConfig_Performance_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -1234,6 +1273,16 @@ type GlobalConfig_Performance_builder struct {
 	MaxHttpRetryAfterSeconds *int32
 	// Maximum size in bytes of an HTTP response body read by default.
 	MaxHttpResponseBodySizeBytes *int32
+	// Default maximum total active wall-clock runtime in seconds for any
+	// plugin across a scan when no per-plugin override is specified in
+	// `plugin_timeout_seconds`. Applies to port scanners, fingerprinters, and
+	// detectors. A value <= 0 disables the default limit.
+	DefaultPluginTimeoutSeconds *int32
+	// Per-plugin maximum total active wall-clock runtime in seconds across a
+	// scan, keyed by exact module name (e.g. "fp/webidentity", "ps/nmap").
+	// Overrides `default_plugin_timeout_seconds` for matching plugins. A value
+	// <= 0 disables the limit for that plugin even when a default is set.
+	PluginTimeoutSeconds map[string]int32
 }
 
 func (b0 GlobalConfig_Performance_builder) Build() *GlobalConfig_Performance {
@@ -1241,41 +1290,46 @@ func (b0 GlobalConfig_Performance_builder) Build() *GlobalConfig_Performance {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.MaxConcurrency != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 11)
 		x.xxx_hidden_MaxConcurrency = *b.MaxConcurrency
 	}
 	if b.TimeoutPerRequestSeconds != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 11)
 		x.xxx_hidden_TimeoutPerRequestSeconds = *b.TimeoutPerRequestSeconds
 	}
 	if b.MaxPacketsPerSecond != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 11)
 		x.xxx_hidden_MaxPacketsPerSecond = *b.MaxPacketsPerSecond
 	}
 	if b.MaxHttpRequestsPerSecond != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 11)
 		x.xxx_hidden_MaxHttpRequestsPerSecond = *b.MaxHttpRequestsPerSecond
 	}
 	if b.MaxHttpRedirects != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 11)
 		x.xxx_hidden_MaxHttpRedirects = *b.MaxHttpRedirects
 	}
 	if b.MaxHttpAttemptsWhenRatelimit != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 11)
 		x.xxx_hidden_MaxHttpAttemptsWhenRatelimit = *b.MaxHttpAttemptsWhenRatelimit
 	}
 	if b.HttpRetryInitialBackoffSeconds != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 11)
 		x.xxx_hidden_HttpRetryInitialBackoffSeconds = *b.HttpRetryInitialBackoffSeconds
 	}
 	if b.MaxHttpRetryAfterSeconds != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 11)
 		x.xxx_hidden_MaxHttpRetryAfterSeconds = *b.MaxHttpRetryAfterSeconds
 	}
 	if b.MaxHttpResponseBodySizeBytes != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 11)
 		x.xxx_hidden_MaxHttpResponseBodySizeBytes = *b.MaxHttpResponseBodySizeBytes
 	}
+	if b.DefaultPluginTimeoutSeconds != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 9, 11)
+		x.xxx_hidden_DefaultPluginTimeoutSeconds = *b.DefaultPluginTimeoutSeconds
+	}
+	x.xxx_hidden_PluginTimeoutSeconds = b.PluginTimeoutSeconds
 	return m0
 }
 
@@ -1295,14 +1349,14 @@ const file_core_config_config_proto_rawDesc = "" +
 	"\tdetectors\x18\x03 \x01(\v21.goonami.proto.WorkflowConfiguration.ModuleFilterR\tdetectors\x1a@\n" +
 	"\fModuleFilter\x12\x18\n" +
 	"\arequire\x18\x01 \x03(\tR\arequire\x12\x16\n" +
-	"\x06ignore\x18\x02 \x03(\tR\x06ignore\"\xa7\x06\n" +
+	"\x06ignore\x18\x02 \x03(\tR\x06ignore\"\xb1\b\n" +
 	"\fGlobalConfig\x12I\n" +
 	"\vperformance\x18\x01 \x01(\v2'.goonami.proto.GlobalConfig.PerformanceR\vperformance\x12\"\n" +
 	"\rports_to_scan\x18\x02 \x03(\rR\vportsToScan\x12\x1d\n" +
 	"\n" +
 	"user_agent\x18\x03 \x01(\tR\tuserAgent\x12-\n" +
 	"\vhttp_client\x18\x04 \x01(\t:\fsimpleclientR\n" +
-	"httpClient\x1a\xd9\x04\n" +
+	"httpClient\x1a\xe3\x06\n" +
 	"\vPerformance\x12*\n" +
 	"\x0fmax_concurrency\x18\x01 \x01(\x05:\x015R\x0emaxConcurrency\x12A\n" +
 	"\x1btimeout_per_request_seconds\x18\x02 \x01(\x05:\x0210R\x18timeoutPerRequestSeconds\x126\n" +
@@ -1312,7 +1366,13 @@ const file_core_config_config_proto_rawDesc = "" +
 	" max_http_attempts_when_ratelimit\x18\x06 \x01(\x05:\x013R\x1cmaxHttpAttemptsWhenRatelimit\x12M\n" +
 	"\"http_retry_initial_backoff_seconds\x18\a \x01(\x05:\x012R\x1ehttpRetryInitialBackoffSeconds\x12B\n" +
 	"\x1cmax_http_retry_after_seconds\x18\b \x01(\x05:\x0215R\x18maxHttpRetryAfterSeconds\x12P\n" +
-	"!max_http_response_body_size_bytes\x18\t \x01(\x05:\a1048576R\x1cmaxHttpResponseBodySizeBytes\"\xee\x04\n" +
+	"!max_http_response_body_size_bytes\x18\t \x01(\x05:\a1048576R\x1cmaxHttpResponseBodySizeBytes\x12F\n" +
+	"\x1edefault_plugin_timeout_seconds\x18\n" +
+	" \x01(\x05:\x010R\x1bdefaultPluginTimeoutSeconds\x12w\n" +
+	"\x16plugin_timeout_seconds\x18\v \x03(\v2A.goonami.proto.GlobalConfig.Performance.PluginTimeoutSecondsEntryR\x14pluginTimeoutSeconds\x1aG\n" +
+	"\x19PluginTimeoutSecondsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\"\xee\x04\n" +
 	"\rClientsConfig\x12C\n" +
 	"\x04nmap\x18\x01 \x01(\v2/.goonami.proto.configs.clients.NmapClientConfigR\x04nmap\x12Y\n" +
 	"\fhttp_crawler\x18\x02 \x01(\v26.goonami.proto.configs.clients.HttpCrawlerClientConfigR\vhttpCrawler\x12@\n" +
@@ -1330,26 +1390,27 @@ const file_core_config_config_proto_rawDesc = "" +
 	"bruteforceJ\x04\b\x03\x10\x04Bk\n" +
 	"\x18com.google.goonami.protoB\x10ConfigOuterClassZ=github.com/google/goonami-scanner/core/config/config_go_protob\beditionsp\xe9\a"
 
-var file_core_config_config_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_core_config_config_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_core_config_config_proto_goTypes = []any{
-	(*Config)(nil),                                                     // 0: goonami.proto.Config
-	(*WorkflowConfiguration)(nil),                                      // 1: goonami.proto.WorkflowConfiguration
-	(*GlobalConfig)(nil),                                               // 2: goonami.proto.GlobalConfig
-	(*ClientsConfig)(nil),                                              // 3: goonami.proto.ClientsConfig
-	(*PluginsConfig)(nil),                                              // 4: goonami.proto.PluginsConfig
-	(*WorkflowConfiguration_ModuleFilter)(nil),                         // 5: goonami.proto.WorkflowConfiguration.ModuleFilter
-	(*GlobalConfig_Performance)(nil),                                   // 6: goonami.proto.GlobalConfig.Performance
-	(*nmap_client_config_go_proto.NmapClientConfig)(nil),               // 7: goonami.proto.configs.clients.NmapClientConfig
-	(*httpcrawler_client_config_go_proto.HttpCrawlerClientConfig)(nil), // 8: goonami.proto.configs.clients.HttpCrawlerClientConfig
-	(*llm_client_config_go_proto.LlmClientConfig)(nil),                 // 9: goonami.proto.configs.clients.LlmClientConfig
-	(*callbackserver_config_go_proto.CallbackserverConfig)(nil),        // 10: goonami.callbackserver.CallbackserverConfig
-	(*ssh_client_config_go_proto.SSHClientConfig)(nil),                 // 11: goonami.proto.configs.clients.SSHClientConfig
-	(*mysql_client_config_go_proto.MySQLClientConfig)(nil),             // 12: goonami.proto.configs.clients.MySQLClientConfig
-	(*postgres_client_config_go_proto.PostgresClientConfig)(nil),       // 13: goonami.proto.configs.clients.PostgresClientConfig
-	(*ncrack_client_config_go_proto.NcrackClientConfig)(nil),           // 14: goonami.proto.configs.clients.NcrackClientConfig
-	(*webidentity_fp_config_go_proto.WebIdentityFpConfig)(nil),         // 15: goonami.proto.configs.fingerprinters.WebIdentityFpConfig
-	(*httpscan_portscan_config_go_proto.HttpScanPluginConfig)(nil),     // 16: goonami.proto.configs.portscan.HttpScanPluginConfig
-	(*bruteforce_config_go_proto.BruteForceConfig)(nil),                // 17: goonami.proto.configs.bruteforce.BruteForceConfig
+	(*Config)(nil),                             // 0: goonami.proto.Config
+	(*WorkflowConfiguration)(nil),              // 1: goonami.proto.WorkflowConfiguration
+	(*GlobalConfig)(nil),                       // 2: goonami.proto.GlobalConfig
+	(*ClientsConfig)(nil),                      // 3: goonami.proto.ClientsConfig
+	(*PluginsConfig)(nil),                      // 4: goonami.proto.PluginsConfig
+	(*WorkflowConfiguration_ModuleFilter)(nil), // 5: goonami.proto.WorkflowConfiguration.ModuleFilter
+	(*GlobalConfig_Performance)(nil),           // 6: goonami.proto.GlobalConfig.Performance
+	nil,                                        // 7: goonami.proto.GlobalConfig.Performance.PluginTimeoutSecondsEntry
+	(*nmap_client_config_go_proto.NmapClientConfig)(nil),               // 8: goonami.proto.configs.clients.NmapClientConfig
+	(*httpcrawler_client_config_go_proto.HttpCrawlerClientConfig)(nil), // 9: goonami.proto.configs.clients.HttpCrawlerClientConfig
+	(*llm_client_config_go_proto.LlmClientConfig)(nil),                 // 10: goonami.proto.configs.clients.LlmClientConfig
+	(*callbackserver_config_go_proto.CallbackserverConfig)(nil),        // 11: goonami.callbackserver.CallbackserverConfig
+	(*ssh_client_config_go_proto.SSHClientConfig)(nil),                 // 12: goonami.proto.configs.clients.SSHClientConfig
+	(*mysql_client_config_go_proto.MySQLClientConfig)(nil),             // 13: goonami.proto.configs.clients.MySQLClientConfig
+	(*postgres_client_config_go_proto.PostgresClientConfig)(nil),       // 14: goonami.proto.configs.clients.PostgresClientConfig
+	(*ncrack_client_config_go_proto.NcrackClientConfig)(nil),           // 15: goonami.proto.configs.clients.NcrackClientConfig
+	(*webidentity_fp_config_go_proto.WebIdentityFpConfig)(nil),         // 16: goonami.proto.configs.fingerprinters.WebIdentityFpConfig
+	(*httpscan_portscan_config_go_proto.HttpScanPluginConfig)(nil),     // 17: goonami.proto.configs.portscan.HttpScanPluginConfig
+	(*bruteforce_config_go_proto.BruteForceConfig)(nil),                // 18: goonami.proto.configs.bruteforce.BruteForceConfig
 }
 var file_core_config_config_proto_depIdxs = []int32{
 	2,  // 0: goonami.proto.Config.globalcfg:type_name -> goonami.proto.GlobalConfig
@@ -1359,22 +1420,23 @@ var file_core_config_config_proto_depIdxs = []int32{
 	5,  // 4: goonami.proto.WorkflowConfiguration.fingerprinters:type_name -> goonami.proto.WorkflowConfiguration.ModuleFilter
 	5,  // 5: goonami.proto.WorkflowConfiguration.detectors:type_name -> goonami.proto.WorkflowConfiguration.ModuleFilter
 	6,  // 6: goonami.proto.GlobalConfig.performance:type_name -> goonami.proto.GlobalConfig.Performance
-	7,  // 7: goonami.proto.ClientsConfig.nmap:type_name -> goonami.proto.configs.clients.NmapClientConfig
-	8,  // 8: goonami.proto.ClientsConfig.http_crawler:type_name -> goonami.proto.configs.clients.HttpCrawlerClientConfig
-	9,  // 9: goonami.proto.ClientsConfig.llm:type_name -> goonami.proto.configs.clients.LlmClientConfig
-	10, // 10: goonami.proto.ClientsConfig.callback_server:type_name -> goonami.callbackserver.CallbackserverConfig
-	11, // 11: goonami.proto.ClientsConfig.ssh:type_name -> goonami.proto.configs.clients.SSHClientConfig
-	12, // 12: goonami.proto.ClientsConfig.mysql:type_name -> goonami.proto.configs.clients.MySQLClientConfig
-	13, // 13: goonami.proto.ClientsConfig.postgres:type_name -> goonami.proto.configs.clients.PostgresClientConfig
-	14, // 14: goonami.proto.ClientsConfig.ncrack:type_name -> goonami.proto.configs.clients.NcrackClientConfig
-	15, // 15: goonami.proto.PluginsConfig.webidentity:type_name -> goonami.proto.configs.fingerprinters.WebIdentityFpConfig
-	16, // 16: goonami.proto.PluginsConfig.httpscan:type_name -> goonami.proto.configs.portscan.HttpScanPluginConfig
-	17, // 17: goonami.proto.PluginsConfig.bruteforce:type_name -> goonami.proto.configs.bruteforce.BruteForceConfig
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	8,  // 7: goonami.proto.ClientsConfig.nmap:type_name -> goonami.proto.configs.clients.NmapClientConfig
+	9,  // 8: goonami.proto.ClientsConfig.http_crawler:type_name -> goonami.proto.configs.clients.HttpCrawlerClientConfig
+	10, // 9: goonami.proto.ClientsConfig.llm:type_name -> goonami.proto.configs.clients.LlmClientConfig
+	11, // 10: goonami.proto.ClientsConfig.callback_server:type_name -> goonami.callbackserver.CallbackserverConfig
+	12, // 11: goonami.proto.ClientsConfig.ssh:type_name -> goonami.proto.configs.clients.SSHClientConfig
+	13, // 12: goonami.proto.ClientsConfig.mysql:type_name -> goonami.proto.configs.clients.MySQLClientConfig
+	14, // 13: goonami.proto.ClientsConfig.postgres:type_name -> goonami.proto.configs.clients.PostgresClientConfig
+	15, // 14: goonami.proto.ClientsConfig.ncrack:type_name -> goonami.proto.configs.clients.NcrackClientConfig
+	16, // 15: goonami.proto.PluginsConfig.webidentity:type_name -> goonami.proto.configs.fingerprinters.WebIdentityFpConfig
+	17, // 16: goonami.proto.PluginsConfig.httpscan:type_name -> goonami.proto.configs.portscan.HttpScanPluginConfig
+	18, // 17: goonami.proto.PluginsConfig.bruteforce:type_name -> goonami.proto.configs.bruteforce.BruteForceConfig
+	7,  // 18: goonami.proto.GlobalConfig.Performance.plugin_timeout_seconds:type_name -> goonami.proto.GlobalConfig.Performance.PluginTimeoutSecondsEntry
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_core_config_config_proto_init() }
@@ -1388,7 +1450,7 @@ func file_core_config_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_config_config_proto_rawDesc), len(file_core_config_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

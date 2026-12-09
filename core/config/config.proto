@@ -114,6 +114,18 @@ message GlobalConfig {
 
     // Maximum size in bytes of an HTTP response body read by default.
     int32 max_http_response_body_size_bytes = 9 [default = 1048576];
+
+    // Default maximum total active wall-clock runtime in seconds for any
+    // plugin across a scan when no per-plugin override is specified in
+    // `plugin_timeout_seconds`. Applies to port scanners, fingerprinters, and
+    // detectors. A value <= 0 disables the default limit.
+    int32 default_plugin_timeout_seconds = 10 [default = 0];
+
+    // Per-plugin maximum total active wall-clock runtime in seconds across a
+    // scan, keyed by exact module name (e.g. "fp/webidentity", "ps/nmap").
+    // Overrides `default_plugin_timeout_seconds` for matching plugins. A value
+    // <= 0 disables the limit for that plugin even when a default is set.
+    map<string, int32> plugin_timeout_seconds = 11;
   }
 
   // Performance related configurations.

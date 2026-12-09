@@ -54,12 +54,13 @@ and allocate per-module artifact and cache directories.
 -   **Configuration Proto (`config_go_proto`)**: Defines the root `Config`
     message composed of `GlobalConfig` (concurrency, request timeouts,
     packet/HTTP rate limits, HTTP redirect/429 retry bounds, default max HTTP
-    response body size `max_http_response_body_size_bytes`, `ports_to_scan`,
-    `user_agent`, and `http_client`), `WorkflowConfiguration` (`portscan` name
-    plus ordered `ModuleFilter` `require`/`ignore` regex lists for
-    `fingerprinters` and `detectors`), `ClientsConfig` (`nmap`, `http_crawler`,
-    `llm`, `callback_server`, `ssh`, `mysql`, `postgres`, `ncrack`), and
-    `PluginsConfig` (`webidentity`, `httpscan`, `bruteforce`).
+    response body size `max_http_response_body_size_bytes`,
+    `default_plugin_timeout_seconds`, per-module `plugin_timeout_seconds` map,
+    `ports_to_scan`, `user_agent`, and `http_client`), `WorkflowConfiguration`
+    (`portscan` name plus ordered `ModuleFilter` `require`/`ignore` regex lists
+    for `fingerprinters` and `detectors`), `ClientsConfig` (`nmap`,
+    `http_crawler`, `llm`, `callback_server`, `ssh`, `mysql`, `postgres`,
+    `ncrack`), and `PluginsConfig` (`webidentity`, `httpscan`, `bruteforce`).
 -   **Sentinel Errors**: Exports `ErrUninitialized`, `ErrWorkDirEmpty`,
     `ErrWorkDirAccess`, and `ErrCreateDir` for directory lifecycle failures;
     `ErrConfigRead` and `ErrConfigUnmarshal` for file I/O, textproto parsing,
