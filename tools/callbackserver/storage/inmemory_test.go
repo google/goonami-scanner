@@ -143,9 +143,105 @@ func TestInteractionsExpireAfterTTL(t *testing.T) {
 	// Wait for TTL and cleanup
 	time.Sleep(50 * time.Millisecond)
 
-	// Should be gone
+	// Should be gone and its map key deleted.
 	got = store.Get(cbid)
-	if len(got) != 0 {
-		t.Errorf("Get() after TTL should be empty, got %v", got)
+	if got != nil {
+		t.Errorf("Get(%q) after TTL = %v, want nil", cbid, got)
+	}
+
+	store.mu.RLock()
+	_, exists := store.storage[cbid]
+	store.mu.RUnlock()
+	if exists {
+		t.Errorf("storage[%q] still exists after TTL expiration, want key deleted", cbid)
+	}
+}
+
+func TestCleanup(t *testing.T) {
+	const ttl = time.Minute
+	now := time.Now()
+	expiredTime := now.Add(-2 * ttl)
+	activeTime := now.Add(-ttl / 2)
+
+	sortSlices := cmpopts.SortSlices(func(a, b Interaction) bool {
+		return a.Type < b.Type
+	})
+
+	tests := []struct {
+		name        string
+		initial     map[string][]Interaction
+		wantStorage map[string][]Interaction
+	}{
+		{
+			name:        "when_storage_is_empty_remains_empty",
+			initial:     map[string][]Interaction{},
+			wantStorage: map[string][]Interaction{},
+		},
+		{
+			name: "when_all_interactions_expired_deletes_keys",
+			initial: map[string][]Interaction{
+				"expired_single": {
+					{Type: HTTPInteraction, RecordTime: expiredTime},
+				},
+				"expired_multi": {
+					{Type: HTTPInteraction, RecordTime: expiredTime},
+					{Type: DNSInteraction, RecordTime: expiredTime},
+				},
+			},
+			wantStorage: map[string][]Interaction{},
+		},
+		{
+			name: "when_some_interactions_expired_keeps_only_active_entries",
+			initial: map[string][]Interaction{
+				"expired_only": {
+					{Type: HTTPInteraction, RecordTime: expiredTime},
+				},
+				"mixed_cbid": {
+					{Type: HTTPInteraction, RecordTime: expiredTime},
+					{Type: DNSInteraction, RecordTime: activeTime},
+				},
+				"active_only": {
+					{Type: HTTPInteraction, RecordTime: activeTime},
+				},
+			},
+			wantStorage: map[string][]Interaction{
+				"mixed_cbid": {
+					{Type: DNSInteraction, RecordTime: activeTime},
+				},
+				"active_only": {
+					{Type: HTTPInteraction, RecordTime: activeTime},
+				},
+			},
+		},
+		{
+			name: "when_no_interactions_expired_keeps_all_keys",
+			initial: map[string][]Interaction{
+				"active_cbid": {
+					{Type: HTTPInteraction, RecordTime: activeTime},
+					{Type: DNSInteraction, RecordTime: activeTime},
+				},
+			},
+			wantStorage: map[string][]Interaction{
+				"active_cbid": {
+					{Type: HTTPInteraction, RecordTime: activeTime},
+					{Type: DNSInteraction, RecordTime: activeTime},
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &InMemoryInteractionStore{
+				storage:        tc.initial,
+				interactionTTL: ttl,
+			}
+
+			s.cleanup()
+
+			if diff := cmp.Diff(tc.wantStorage, s.storage, sortSlices); diff != "" {
+				t.Errorf("cleanup() for %q storage mismatch (-want +got):\n%s", tc.name, diff)
+			}
+		})
 	}
 }

@@ -123,6 +123,10 @@ func (s *InMemoryInteractionStore) cleanup() {
 			}
 		}
 
-		s.storage[cbid] = interacts
+		if len(interacts) == 0 {
+			delete(s.storage, cbid)
+		} else {
+			s.storage[cbid] = interacts
+		}
 	}
 }
