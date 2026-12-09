@@ -173,7 +173,10 @@ func TestEnginePass1PassiveEvaluation(t *testing.T) {
 			c := cache.New(nil)
 			tc.populate(c)
 			eng := New([]*CompiledFingerprint{cf})
-			states := eng.evaluatePass1(t.Context(), c, "http://host:8080")
+			states, err := eng.evaluatePass1(t.Context(), c, "http://host:8080")
+			if err != nil {
+				t.Fatalf("evaluatePass1() unexpected error: %v", err)
+			}
 
 			var foundState *matchState
 			for _, s := range states {
@@ -979,5 +982,47 @@ func TestEngineMatchedSteps(t *testing.T) {
 				t.Errorf("eng.Run() MatchedSteps diff (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestEngineRun_StopsWhenContextIsCanceled(t *testing.T) {
+	fpProto := fpb.WebFingerprint_builder{
+		Info: fpb.FingerprintInfo_builder{Name: "Grafana", Software: "grafana"}.Build(),
+		Steps: []*fpb.Step{
+			fpb.Step_builder{
+				Name:       "grafana_login",
+				PathSuffix: proto.String("/login"),
+				Response: fpb.HttpResponse_builder{
+					StatusCodes: []int32{200},
+					ExpectAll: fpb.HttpResponse_ExpectAll_builder{
+						Conditions: []*fpb.HttpResponse_Expectation{
+							fpb.HttpResponse_Expectation_builder{
+								Body:     &fpb.HttpResponse_Body{},
+								Contains: "grafana-app",
+							}.Build(),
+						},
+					}.Build(),
+				}.Build(),
+			}.Build(),
+		},
+		Workflows: []*fpb.Workflow{
+			fpb.Workflow_builder{Steps: []string{"grafana_login"}}.Build(),
+		},
+	}.Build()
+
+	cf, err := CompileFingerprint(fpProto)
+	if err != nil {
+		t.Fatalf("CompileFingerprint() unexpected error: %v", err)
+	}
+
+	c := cache.New(nil)
+	c.Put(http.MethodGet, "http://host:8080/login", &http.Response{StatusCode: http.StatusOK}, []byte("grafana-app"))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	eng := New([]*CompiledFingerprint{cf})
+	if _, err := eng.Run(ctx, c, "http://host:8080"); !errors.Is(err, context.Canceled) {
+		t.Errorf("eng.Run() error = %v, want %v", err, context.Canceled)
 	}
 }

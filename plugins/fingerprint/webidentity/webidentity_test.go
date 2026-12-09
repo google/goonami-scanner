@@ -18,6 +18,7 @@ package webidentity
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -1574,5 +1575,41 @@ func TestFingerprintActiveProbeBodyCap(t *testing.T) {
 				t.Errorf("Fingerprint() identified = %v, want %v (global=%d, crawler=%d)", identified, tc.wantIdentified, tc.globalBodyLimit, tc.crawlerBodyLimit)
 			}
 		})
+	}
+}
+func TestFingerprint_PluginTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	ip, port, _ := serverInfo(t, server)
+	service := nspb.NetworkService_builder{
+		NetworkEndpoint:      buildTestEndpoint(npb.NetworkEndpoint_IP_PORT, ip, port),
+		SupportedHttpMethods: []string{"GET"},
+	}.Build()
+
+	cfg := config.FromProto(cpb.Config_builder{
+		Globalcfg: cpb.GlobalConfig_builder{
+			Performance: cpb.GlobalConfig_Performance_builder{
+				TimeoutPerRequestSeconds: proto.Int32(30),
+				PluginTimeoutSeconds: map[string]int32{
+					moduleName: 1,
+				},
+			}.Build(),
+		}.Build(),
+	}.Build())
+	defer cfg.Close(t.Context())
+
+	mod, err := newWithEngine(t.Context(), &wfpb.WebIdentityFpConfig{}, cfg, engine.New(nil))
+	if err != nil {
+		t.Fatalf("newWithEngine() unexpected error: %v", err)
+	}
+	err = cfg.RunPlugin(t.Context(), mod.Name(), func(pluginCtx context.Context) error {
+		_, fpErr := mod.Fingerprint(pluginCtx, service)
+		return fpErr
+	})
+	if !errors.Is(err, config.ErrPluginTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("RunPlugin(%q) error = %v, want errors.Is(ErrPluginTimeout) and errors.Is(context.DeadlineExceeded)", mod.Name(), err)
 	}
 }

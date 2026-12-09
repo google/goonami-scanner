@@ -63,7 +63,10 @@ func stepRootCacheKey(software, root, stepName string) string {
 func (e *Engine) Run(ctx context.Context, c *cache.Cache, baseURL string) ([]*IdentificationResult, error) {
 	baseURL = strings.TrimRight(baseURL, "/")
 	stepCache := make(map[string]*matcher.MatchResult)
-	states := e.evaluatePass1WithCache(ctx, c, baseURL, stepCache)
+	states, err := e.evaluatePass1WithCache(ctx, c, baseURL, stepCache)
+	if err != nil {
+		return nil, err
+	}
 
 	if err := e.evaluatePass2WithCache(ctx, c, baseURL, states, stepCache); err != nil {
 		return nil, err
@@ -74,17 +77,20 @@ func (e *Engine) Run(ctx context.Context, c *cache.Cache, baseURL string) ([]*Id
 }
 
 // evaluatePass1 inspects all responses currently in the cache and matches workflows passively.
-func (e *Engine) evaluatePass1(ctx context.Context, c *cache.Cache, baseURL string) map[string]*matchState {
+func (e *Engine) evaluatePass1(ctx context.Context, c *cache.Cache, baseURL string) (map[string]*matchState, error) {
 	return e.evaluatePass1WithCache(ctx, c, strings.TrimRight(baseURL, "/"), make(map[string]*matcher.MatchResult))
 }
 
-func (e *Engine) evaluatePass1WithCache(ctx context.Context, c *cache.Cache, baseURL string, stepCache map[string]*matcher.MatchResult) map[string]*matchState {
+func (e *Engine) evaluatePass1WithCache(ctx context.Context, c *cache.Cache, baseURL string, stepCache map[string]*matcher.MatchResult) (map[string]*matchState, error) {
 	states := make(map[string]*matchState)
 	if c == nil {
-		return states
+		return states, nil
 	}
 
 	for _, entry := range c.All() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		ep := entryPath(entry)
 		eu := entryURL(entry, baseURL, ep)
 		if baseURL != "" && eu != baseURL && !strings.HasPrefix(eu, baseURL+"/") {
@@ -96,6 +102,9 @@ func (e *Engine) evaluatePass1WithCache(ctx context.Context, c *cache.Cache, bas
 		}
 
 		for _, fp := range e.fingerprints {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			for _, wf := range fp.workflows {
 				root, versions, matched, step0Matched := e.evaluateWorkflowPass1(ctx, c, baseURL, fp.software, wf, entry, entryMethod, ep, eu, stepCache)
 				if matched {
@@ -107,7 +116,7 @@ func (e *Engine) evaluatePass1WithCache(ctx context.Context, c *cache.Cache, bas
 		}
 	}
 
-	return states
+	return states, nil
 }
 
 func (e *Engine) evaluateWorkflowPass1(ctx context.Context, c *cache.Cache, baseURL, software string, wf *matcher.CompiledWorkflow, entry *cache.CachedResponse, entryMethod, ep, eu string, stepCache map[string]*matcher.MatchResult) (string, []string, bool, bool) {
@@ -169,6 +178,9 @@ func (e *Engine) evaluatePass2WithCache(ctx context.Context, c *cache.Cache, bas
 	}
 
 	for _, fp := range e.fingerprints {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		roots := e.candidateRootsForFingerprint(fp, states)
 
 		for _, root := range roots {
@@ -214,6 +226,9 @@ func (e *Engine) executeActiveWorkflow(ctx context.Context, c *cache.Cache, base
 	var allVersions []string
 
 	for i, step := range wf.Steps() {
+		if err := ctx.Err(); err != nil {
+			return false, nil, err
+		}
 		if i == 0 && stepCache != nil {
 			if res0, ok := stepCache[stepRootCacheKey(software, root, step.Name())]; ok && res0.Matched {
 				maps.Copy(vars, res0.ExtractedVars)

@@ -104,6 +104,9 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 	var allServices []*nspb.NetworkService
 	var allIdentifications []*identifiedApp
 	for _, epService := range splitServiceByEndpoint(service) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		services, apps, err := m.fingerprintEndpoint(ctx, crawler, epService)
 		if err != nil {
 			return nil, err
