@@ -23,6 +23,7 @@ application roots, and `CONTENT_TYPE_HASH` crawl results.
     creates a per-service `SimpleCrawler` and `cache.Cache`, runs passive and
     active declarative workflows, records crawl hashes and optional HTML
     artifacts, reconciles identical endpoint results, and records
+    `metrics.FingerprintApplications` per reconciled fingerprint and
     `metrics.FingerprintIdentifications` per reconciled `(fingerprint, rule)`.
 -   **Sentinel errors (`ErrSignaturesRead`, `ErrSignaturesUnmarshal`,
     `ErrArtifactsWrite`)**: Report signature loading/unmarshaling failures in

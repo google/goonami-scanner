@@ -114,6 +114,7 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 
 	reconciled := reconcileServices(service, allServices)
 	for _, app := range reconcileIdentifiedApps(allIdentifications) {
+		metrics.FingerprintApplications.Add(ctx, 1, metrics.Fingerprint(app.software))
 		for _, step := range app.steps {
 			metrics.FingerprintIdentifications.Add(ctx, 1, metrics.Fingerprint(app.software), metrics.FingerprintRule(step))
 		}

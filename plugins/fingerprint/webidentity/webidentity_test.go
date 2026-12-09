@@ -1130,6 +1130,7 @@ func TestFingerprintRecordsIdentificationMetrics(t *testing.T) {
 		hostPages map[string]string
 		ipPages   map[string]string
 		want      []wantCount
+		wantApps  map[string]int64
 	}{
 		{
 			name:   "when_no_fingerprint_matches_records_no_series",
@@ -1150,6 +1151,9 @@ func TestFingerprintRecordsIdentificationMetrics(t *testing.T) {
 				{fingerprint: "grafana", rule: "grafana_health", count: 1},
 				{fingerprint: "grafana", rule: "grafana_login", count: 1},
 			},
+			wantApps: map[string]int64{
+				"grafana": 1,
+			},
 		},
 		{
 			name:   "when_ip_and_hostname_identify_same_app_counts_each_rule_once",
@@ -1168,6 +1172,9 @@ func TestFingerprintRecordsIdentificationMetrics(t *testing.T) {
 				{fingerprint: "grafana", rule: "grafana_health", count: 1},
 				{fingerprint: "grafana", rule: "grafana_login", count: 1},
 			},
+			wantApps: map[string]int64{
+				"grafana": 1,
+			},
 		},
 		{
 			name:   "when_ip_and_hostname_identify_different_apps_counts_rules_for_each",
@@ -1185,6 +1192,10 @@ func TestFingerprintRecordsIdentificationMetrics(t *testing.T) {
 				{fingerprint: "grafana", rule: "grafana_login", count: 1},
 				{fingerprint: "nginx", rule: "nginx_root", count: 1},
 			},
+			wantApps: map[string]int64{
+				"grafana": 1,
+				"nginx":   1,
+			},
 		},
 		{
 			name:   "when_multiple_subpaths_identified_sums_rule_counts",
@@ -1196,6 +1207,9 @@ func TestFingerprintRecordsIdentificationMetrics(t *testing.T) {
 			},
 			want: []wantCount{
 				{fingerprint: "grafana", rule: "grafana_login", count: 2},
+			},
+			wantApps: map[string]int64{
+				"grafana": 2,
 			},
 		},
 	}
@@ -1225,20 +1239,29 @@ func TestFingerprintRecordsIdentificationMetrics(t *testing.T) {
 				rule        string
 			}
 			got := make(map[seriesKey]int64)
+			gotApps := make(map[string]int64)
 			for _, s := range collector.Series() {
-				if s.Metric != metrics.FingerprintIdentifications {
-					continue
-				}
-				var fp, rule string
-				for _, l := range s.Labels {
-					switch l.Key {
-					case metrics.LabelFingerprint:
-						fp = l.Value
-					case metrics.LabelRule:
-						rule = l.Value
+				switch s.Metric {
+				case metrics.FingerprintIdentifications:
+					var fp, rule string
+					for _, l := range s.Labels {
+						switch l.Key {
+						case metrics.LabelFingerprint:
+							fp = l.Value
+						case metrics.LabelRule:
+							rule = l.Value
+						}
 					}
+					got[seriesKey{fingerprint: fp, rule: rule}] = s.Value()
+				case metrics.FingerprintApplications:
+					var fp string
+					for _, l := range s.Labels {
+						if l.Key == metrics.LabelFingerprint {
+							fp = l.Value
+						}
+					}
+					gotApps[fp] = s.Value()
 				}
-				got[seriesKey{fingerprint: fp, rule: rule}] = s.Value()
 			}
 
 			want := make(map[seriesKey]int64, len(tc.want))
@@ -1247,6 +1270,14 @@ func TestFingerprintRecordsIdentificationMetrics(t *testing.T) {
 			}
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("Fingerprint() FingerprintIdentifications metrics diff (-want +got):\n%s", diff)
+			}
+
+			wantApps := make(map[string]int64, len(tc.wantApps))
+			for fp, count := range tc.wantApps {
+				wantApps[fp] = count
+			}
+			if diff := cmp.Diff(wantApps, gotApps); diff != "" {
+				t.Errorf("Fingerprint() FingerprintApplications metrics diff (-want +got):\n%s", diff)
 			}
 		})
 	}

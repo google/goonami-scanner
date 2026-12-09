@@ -115,6 +115,14 @@ var (
 	Findings = NewCounter("findings",
 		"Vulnerabilities reported by detectors.", LabelModule)
 
+	// FingerprintApplications counts web applications identified by web
+	// fingerprinting, broken down by fingerprint.
+	//
+	// Unlike FingerprintIdentifications, which counts each rule that matched,
+	// this increments once per reconciled application identification.
+	FingerprintApplications = NewCounter("fingerprint/applications",
+		"Web applications identified by web fingerprinting.", LabelFingerprint)
+
 	// FingerprintIdentifications counts the rules that triggered a fingerprint
 	// identification, broken down by fingerprint and rule.
 	//

@@ -37,7 +37,8 @@ exports aggregated `ScanMetrics` protobuf or textproto summaries.
     (`ScanDuration`, `PortScanDuration`, `FingerprintDuration`,
     `DetectDuration`), module execution, fingerprints, and findings
     (`ServicesDiscovered`, `ModuleDuration`, `ModuleErrors`, `Findings`,
-    `FingerprintIdentifications`, `BudgetExhausted`), and HTTP traffic
+    `FingerprintApplications`, `FingerprintIdentifications`, `BudgetExhausted`),
+    and HTTP traffic
     (`HTTPRequests`, `HTTPRequestErrors`). LLM telemetry is tracked via
     `LLMDuration` and token counters (`LLMTokens`, `LLMInputTokens`,
     `LLMCachedTokens`, `LLMOutputTokens`, `LLMThoughtTokens`,
