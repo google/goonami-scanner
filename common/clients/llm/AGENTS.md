@@ -42,7 +42,9 @@ session trajectories to the module artifacts directory.
     attempt's error when all attempts fail, or the verifier error directly when
     it wraps `ErrAbort`. `ErrAgentRun`, `ErrSessionService`, and
     `ErrRunnerCreation` wrap internal ADK turn, session, and runner failures
-    during retry attempts.
+    during retry attempts, classifying `genai.APIError` statuses
+    (`504`/`DEADLINE_EXCEEDED`, `429`/`RESOURCE_EXHAUSTED`, `5xx`) for
+    `metrics.ErrorClass`.
 -   **`LlmClientConfig`, `ToolConfig`, and `HttpClientConfig`
     (`llm_client_config.proto`)**: Protobuf configuration messages defining
     per-request timeouts, max attempts, retry delays, model names per tier,

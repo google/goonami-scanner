@@ -18,11 +18,14 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
+	"net/http"
 	"strings"
 	"time"
 
+	"github.com/google/goonami-scanner/core/metrics"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/plugin"
@@ -60,9 +63,34 @@ func (c *Client) runTurn(ctx context.Context, sessionID string, content *genai.C
 
 	resp, err := c.consumeEvents(ctx, turnCtx, r.Run(turnCtx, c.userID, sessionID, content, agent.RunConfig{}))
 	if err != nil {
-		return "", "", fmt.Errorf("%w: %w", ErrAgentRun, err)
+		return "", "", fmt.Errorf("%w: %w", ErrAgentRun, classifyTurnError(err))
 	}
 	return sessionID, resp, nil
+}
+
+func classifyTurnError(err error) error {
+	var (
+		apiErr    genai.APIError
+		apiErrPtr *genai.APIError
+	)
+	switch {
+	case errors.As(err, &apiErr):
+	case errors.As(err, &apiErrPtr) && apiErrPtr != nil:
+		apiErr = *apiErrPtr
+	default:
+		return err
+	}
+
+	switch {
+	case apiErr.Code == http.StatusGatewayTimeout || apiErr.Status == "DEADLINE_EXCEEDED":
+		return metrics.WithErrorClass(err, metrics.ErrorClassDeadlineExceeded)
+	case apiErr.Code == http.StatusTooManyRequests || apiErr.Status == "RESOURCE_EXHAUSTED":
+		return metrics.WithErrorClass(err, metrics.ErrorClassRateLimited)
+	case apiErr.Code >= 500 && apiErr.Code < 600:
+		return metrics.WithErrorClass(err, metrics.ErrorClassServerError)
+	default:
+		return err
+	}
 }
 
 func (c *Client) newRunner() (*runner.Runner, error) {

@@ -19,6 +19,7 @@ package llm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -289,6 +290,8 @@ func TestRunWithFeedbackLoopRecordsErrorClass(t *testing.T) {
 		agent          *fakellmagent.FakeAgent
 		verifier       AgentResultVerifier
 		wantCauses     []error
+		wantNotErrs    []error
+		wantAPICode    int
 		wantErrorClass metrics.ErrorClassValue
 	}{
 		{
@@ -296,6 +299,67 @@ func TestRunWithFeedbackLoopRecordsErrorClass(t *testing.T) {
 			agent:          fakellmagent.NewWithError(context.DeadlineExceeded),
 			wantCauses:     []error{ErrAgentRun, context.DeadlineExceeded},
 			wantErrorClass: metrics.ErrorClassDeadlineExceeded,
+		},
+		{
+			name: "when_agent_returns_wrapped_api_504_records_deadline_exceeded",
+			agent: fakellmagent.NewWithError(fmt.Errorf("failed to call model: %w", genai.APIError{
+				Code:   504,
+				Status: "DEADLINE_EXCEEDED",
+			})),
+			wantCauses:     []error{ErrAgentRun},
+			wantNotErrs:    []error{context.DeadlineExceeded},
+			wantAPICode:    504,
+			wantErrorClass: metrics.ErrorClassDeadlineExceeded,
+		},
+		{
+			name: "when_agent_returns_api_429_records_rate_limited",
+			agent: fakellmagent.NewWithError(genai.APIError{
+				Code:   429,
+				Status: "RESOURCE_EXHAUSTED",
+			}),
+			wantCauses:     []error{ErrAgentRun},
+			wantAPICode:    429,
+			wantErrorClass: metrics.ErrorClassRateLimited,
+		},
+		{
+			name: "when_agent_returns_api_429_pointer_records_rate_limited",
+			agent: fakellmagent.NewWithError(&genai.APIError{
+				Code:   429,
+				Status: "RESOURCE_EXHAUSTED",
+			}),
+			wantCauses:     []error{ErrAgentRun},
+			wantAPICode:    429,
+			wantErrorClass: metrics.ErrorClassRateLimited,
+		},
+		{
+			name: "when_agent_returns_api_503_records_server_error",
+			agent: fakellmagent.NewWithError(genai.APIError{
+				Code:   503,
+				Status: "UNAVAILABLE",
+			}),
+			wantCauses:     []error{ErrAgentRun},
+			wantAPICode:    503,
+			wantErrorClass: metrics.ErrorClassServerError,
+		},
+		{
+			name: "when_agent_returns_api_500_records_server_error",
+			agent: fakellmagent.NewWithError(genai.APIError{
+				Code:   500,
+				Status: "INTERNAL",
+			}),
+			wantCauses:     []error{ErrAgentRun},
+			wantAPICode:    500,
+			wantErrorClass: metrics.ErrorClassServerError,
+		},
+		{
+			name: "when_agent_returns_api_400_records_other",
+			agent: fakellmagent.NewWithError(genai.APIError{
+				Code:   400,
+				Status: "INVALID_ARGUMENT",
+			}),
+			wantCauses:     []error{ErrAgentRun},
+			wantAPICode:    400,
+			wantErrorClass: metrics.ErrorClassOther,
 		},
 		{
 			name:           "when_agent_returns_eof_records_eof",
@@ -345,6 +409,27 @@ func TestRunWithFeedbackLoopRecordsErrorClass(t *testing.T) {
 			for _, wantCause := range tc.wantCauses {
 				if !errors.Is(err, wantCause) {
 					t.Errorf("RunWithFeedbackLoop(%s) error = %v, want errors.Is(_, %v)", tc.name, err, wantCause)
+				}
+			}
+			for _, notErr := range tc.wantNotErrs {
+				if errors.Is(err, notErr) {
+					t.Errorf("RunWithFeedbackLoop(%s) error = %v, want !errors.Is(_, %v)", tc.name, err, notErr)
+				}
+			}
+			if tc.wantAPICode != 0 {
+				var (
+					apiErr    genai.APIError
+					apiErrPtr *genai.APIError
+				)
+				gotCode := 0
+				switch {
+				case errors.As(err, &apiErr):
+					gotCode = apiErr.Code
+				case errors.As(err, &apiErrPtr) && apiErrPtr != nil:
+					gotCode = apiErrPtr.Code
+				}
+				if gotCode != tc.wantAPICode {
+					t.Errorf("RunWithFeedbackLoop(%s) APIError.Code = %d, want %d", tc.name, gotCode, tc.wantAPICode)
 				}
 			}
 
