@@ -98,6 +98,37 @@ var (
 	DetectDuration = NewDistribution("scan/duration/detect",
 		"Wall time of the vulnerability detection phase.", UnitSeconds)
 
+	// ScanCPU is the total CPU time (user plus system) consumed by the scan,
+	// including waited-for subprocesses. It is the parent of ScanCPUSelf and
+	// ScanCPUChildren, which partition it.
+	ScanCPU = NewDistribution("scan/cpu",
+		"CPU time consumed by the scan, including subprocesses.", UnitSeconds)
+
+	// ScanCPUSelf is the CPU time (user plus system) consumed by the Goonami
+	// process itself.
+	ScanCPUSelf = NewDistribution("scan/cpu/self",
+		"CPU time consumed by the Goonami process.", UnitSeconds)
+
+	// ScanCPUChildren is the CPU time (user plus system) consumed by
+	// waited-for subprocesses such as nmap.
+	ScanCPUChildren = NewDistribution("scan/cpu/children",
+		"CPU time consumed by scan subprocesses.", UnitSeconds)
+
+	// ScanMemory is the upper-bound peak resident set size of the scan, summed
+	// from the Goonami process and its largest waited-for subprocess. It is the
+	// parent of ScanMemorySelf and ScanMemoryChildren.
+	ScanMemory = NewDistribution("scan/memory",
+		"Upper-bound peak resident set size of the scan (Goonami plus largest subprocess).", UnitBytes)
+
+	// ScanMemorySelf is the peak resident set size of the Goonami process itself.
+	ScanMemorySelf = NewDistribution("scan/memory/self",
+		"Peak resident set size of the Goonami process.", UnitBytes)
+
+	// ScanMemoryChildren is the peak resident set size of the largest
+	// waited-for subprocess such as nmap.
+	ScanMemoryChildren = NewDistribution("scan/memory/children",
+		"Peak resident set size of the largest scan subprocess.", UnitBytes)
+
 	// ServicesDiscovered counts the network services found by the port scanner.
 	ServicesDiscovered = NewCounter("services/discovered",
 		"Network services discovered by the port scanner.")

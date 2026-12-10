@@ -36,10 +36,12 @@ exports aggregated `ScanMetrics` protobuf or textproto summaries.
     and `ErrorClass` build normalized labels with bounded values.
 -   **Catalog Metric Handles**: Pre-declared handles record scan phase latencies
     (`ScanDuration`, `PortScanDuration`, `FingerprintDuration`,
-    `DetectDuration`), module execution, fingerprints, and findings
-    (`ServicesDiscovered`, `ModuleDuration`, `ModuleErrors`, `Findings`,
-    `FingerprintApplications`, `FingerprintIdentifications`, `BudgetExhausted`),
-    and HTTP traffic
+    `DetectDuration`), process and subprocess resource usage (`ScanCPU`,
+    `ScanCPUSelf`, `ScanCPUChildren`, `ScanMemory`, `ScanMemorySelf`,
+    `ScanMemoryChildren` via `RecordResourceUsage`), module execution,
+    fingerprints, and findings (`ServicesDiscovered`, `ModuleDuration`,
+    `ModuleErrors`, `Findings`, `FingerprintApplications`,
+    `FingerprintIdentifications`, `BudgetExhausted`), and HTTP traffic
     (`HTTPRequests`, `HTTPRequestErrors`). LLM telemetry is tracked via
     `LLMDuration` and token counters (`LLMTokens`, `LLMInputTokens`,
     `LLMCachedTokens`, `LLMOutputTokens`, `LLMThoughtTokens`,

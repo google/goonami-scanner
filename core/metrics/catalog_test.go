@@ -260,6 +260,16 @@ func TestAggregateMetricsAreTheParentOfTheirParts(t *testing.T) {
 			parts:  []Metric{PortScanDuration, FingerprintDuration, DetectDuration},
 		},
 		{
+			name:   "scan_cpu_breakdown_is_a_child_of_scan_cpu",
+			parent: ScanCPU,
+			parts:  []Metric{ScanCPUSelf, ScanCPUChildren},
+		},
+		{
+			name:   "scan_memory_breakdown_is_a_child_of_scan_memory",
+			parent: ScanMemory,
+			parts:  []Metric{ScanMemorySelf, ScanMemoryChildren},
+		},
+		{
 			name:   "the_token_breakdown_are_children_of_the_token_total",
 			parent: LLMTokens,
 			parts: []Metric{
