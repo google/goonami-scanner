@@ -47,7 +47,7 @@ const (
 
 var (
 	// ErrMaxAttemptsReached is returned when the maximum number of attempts to run the agent is
-	// reached.
+	// reached, wrapping the last attempt's error when one was recorded.
 	ErrMaxAttemptsReached = errors.New("maximum number of attempts reached")
 
 	// ErrAgentRun is returned when the LLM agent fails to run.
@@ -138,6 +138,8 @@ type AgentResultVerifier func(ctx context.Context, result string) error
 // is fed back to the model as the subsequent user turn for conversational refinement.
 // Hard agent execution failures reset the session and restart from the initial prompt.
 // Verifier errors wrapping ErrAbort end the run immediately and are returned as is.
+// When all attempts fail, the returned error wraps ErrMaxAttemptsReached together with the last
+// attempt's error.
 func (c *Client) RunWithFeedbackLoop(ctx context.Context, content *genai.Content, verifier AgentResultVerifier) (result string, err error) {
 	ctx = log.ContextForModule(ctx, llmMetricsModule)
 
@@ -159,7 +161,10 @@ func (c *Client) RunWithFeedbackLoop(ctx context.Context, content *genai.Content
 	loopCtx, cancel := context.WithTimeout(ctx, loopTimeout)
 	defer cancel()
 
-	var sessionID string
+	var (
+		sessionID string
+		lastErr   error
+	)
 	turnContent := content
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
@@ -178,6 +183,7 @@ func (c *Client) RunWithFeedbackLoop(ctx context.Context, content *genai.Content
 
 		nextSessionID, resp, err := c.runTurn(loopCtx, sessionID, turnContent)
 		if err != nil {
+			lastErr = err
 			log.DebugContextf(ctx, log.DebugLevelService, "(attempt %d of %d) failed to run the agent: %v", attempt, maxAttempts, err)
 			// Check the caller's ctx rather than loopCtx so a final-attempt turn
 			// timeout still returns ErrMaxAttemptsReached, while caller cancellation
@@ -195,6 +201,7 @@ func (c *Client) RunWithFeedbackLoop(ctx context.Context, content *genai.Content
 				if errors.Is(err, ErrAbort) {
 					return "", err
 				}
+				lastErr = err
 				log.DebugContextf(ctx, log.DebugLevelService, "(attempt %d of %d) agent's response verification failed: %v", attempt, maxAttempts, err)
 				// Check the caller's ctx rather than loopCtx so a final-attempt timeout
 				// still returns ErrMaxAttemptsReached, while caller cancellation or
@@ -216,6 +223,9 @@ func (c *Client) RunWithFeedbackLoop(ctx context.Context, content *genai.Content
 		metrics.Module(llmMetricsModule),
 		metrics.LimitName(metrics.LimitMaxAttempts))
 
+	if lastErr != nil {
+		return "", fmt.Errorf("%w: %w", ErrMaxAttemptsReached, lastErr)
+	}
 	return "", ErrMaxAttemptsReached
 }
 

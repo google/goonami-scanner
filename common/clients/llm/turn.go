@@ -60,7 +60,7 @@ func (c *Client) runTurn(ctx context.Context, sessionID string, content *genai.C
 
 	resp, err := c.consumeEvents(ctx, turnCtx, r.Run(turnCtx, c.userID, sessionID, content, agent.RunConfig{}))
 	if err != nil {
-		return "", "", fmt.Errorf("%w: %v", ErrAgentRun, err)
+		return "", "", fmt.Errorf("%w: %w", ErrAgentRun, err)
 	}
 	return sessionID, resp, nil
 }
@@ -79,7 +79,7 @@ func (c *Client) newRunner() (*runner.Runner, error) {
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRunnerCreation, err)
+		return nil, fmt.Errorf("%w: %w", ErrRunnerCreation, err)
 	}
 	return r, nil
 }

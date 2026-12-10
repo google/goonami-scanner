@@ -56,7 +56,7 @@ func (c *Client) createSession(ctx context.Context) (string, error) {
 		AppName:   c.appName,
 	})
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrSessionService, err)
+		return "", fmt.Errorf("%w: %w", ErrSessionService, err)
 	}
 	return sessionID, nil
 }

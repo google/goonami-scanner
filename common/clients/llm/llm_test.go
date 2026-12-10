@@ -113,6 +113,7 @@ func TestRunWithFeedbackLoop(t *testing.T) {
 		assert        func(*testing.T, *Client)
 		want          string
 		wantErr       error
+		wantCauses    []error
 	}{
 		{
 			name:    "when_agent_returns_verified_result_it_is_returned",
@@ -139,10 +140,11 @@ func TestRunWithFeedbackLoop(t *testing.T) {
 			wantErr: ErrMaxAttemptsReached,
 		},
 		{
-			name:    "when_agent_returns_error_several_times_max_attempts_error_is_returned",
-			agent:   fakellmagent.NewWithError(errors.New("agent error")),
-			content: defaultContent,
-			wantErr: ErrMaxAttemptsReached,
+			name:       "when_agent_returns_error_several_times_max_attempts_error_is_returned",
+			agent:      fakellmagent.NewWithError(errors.New("agent error")),
+			content:    defaultContent,
+			wantErr:    ErrMaxAttemptsReached,
+			wantCauses: []error{ErrAgentRun},
 		},
 		{
 			name: "when_verification_fails_repeatedly_max_attempts_error_is_returned",
@@ -185,17 +187,19 @@ func TestRunWithFeedbackLoop(t *testing.T) {
 			wantErr:       context.Canceled,
 		},
 		{
-			name:    "when_session_service_is_nil_error_is_returned",
-			agent:   fakellmagent.NewWithSimpleAnswer("hello"),
-			content: defaultContent,
-			wantErr: ErrMaxAttemptsReached,
-			tamper:  func(c *Client) { c.sessionService = nil },
+			name:       "when_session_service_is_nil_error_is_returned",
+			agent:      fakellmagent.NewWithSimpleAnswer("hello"),
+			content:    defaultContent,
+			wantErr:    ErrMaxAttemptsReached,
+			wantCauses: []error{ErrSessionService},
+			tamper:     func(c *Client) { c.sessionService = nil },
 		},
 		{
-			name:    "when_session_service_create_fails_error_is_returned",
-			agent:   fakellmagent.NewWithSimpleAnswer("hello"),
-			content: defaultContent,
-			wantErr: ErrMaxAttemptsReached,
+			name:       "when_session_service_create_fails_error_is_returned",
+			agent:      fakellmagent.NewWithSimpleAnswer("hello"),
+			content:    defaultContent,
+			wantErr:    ErrMaxAttemptsReached,
+			wantCauses: []error{ErrSessionService},
 			tamper: func(c *Client) {
 				c.sessionService = &fakeSessionService{}
 			},
@@ -216,11 +220,12 @@ func TestRunWithFeedbackLoop(t *testing.T) {
 			want:    "Final answer",
 		},
 		{
-			name:    "when_runner_creation_fails_error_is_returned",
-			agent:   fakellmagent.NewWithSimpleAnswer("hello"),
-			content: defaultContent,
-			wantErr: ErrMaxAttemptsReached,
-			tamper:  func(c *Client) { c.ag = nil },
+			name:       "when_runner_creation_fails_error_is_returned",
+			agent:      fakellmagent.NewWithSimpleAnswer("hello"),
+			content:    defaultContent,
+			wantErr:    ErrMaxAttemptsReached,
+			wantCauses: []error{ErrRunnerCreation},
+			tamper:     func(c *Client) { c.ag = nil },
 		},
 		{
 			name: "when_event_has_usage_metadata_and_nil_content_usage_is_recorded",
@@ -261,6 +266,17 @@ func TestRunWithFeedbackLoop(t *testing.T) {
 			content: &genai.Content{Parts: []*genai.Part{{Text: "hello world"}}},
 			wantErr: ErrContentRequired,
 		},
+		{
+			name: "when_max_attempts_is_zero_returns_max_attempts_error",
+			llmConfig: lccpb.LlmClientConfig_builder{
+				TimeoutPerRequestSeconds: proto.Int32(1),
+				RetryDelaySeconds:        proto.Int32(0),
+				MaxAttempts:              proto.Int32(0),
+			}.Build(),
+			agent:   fakellmagent.NewWithSimpleAnswer("hello"),
+			content: defaultContent,
+			wantErr: ErrMaxAttemptsReached,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -290,6 +306,11 @@ func TestRunWithFeedbackLoop(t *testing.T) {
 			got, err := c.RunWithFeedbackLoop(ctx, tc.content, tc.verifier)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("RunWithFeedbackLoop() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			for _, wantCause := range tc.wantCauses {
+				if !errors.Is(err, wantCause) {
+					t.Errorf("RunWithFeedbackLoop() error = %v, want errors.Is(_, %v)", err, wantCause)
+				}
 			}
 
 			if diff := cmp.Diff(tc.want, got); diff != "" {

@@ -38,10 +38,11 @@ session trajectories to the module artifacts directory.
 -   **Sentinel Errors (`ErrContentRequired`, `ErrMaxAttemptsReached`,
     `ErrAbort`, `ErrAgentRun`, `ErrSessionService`, `ErrRunnerCreation`)**:
     `RunWithFeedbackLoop` returns `ErrContentRequired` when the input content or
-    role is missing, `ErrMaxAttemptsReached` when all attempts fail, or the
-    verifier error directly when it wraps `ErrAbort`. `ErrAgentRun`,
-    `ErrSessionService`, and `ErrRunnerCreation` classify internal ADK turn,
-    session, and runner failures during retry attempts.
+    role is missing, an error wrapping `ErrMaxAttemptsReached` and the last
+    attempt's error when all attempts fail, or the verifier error directly when
+    it wraps `ErrAbort`. `ErrAgentRun`, `ErrSessionService`, and
+    `ErrRunnerCreation` wrap internal ADK turn, session, and runner failures
+    during retry attempts.
 -   **`LlmClientConfig`, `ToolConfig`, and `HttpClientConfig`
     (`llm_client_config.proto`)**: Protobuf configuration messages defining
     per-request timeouts, max attempts, retry delays, model names per tier,

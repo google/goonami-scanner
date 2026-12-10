@@ -118,6 +118,8 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 		stallUntilAttempt int32
 		wantResult        string
 		wantErr           error
+		wantCauses        []error
+		wantErrorClass    metrics.ErrorClassValue
 		wantElapsed       time.Duration
 		wantToolCalls     int32
 		wantTotalTokens   int32
@@ -128,6 +130,8 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 			retryDelaySecs:    10,
 			stallUntilAttempt: 3,
 			wantErr:           ErrMaxAttemptsReached,
+			wantCauses:        []error{ErrAgentRun, context.DeadlineExceeded},
+			wantErrorClass:    metrics.ErrorClassDeadlineExceeded,
 			wantElapsed:       35 * time.Second,
 			wantToolCalls:     3,
 			wantTotalTokens:   75,
@@ -139,6 +143,7 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 			callerTimeout:     2 * time.Second,
 			stallUntilAttempt: 3,
 			wantErr:           context.DeadlineExceeded,
+			wantErrorClass:    metrics.ErrorClassDeadlineExceeded,
 			wantElapsed:       2 * time.Second,
 			wantToolCalls:     1,
 			wantTotalTokens:   25,
@@ -149,6 +154,7 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 			cancelAfter:       1 * time.Second,
 			stallUntilAttempt: 1,
 			wantErr:           context.Canceled,
+			wantErrorClass:    metrics.ErrorClassCanceled,
 			wantElapsed:       1 * time.Second,
 			wantToolCalls:     1,
 			wantTotalTokens:   25,
@@ -159,6 +165,7 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 			retryDelaySecs:    10,
 			stallUntilAttempt: 1,
 			wantResult:        "recovered answer",
+			wantErrorClass:    metrics.ErrorClassNone,
 			wantElapsed:       15 * time.Second,
 			wantToolCalls:     2,
 			wantTotalTokens:   50,
@@ -168,6 +175,7 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				collector := installCollector(t)
 				unblock := make(chan struct{})
 				t.Cleanup(func() { close(unblock) })
 
@@ -202,6 +210,15 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 
 				if !errors.Is(err, tc.wantErr) {
 					t.Errorf("RunWithFeedbackLoop() error = %v, wantErr %v", err, tc.wantErr)
+				}
+				for _, wantCause := range tc.wantCauses {
+					if !errors.Is(err, wantCause) {
+						t.Errorf("RunWithFeedbackLoop() error = %v, want errors.Is(_, %v)", err, wantCause)
+					}
+				}
+				wantLabel := metrics.Label{Key: metrics.LabelErrorClass, Value: string(tc.wantErrorClass)}
+				if stats, ok := collector.Stats(t.Context(), metrics.LLMDuration, wantLabel); !ok || stats.Count != 1 {
+					t.Errorf("llm/duration[%v] = (%+v, %t), want count 1", wantLabel, stats, ok)
 				}
 				if got != tc.wantResult {
 					t.Errorf("RunWithFeedbackLoop() = %q, want %q", got, tc.wantResult)
@@ -246,8 +263,8 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 			start := time.Now()
 			c := New(makeTestConfig(1, 0), ag)
 			_, err := c.RunWithFeedbackLoop(t.Context(), userContent("prompt"), nil)
-			if !errors.Is(err, ErrMaxAttemptsReached) {
-				t.Errorf("RunWithFeedbackLoop() error = %v, want %v", err, ErrMaxAttemptsReached)
+			if !errors.Is(err, ErrMaxAttemptsReached) || !errors.Is(err, ErrAgentRun) || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("RunWithFeedbackLoop() error = %v, want ErrMaxAttemptsReached + ErrAgentRun + context.DeadlineExceeded", err)
 			}
 			if elapsed := time.Since(start); elapsed != 5*time.Second {
 				t.Errorf("elapsed = %v, want 5s", elapsed)
@@ -292,8 +309,12 @@ func TestRunWithFeedbackLoop_EnforcesContextDeadlines(t *testing.T) {
 			start := time.Now()
 			c := New(makeTestConfig(1, 0), ag)
 			_, err := c.RunWithFeedbackLoop(t.Context(), userContent("prompt"), nil)
-			if !errors.Is(err, ErrMaxAttemptsReached) {
-				t.Errorf("RunWithFeedbackLoop() error = %v, want %v", err, ErrMaxAttemptsReached)
+			if !errors.Is(err, ErrMaxAttemptsReached) || !errors.Is(err, ErrAgentRun) || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("RunWithFeedbackLoop() error = %v, want ErrMaxAttemptsReached + ErrAgentRun + context.DeadlineExceeded", err)
+			}
+			wantLabel := metrics.Label{Key: metrics.LabelErrorClass, Value: string(metrics.ErrorClassDeadlineExceeded)}
+			if stats, ok := collector.Stats(t.Context(), metrics.LLMDuration, wantLabel); !ok || stats.Count != 1 {
+				t.Errorf("llm/duration[%v] = (%+v, %t), want count 1", wantLabel, stats, ok)
 			}
 			if elapsed := time.Since(start); elapsed != 5*time.Second {
 				t.Errorf("elapsed = %v, want 5s", elapsed)

@@ -19,6 +19,8 @@ package llm
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"strings"
 	"testing"
 
@@ -276,6 +278,88 @@ func TestRunWithFeedbackLoopRecordsMetrics(t *testing.T) {
 			}
 			if stats.Count != 1 {
 				t.Errorf("llm/duration count = %d, want 1", stats.Count)
+			}
+		})
+	}
+}
+
+func TestRunWithFeedbackLoopRecordsErrorClass(t *testing.T) {
+	testCases := []struct {
+		name           string
+		agent          *fakellmagent.FakeAgent
+		verifier       AgentResultVerifier
+		wantCauses     []error
+		wantErrorClass metrics.ErrorClassValue
+	}{
+		{
+			name:           "when_agent_returns_deadline_exceeded_records_deadline_exceeded",
+			agent:          fakellmagent.NewWithError(context.DeadlineExceeded),
+			wantCauses:     []error{ErrAgentRun, context.DeadlineExceeded},
+			wantErrorClass: metrics.ErrorClassDeadlineExceeded,
+		},
+		{
+			name:           "when_agent_returns_eof_records_eof",
+			agent:          fakellmagent.NewWithError(io.ErrUnexpectedEOF),
+			wantCauses:     []error{ErrAgentRun, io.ErrUnexpectedEOF},
+			wantErrorClass: metrics.ErrorClassEOF,
+		},
+		{
+			name:           "when_agent_returns_network_timeout_records_timeout",
+			agent:          fakellmagent.NewWithError(&net.DNSError{IsTimeout: true}),
+			wantCauses:     []error{ErrAgentRun},
+			wantErrorClass: metrics.ErrorClassTimeout,
+		},
+		{
+			name:           "when_agent_returns_network_error_records_network",
+			agent:          fakellmagent.NewWithError(&net.DNSError{Err: "no such host"}),
+			wantCauses:     []error{ErrAgentRun},
+			wantErrorClass: metrics.ErrorClassNetwork,
+		},
+		{
+			name:  "when_verifier_returns_network_error_records_network",
+			agent: fakellmagent.NewWithSimpleAnswer("candidate"),
+			verifier: func(context.Context, string) error {
+				return &net.DNSError{Err: "connection refused"}
+			},
+			wantErrorClass: metrics.ErrorClassNetwork,
+		},
+		{
+			name:  "when_verifier_returns_generic_error_records_other",
+			agent: fakellmagent.NewWithSimpleAnswer("candidate"),
+			verifier: func(context.Context, string) error {
+				return errors.New("schema mismatch")
+			},
+			wantErrorClass: metrics.ErrorClassOther,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			collector := installCollector(t)
+
+			c := New(makeTestConfig(1, 0), tc.agent)
+			_, err := c.RunWithFeedbackLoop(t.Context(), userContent("prompt"), tc.verifier)
+			if !errors.Is(err, ErrMaxAttemptsReached) {
+				t.Fatalf("RunWithFeedbackLoop(%s) error = %v, want errors.Is(_, %v)", tc.name, err, ErrMaxAttemptsReached)
+			}
+			for _, wantCause := range tc.wantCauses {
+				if !errors.Is(err, wantCause) {
+					t.Errorf("RunWithFeedbackLoop(%s) error = %v, want errors.Is(_, %v)", tc.name, err, wantCause)
+				}
+			}
+
+			wantLabel := metrics.Label{Key: metrics.LabelErrorClass, Value: string(tc.wantErrorClass)}
+			stats, ok := collector.Stats(t.Context(), metrics.LLMDuration, wantLabel)
+			if !ok {
+				t.Fatalf("RunWithFeedbackLoop(%s) did not record llm/duration for %v", tc.name, wantLabel)
+			}
+			if stats.Count != 1 {
+				t.Errorf("RunWithFeedbackLoop(%s) llm/duration[%v] count = %d, want 1", tc.name, wantLabel, stats.Count)
+			}
+
+			gotBudget := collector.Value(t.Context(), metrics.BudgetExhausted, metrics.Module(llmMetricsModule), metrics.LimitName(metrics.LimitMaxAttempts))
+			if gotBudget != 1 {
+				t.Errorf("RunWithFeedbackLoop(%s) budget/exhausted = %d, want 1", tc.name, gotBudget)
 			}
 		})
 	}
