@@ -27,55 +27,101 @@ import (
 )
 
 func TestClassifyError(t *testing.T) {
+	baseErr := errors.New("something specific to the target that must not become a label")
 	testCases := []struct {
 		name string
 		err  error
-		want string
+		want ErrorClassValue
 	}{
 		{
 			name: "when_there_is_no_error_it_is_none",
 			err:  nil,
-			want: errorClassNone,
+			want: ErrorClassNone,
 		},
 		{
 			name: "when_the_deadline_was_exceeded_it_is_deadline_exceeded",
 			err:  context.DeadlineExceeded,
-			want: errorClassDeadlineExceeded,
+			want: ErrorClassDeadlineExceeded,
 		},
 		{
 			name: "when_the_deadline_error_is_wrapped_it_is_still_deadline_exceeded",
 			err:  fmt.Errorf("running detector: %w", context.DeadlineExceeded),
-			want: errorClassDeadlineExceeded,
+			want: ErrorClassDeadlineExceeded,
 		},
 		{
 			name: "when_the_deadline_error_is_one_of_several_wrapped_errors_it_is_still_deadline_exceeded",
 			err:  fmt.Errorf("%w: %w: %v", errors.New("nmap execution failed"), context.DeadlineExceeded, errors.New("signal: killed")),
-			want: errorClassDeadlineExceeded,
+			want: ErrorClassDeadlineExceeded,
 		},
 		{
 			name: "when_the_context_was_canceled_it_is_canceled",
 			err:  context.Canceled,
-			want: errorClassCanceled,
+			want: ErrorClassCanceled,
 		},
 		{
 			name: "when_the_stream_ended_early_it_is_eof",
 			err:  io.ErrUnexpectedEOF,
-			want: errorClassEOF,
+			want: ErrorClassEOF,
 		},
 		{
 			name: "when_the_network_timed_out_it_is_timeout",
 			err:  &net.DNSError{IsTimeout: true},
-			want: errorClassTimeout,
+			want: ErrorClassTimeout,
 		},
 		{
 			name: "when_the_network_failed_it_is_network",
 			err:  &net.DNSError{Err: "no such host"},
-			want: errorClassNetwork,
+			want: ErrorClassNetwork,
+		},
+		{
+			name: "when_annotated_with_rate_limited_it_is_rate_limited",
+			err:  WithErrorClass(baseErr, ErrorClassRateLimited),
+			want: ErrorClassRateLimited,
+		},
+		{
+			name: "when_annotated_with_server_error_it_is_server_error",
+			err:  WithErrorClass(baseErr, ErrorClassServerError),
+			want: ErrorClassServerError,
+		},
+		{
+			name: "when_annotated_with_deadline_exceeded_it_is_deadline_exceeded",
+			err:  WithErrorClass(baseErr, ErrorClassDeadlineExceeded),
+			want: ErrorClassDeadlineExceeded,
+		},
+		{
+			name: "when_annotated_error_is_wrapped_it_preserves_classification",
+			err:  fmt.Errorf("outer context: %w", WithErrorClass(baseErr, ErrorClassRateLimited)),
+			want: ErrorClassRateLimited,
+		},
+		{
+			name: "when_deadline_exceeded_wraps_annotated_error_deadline_takes_precedence",
+			err:  fmt.Errorf("outer: %w: %w", context.DeadlineExceeded, WithErrorClass(baseErr, ErrorClassServerError)),
+			want: ErrorClassDeadlineExceeded,
+		},
+		{
+			name: "when_canceled_wraps_annotated_error_canceled_takes_precedence",
+			err:  fmt.Errorf("outer: %w: %w", context.Canceled, WithErrorClass(baseErr, ErrorClassRateLimited)),
+			want: ErrorClassCanceled,
+		},
+		{
+			name: "when_eof_wraps_annotated_error_eof_takes_precedence",
+			err:  fmt.Errorf("outer: %w: %w", io.EOF, WithErrorClass(baseErr, ErrorClassRateLimited)),
+			want: ErrorClassEOF,
+		},
+		{
+			name: "when_annotated_with_none_it_is_ignored_and_falls_back_to_other",
+			err:  WithErrorClass(baseErr, ErrorClassNone),
+			want: ErrorClassOther,
+		},
+		{
+			name: "when_annotated_with_arbitrary_value_it_is_ignored_and_falls_back_to_other",
+			err:  WithErrorClass(baseErr, ErrorClassValue("target-controlled")),
+			want: ErrorClassOther,
 		},
 		{
 			name: "when_the_error_is_unrecognized_it_is_other",
-			err:  errors.New("something specific to the target that must not become a label"),
-			want: errorClassOther,
+			err:  baseErr,
+			want: ErrorClassOther,
 		},
 	}
 
@@ -88,9 +134,67 @@ func TestClassifyError(t *testing.T) {
 	}
 }
 
+func TestWithErrorClass(t *testing.T) {
+	sentinel := errors.New("upstream error")
+	testCases := []struct {
+		name      string
+		err       error
+		class     ErrorClassValue
+		wantNil   bool
+		wantMsg   string
+		wantClass ErrorClassValue
+	}{
+		{
+			name:      "when_nil_error_is_annotated_returns_nil",
+			err:       nil,
+			class:     ErrorClassRateLimited,
+			wantNil:   true,
+			wantClass: ErrorClassNone,
+		},
+		{
+			name:      "when_valid_class_is_applied_preserves_message_and_sentinel",
+			err:       sentinel,
+			class:     ErrorClassRateLimited,
+			wantMsg:   sentinel.Error(),
+			wantClass: ErrorClassRateLimited,
+		},
+		{
+			name:      "when_non_failure_class_is_applied_returns_original_error",
+			err:       sentinel,
+			class:     ErrorClassNone,
+			wantMsg:   sentinel.Error(),
+			wantClass: ErrorClassOther,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := WithErrorClass(tc.err, tc.class)
+			if tc.wantNil {
+				if got != nil {
+					t.Errorf("WithErrorClass(nil, %q) = %v, want nil", tc.class, got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatalf("WithErrorClass(%v, %q) = nil, want non-nil", tc.err, tc.class)
+			}
+			if got.Error() != tc.wantMsg {
+				t.Errorf("WithErrorClass(%v, %q).Error() = %q, want %q", tc.err, tc.class, got.Error(), tc.wantMsg)
+			}
+			if !errors.Is(got, tc.err) {
+				t.Errorf("errors.Is(WithErrorClass(%v, %q), %v) = false, want true", tc.err, tc.class, tc.err)
+			}
+			if gotClass := classifyError(got); gotClass != tc.wantClass {
+				t.Errorf("classifyError(WithErrorClass(%v, %q)) = %q, want %q", tc.err, tc.class, gotClass, tc.wantClass)
+			}
+		})
+	}
+}
+
 func TestErrorClassLabel(t *testing.T) {
 	got := ErrorClass(context.Canceled)
-	want := Label{Key: LabelErrorClass, Value: errorClassCanceled}
+	want := Label{Key: LabelErrorClass, Value: string(ErrorClassCanceled)}
 
 	if got != want {
 		t.Errorf("ErrorClass() = %v, want %v", got, want)
@@ -198,6 +302,15 @@ func TestCatalogHasNoAggregateLabelValues(t *testing.T) {
 		LimitName(LimitMaxAttemptsPerService), LimitName(LimitMaxRequestsPerService),
 		LimitName(LimitMaxHTTPRedirects), LimitName(LimitMaxAttempts),
 		LimitName(LimitPluginTimeout),
+		{Key: LabelErrorClass, Value: string(ErrorClassNone)},
+		{Key: LabelErrorClass, Value: string(ErrorClassDeadlineExceeded)},
+		{Key: LabelErrorClass, Value: string(ErrorClassCanceled)},
+		{Key: LabelErrorClass, Value: string(ErrorClassTimeout)},
+		{Key: LabelErrorClass, Value: string(ErrorClassNetwork)},
+		{Key: LabelErrorClass, Value: string(ErrorClassEOF)},
+		{Key: LabelErrorClass, Value: string(ErrorClassRateLimited)},
+		{Key: LabelErrorClass, Value: string(ErrorClassServerError)},
+		{Key: LabelErrorClass, Value: string(ErrorClassOther)},
 	}
 
 	for _, label := range closedSetLabels {

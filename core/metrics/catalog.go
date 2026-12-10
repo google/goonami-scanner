@@ -66,15 +66,37 @@ const (
 	LimitPluginTimeout LimitNameValue = "plugin_timeout"
 )
 
-// Bounded classifications of an error, used by ErrorClass.
+// ErrorClassValue is a bounded classification of an error recorded on metrics.
+type ErrorClassValue string
+
+// Bounded classifications of an error, used by ErrorClass and WithErrorClass.
 const (
-	errorClassNone             = "none"
-	errorClassDeadlineExceeded = "deadline_exceeded"
-	errorClassCanceled         = "canceled"
-	errorClassTimeout          = "timeout"
-	errorClassNetwork          = "network"
-	errorClassEOF              = "eof"
-	errorClassOther            = "other"
+	// ErrorClassNone indicates that no error occurred.
+	ErrorClassNone ErrorClassValue = "none"
+
+	// ErrorClassDeadlineExceeded indicates context or gateway deadline expiration.
+	ErrorClassDeadlineExceeded ErrorClassValue = "deadline_exceeded"
+
+	// ErrorClassCanceled indicates caller context cancellation.
+	ErrorClassCanceled ErrorClassValue = "canceled"
+
+	// ErrorClassTimeout indicates a network operation timeout.
+	ErrorClassTimeout ErrorClassValue = "timeout"
+
+	// ErrorClassNetwork indicates a non-timeout network failure.
+	ErrorClassNetwork ErrorClassValue = "network"
+
+	// ErrorClassEOF indicates an unexpected end of stream.
+	ErrorClassEOF ErrorClassValue = "eof"
+
+	// ErrorClassRateLimited indicates upstream rate limiting or quota exhaustion.
+	ErrorClassRateLimited ErrorClassValue = "rate_limited"
+
+	// ErrorClassServerError indicates an upstream 5xx server failure.
+	ErrorClassServerError ErrorClassValue = "server_error"
+
+	// ErrorClassOther indicates any failure outside the bounded classes above.
+	ErrorClassOther ErrorClassValue = "other"
 )
 
 // The metrics Goonami records. This is the complete catalog: recording is only
@@ -254,37 +276,81 @@ func FingerprintRule(name string) Label {
 	return Label{Key: LabelRule, Value: name}
 }
 
-// ErrorClass returns the label identifying a bounded classification of err.
-func ErrorClass(err error) Label {
-	return Label{Key: LabelErrorClass, Value: classifyError(err)}
+type classifiedError struct {
+	err   error
+	class ErrorClassValue
 }
 
-func classifyError(err error) string {
+func (e *classifiedError) Error() string {
+	return e.err.Error()
+}
+
+func (e *classifiedError) Unwrap() error {
+	return e.err
+}
+
+func isFailureErrorClass(c ErrorClassValue) bool {
+	switch c {
+	case ErrorClassDeadlineExceeded,
+		ErrorClassCanceled,
+		ErrorClassTimeout,
+		ErrorClassNetwork,
+		ErrorClassEOF,
+		ErrorClassRateLimited,
+		ErrorClassServerError,
+		ErrorClassOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// WithErrorClass annotates err with a bounded ErrorClassValue so ErrorClass can classify
+// domain or transport failures without modifying the underlying sentinel identity.
+// Nil errors and invalid or non-failure classes (such as ErrorClassNone) are ignored.
+func WithErrorClass(err error, class ErrorClassValue) error {
+	if err == nil || !isFailureErrorClass(class) {
+		return err
+	}
+	return &classifiedError{err: err, class: class}
+}
+
+// ErrorClass returns the label identifying a bounded classification of err.
+func ErrorClass(err error) Label {
+	return Label{Key: LabelErrorClass, Value: string(classifyError(err))}
+}
+
+func classifyError(err error) ErrorClassValue {
 	if err == nil {
-		return errorClassNone
+		return ErrorClassNone
 	}
 
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return errorClassDeadlineExceeded
+		return ErrorClassDeadlineExceeded
 	case errors.Is(err, context.Canceled):
-		return errorClassCanceled
+		return ErrorClassCanceled
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		return errorClassEOF
+		return ErrorClassEOF
+	}
+
+	var classified *classifiedError
+	if errors.As(err, &classified) {
+		return classified.class
 	}
 
 	var netErr net.Error
 	if errors.As(err, &netErr) {
 		if netErr.Timeout() {
-			return errorClassTimeout
+			return ErrorClassTimeout
 		}
-		return errorClassNetwork
+		return ErrorClassNetwork
 	}
 
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {
-		return errorClassNetwork
+		return ErrorClassNetwork
 	}
 
-	return errorClassOther
+	return ErrorClassOther
 }

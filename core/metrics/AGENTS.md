@@ -25,15 +25,17 @@ exports aggregated `ScanMetrics` protobuf or textproto summaries.
     distribution metric with a `Unit` and allowed `LabelKey` list, panicking
     under the same validation rules as `NewCounter`. `Distribution.Observe`
     records a `float64` sample on the active `Recorder`.
--   **`Label`, `LabelKey`, `LimitNameValue`, and Label Constructors**: `Label`
-    pairs a declared `LabelKey` (`LabelModule`, `LabelErrorClass`,
-    `LabelLimitName`, `LabelModel`, `LabelFingerprint`, `LabelRule`) with a
-    sanitized string value, while metrics drop undeclared or duplicate keys
-    automatically. Constructors `Module`, `LLMModel`, `Fingerprint`,
-    `FingerprintRule`, `LimitName` (`LimitMaxAttemptsPerService`,
+-   **`Label`, `LabelKey`, `LimitNameValue`, `ErrorClassValue`, and Label
+    Constructors**: `Label` pairs a declared `LabelKey` (`LabelModule`,
+    `LabelErrorClass`, `LabelLimitName`, `LabelModel`, `LabelFingerprint`,
+    `LabelRule`) with a sanitized string value, while metrics drop undeclared
+    or duplicate keys automatically. Constructors `Module`, `LLMModel`,
+    `Fingerprint`, `FingerprintRule`, `LimitName` (`LimitMaxAttemptsPerService`,
     `LimitMaxRequestsPerService`, `LimitMaxHTTPRedirects`, `LimitMaxAttempts`,
-    `LimitPluginTimeout`),
-    and `ErrorClass` build normalized labels with bounded values.
+    `LimitPluginTimeout`), and `ErrorClass` build normalized labels with bounded
+    values (`ErrorClassValue` constants such as `ErrorClassDeadlineExceeded`,
+    `ErrorClassRateLimited`, `ErrorClassServerError`; attach explicit failure
+    classes via `WithErrorClass`).
 -   **Catalog Metric Handles**: Pre-declared handles record scan phase latencies
     (`ScanDuration`, `PortScanDuration`, `FingerprintDuration`,
     `DetectDuration`), process and subprocess resource usage (`ScanCPU`,
