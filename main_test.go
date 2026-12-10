@@ -155,8 +155,86 @@ func TestRunMetricsFlagGatesCollection(t *testing.T) {
 			if len(parsed.GetSeries()) == 0 {
 				t.Errorf("the written metrics file has no series, want at least one")
 			}
+			if err := checkResourceSeries(parsed); err != nil {
+				t.Errorf("checkResourceSeries(run()) returned unexpected error: %v", err)
+			}
 		})
 	}
+}
+
+func TestRunWritesResourceMetricsWhenScanFails(t *testing.T) {
+	module.ClearRegistry()
+	module.RegisterPortScanner("ps1", func(ctx context.Context, cfg *config.Config) (module.PortScanner, error) {
+		return fakemodule.NewFakePortScanner("ps1", fakemodule.FakePortScanFnErrors), nil
+	})
+	module.RegisterFingerprinter("fp1", fakemodule.InitFakeFingerprinter("fp1", nil, fakemodule.FakeFingerprintFnDoNothing))
+
+	tempDir := t.TempDir()
+	configPath := path.Join(tempDir, "config.textproto")
+	if err := os.WriteFile(configPath, []byte(fakeConfig), 0644); err != nil {
+		t.Fatalf("os.WriteFile(%q) failed: %v", configPath, err)
+	}
+
+	*ConfigFlag = configPath
+	*OutputDirFlag = tempDir
+	*TargetFlag = "1.1.1.1"
+	*DebugLevelFlag = 0
+	*MetricsFlag = true
+	t.Cleanup(func() {
+		*MetricsFlag = false
+		metrics.SetRecorder(nil)
+	})
+
+	if err := run(t.Context()); !errors.Is(err, fakemodule.ErrFakePortScanGeneric) {
+		t.Fatalf("run() error = %v, want %v", err, fakemodule.ErrFakePortScanGeneric)
+	}
+
+	metricsPath := path.Join(tempDir, "metrics.textproto")
+	written, err := os.ReadFile(metricsPath)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%q) failed: %v", metricsPath, err)
+	}
+	parsed := &smpb.ScanMetrics{}
+	if err := prototext.Unmarshal(written, parsed); err != nil {
+		t.Fatalf("prototext.Unmarshal(%q) failed: %v", metricsPath, err)
+	}
+	if err := checkResourceSeries(parsed); err != nil {
+		t.Errorf("checkResourceSeries(run() on failed scan) returned unexpected error: %v", err)
+	}
+}
+
+func checkResourceSeries(parsed *smpb.ScanMetrics) error {
+	byName := make(map[string]*smpb.Series, len(parsed.GetSeries()))
+	for _, s := range parsed.GetSeries() {
+		byName[s.GetName()] = s
+	}
+
+	wantNames := []string{
+		metrics.ScanCPU.Name(),
+		metrics.ScanCPUSelf.Name(),
+		metrics.ScanCPUChildren.Name(),
+		metrics.ScanMemory.Name(),
+		metrics.ScanMemorySelf.Name(),
+		metrics.ScanMemoryChildren.Name(),
+	}
+	for _, name := range wantNames {
+		s, ok := byName[name]
+		if !ok {
+			return fmt.Errorf("missing resource series %q", name)
+		}
+		dist := s.GetDistribution()
+		if dist.GetCount() != 1 {
+			return fmt.Errorf("series %q count = %d, want 1", name, dist.GetCount())
+		}
+		if dist.GetSum() < 0 {
+			return fmt.Errorf("series %q sum = %v, want >= 0", name, dist.GetSum())
+		}
+	}
+
+	if got := byName[metrics.ScanMemorySelf.Name()].GetDistribution().GetSum(); got <= 0 {
+		return fmt.Errorf("series %q sum = %v, want > 0", metrics.ScanMemorySelf.Name(), got)
+	}
+	return nil
 }
 
 func TestRun_ErrorCases(t *testing.T) {

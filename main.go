@@ -210,6 +210,8 @@ func writeMetrics(ctx context.Context, collector *metrics.Collector, dir string)
 		return
 	}
 
+	metrics.RecordResourceUsage(ctx)
+
 	metricsPath := path.Join(dir, "metrics.textproto")
 	if err := collector.WriteFile(metricsPath); err != nil {
 		log.ErrorContextf(ctx, "failed to write metrics to %q: %v", metricsPath, err)
