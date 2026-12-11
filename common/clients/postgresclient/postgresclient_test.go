@@ -19,11 +19,14 @@ package postgresclient
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"io"
 	"net"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,15 +187,19 @@ func TestConnect(t *testing.T) {
 		}.Build(),
 	}.Build())
 
+	tlsCfg := testServerTLSConfig(t)
+
 	tests := []struct {
-		name      string
-		cancelCtx bool
-		override  string
-		username  string
-		password  string
-		database  string
-		handler   func(conn net.Conn)
-		wantErr   error
+		name          string
+		cancelCtx     bool
+		override      string
+		username      string
+		password      string
+		database      string
+		handler       func(conn net.Conn)
+		wantErr       error
+		wantErrSubstr string
+		wantMaxConns  int32
 	}{
 		{
 			name:      "when_context_is_already_canceled_returns_context_canceled",
@@ -306,6 +313,46 @@ func TestConnect(t *testing.T) {
 			wantErr: ErrPasswordAuthUnsupported,
 		},
 		{
+			name:     "when_ssl_enabled_server_authenticates_and_pings_succeeds",
+			username: "postgres",
+			password: "tls_secret_password",
+			database: "tlsdb",
+			handler: func(conn net.Conn) {
+				defer conn.Close()
+				_, isSSL, err := readStartupOrSSL(conn)
+				if err != nil || !isSSL {
+					return
+				}
+				if _, err := conn.Write([]byte{'S'}); err != nil {
+					return
+				}
+				tlsConn := tls.Server(conn, tlsCfg)
+				defer tlsConn.Close()
+				if err := tlsConn.Handshake(); err != nil {
+					return
+				}
+				_, isSSL, err = readStartupOrSSL(tlsConn)
+				if err != nil || isSSL {
+					return
+				}
+				writeAuthPacket(tlsConn, 3, nil)
+				typ, payload, err := readFrontendMessage(tlsConn)
+				if err != nil || typ != 'p' {
+					return
+				}
+				gotPass := strings.TrimRight(string(payload), "\x00")
+				if gotPass != "tls_secret_password" {
+					writeErrorResponse(tlsConn, "28P01", "password authentication failed")
+					return
+				}
+				writeAuthPacket(tlsConn, 0, nil)
+				writeReadyForQuery(tlsConn)
+				handlePingQuery(tlsConn)
+			},
+			wantErr:      nil,
+			wantMaxConns: 1,
+		},
+		{
 			name:     "when_server_sends_non_postgres_banner_returns_err_not_postgres_service",
 			username: "postgres",
 			password: "postgres",
@@ -313,7 +360,81 @@ func TestConnect(t *testing.T) {
 				defer conn.Close()
 				_, _ = conn.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
 			},
-			wantErr: ErrNotPostgresService,
+			wantErr:       ErrNotPostgresService,
+			wantErrSubstr: "unexpected SSLRequest response byte 0x48",
+			wantMaxConns:  1,
+		},
+		{
+			name:     "when_server_sends_smtp_banner_returns_err_not_postgres_service",
+			username: "postgres",
+			password: "postgres",
+			handler: func(conn net.Conn) {
+				defer conn.Close()
+				_, _ = conn.Write([]byte("220 mail.example.com ESMTP\r\n"))
+			},
+			wantErr:       ErrNotPostgresService,
+			wantErrSubstr: "unexpected SSLRequest response byte 0x32",
+			wantMaxConns:  1,
+		},
+		{
+			name:     "when_server_sends_ssh_banner_returns_err_not_postgres_service",
+			username: "postgres",
+			password: "postgres",
+			handler: func(conn net.Conn) {
+				defer conn.Close()
+				_, _ = conn.Write([]byte("SSH-2.0-OpenSSH_9.0\r\n"))
+			},
+			wantErr:       ErrNotPostgresService,
+			wantErrSubstr: "TLS handshake failed",
+			wantMaxConns:  1,
+		},
+		{
+			name:     "when_server_sends_oversized_frame_length_after_ssl_refusal_returns_err_not_postgres_service",
+			username: "postgres",
+			password: "postgres",
+			handler: func(conn net.Conn) {
+				defer conn.Close()
+				_, isSSL, err := readStartupOrSSL(conn)
+				if err != nil {
+					return
+				}
+				if isSSL {
+					_, _ = conn.Write([]byte{'N'})
+					return
+				}
+				// Send a 5-byte frame declaring a ~2 GiB length; boundedPGConn must reject it before lib/pq allocates.
+				_, _ = conn.Write([]byte{'R', 0x7f, 0xff, 0xff, 0xff})
+			},
+			wantErr:       ErrNotPostgresService,
+			wantErrSubstr: "backend frame length 2147483647 out of bounds",
+		},
+		{
+			name:     "when_ssl_enabled_server_sends_oversized_frame_length_returns_err_not_postgres_service",
+			username: "postgres",
+			password: "postgres",
+			handler: func(conn net.Conn) {
+				defer conn.Close()
+				_, isSSL, err := readStartupOrSSL(conn)
+				if err != nil || !isSSL {
+					return
+				}
+				if _, err := conn.Write([]byte{'S'}); err != nil {
+					return
+				}
+				tlsConn := tls.Server(conn, tlsCfg)
+				defer tlsConn.Close()
+				if err := tlsConn.Handshake(); err != nil {
+					return
+				}
+				if _, _, err := readStartupOrSSL(tlsConn); err != nil {
+					return
+				}
+				// Send a 5-byte frame declaring a ~2 GiB length over TLS; boundedPGConn must reject it before lib/pq allocates.
+				_, _ = tlsConn.Write([]byte{'R', 0x7f, 0xff, 0xff, 0xff})
+			},
+			wantErr:       ErrNotPostgresService,
+			wantErrSubstr: "backend frame length 2147483647 out of bounds",
+			wantMaxConns:  1,
 		},
 		{
 			name:     "when_server_sends_malformed_frame_triggering_driver_panic_recovers_and_returns_err_not_postgres_service",
@@ -329,10 +450,11 @@ func TestConnect(t *testing.T) {
 					_, _ = conn.Write([]byte{'N'})
 					return
 				}
-				// Send a 5-byte frame with length = 0 (< 4), causing pq's recvMessage to slice cn.scratch[: -4].
+				// Send a 5-byte frame with length = 0 (< 4); boundedPGConn must reject it before pq's recvMessage slices cn.scratch[:-4].
 				_, _ = conn.Write([]byte{'R', 0x00, 0x00, 0x00, 0x00})
 			},
-			wantErr: ErrNotPostgresService,
+			wantErr:       ErrNotPostgresService,
+			wantErrSubstr: "backend frame length 0 out of bounds",
 		},
 		{
 			name:     "when_server_hangs_past_timeout_returns_err_not_postgres_service",
@@ -348,7 +470,7 @@ func TestConnect(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			addr := startFakeServer(t, tc.handler)
+			addr, connCount := startFakeServer(t, tc.handler)
 			if tc.override != "" {
 				addr = tc.override
 			}
@@ -373,16 +495,30 @@ func TestConnect(t *testing.T) {
 				if db == nil {
 					t.Fatal("Connect() returned nil *sql.DB on success")
 				}
-				return
+			} else {
+				if !errors.Is(err, tc.wantErr) {
+					t.Errorf("Connect() error = %v, want errors.Is(_, %v)", err, tc.wantErr)
+				}
+				if tc.wantErrSubstr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErrSubstr)) {
+					t.Errorf("Connect() error = %v, want substring %q", err, tc.wantErrSubstr)
+				}
 			}
-			if !errors.Is(err, tc.wantErr) {
-				t.Errorf("Connect() error = %v, want errors.Is(_, %v)", err, tc.wantErr)
+			if tc.wantMaxConns > 0 && connCount.Load() > tc.wantMaxConns {
+				t.Errorf("Connect() opened %d TCP connections, want <= %d", connCount.Load(), tc.wantMaxConns)
 			}
 		})
 	}
 }
 
-func startFakeServer(t *testing.T, handler func(conn net.Conn)) string {
+func testServerTLSConfig(t *testing.T) *tls.Config {
+	t.Helper()
+	srv := httptest.NewTLSServer(nil)
+	cfg := srv.TLS.Clone()
+	srv.Close()
+	return cfg
+}
+
+func startFakeServer(t *testing.T, handler func(conn net.Conn)) (string, *atomic.Int32) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -390,16 +526,18 @@ func startFakeServer(t *testing.T, handler func(conn net.Conn)) string {
 	}
 	t.Cleanup(func() { _ = ln.Close() })
 
+	var conns atomic.Int32
 	go func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
+			conns.Add(1)
 			go handler(conn)
 		}
 	}()
-	return ln.Addr().String()
+	return ln.Addr().String(), &conns
 }
 
 func readStartupOrSSL(r io.Reader) ([]byte, bool, error) {
