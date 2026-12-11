@@ -32,8 +32,9 @@ and allocate per-module artifact and cache directories.
     if directories were not initialized.
 -   **Section Accessors & Helpers (`GlobalConfig`, `ClientsConfig`,
     `PluginsConfig`, `WorkflowConfig`, `TimeoutPerRequest`,
-    `MaxHTTPResponseBodySizeBytes`, `BruteForceTimeout`, `RunBruteForce`,
-    `PluginTimeout`, `RunPlugin`)**:
+    `MaxHTTPResponseBodySizeBytes`, `BruteForceTimeout`,
+    `ConfiguredBruteForceTimeout`, `RunBruteForce`, `PluginTimeout`,
+    `ResolvePluginTimeout`, `RunPlugin`, `RunPluginWithModuleTimeout`)**:
     Return the typed sub-messages of the underlying `Config` proto for engine,
     client, plugin, and workflow settings. `TimeoutPerRequest()` converts
     `GlobalConfig().GetPerformance().GetTimeoutPerRequestSeconds()` into a
@@ -41,16 +42,19 @@ and allocate per-module artifact and cache directories.
     `GlobalConfig().GetPerformance().GetMaxHttpResponseBodySizeBytes()` as an
     `int`, and `BruteForceTimeout()` converts
     `PluginsConfig().GetBruteforce().GetTimeoutSeconds()` into a `time.Duration`
-    (`<= 0` disables the limit). `RunBruteForce(ctx, fn)` enforces the
-    scan-wide active wall-clock brute-force budget shared across all callers on
-    the `*Config` instance, pausing when no brute-force call is active and
-    wrapping `ErrBruteForceTimeout` with `context.DeadlineExceeded` on expiry.
-    `PluginTimeout(moduleName)` resolves per-module runtime limits from
-    `GlobalConfig().GetPerformance().GetPluginTimeoutSeconds()` (falling back to
-    `GetDefaultPluginTimeoutSeconds()` when no exact module entry is present,
-    with `<= 0` disabling the limit), and `RunPlugin(ctx, moduleName, fn)`
-    enforces the per-module scan-wide active wall-clock budget, wrapping
-    `ErrPluginTimeout` with `context.DeadlineExceeded` on expiry.
+    (`<= 0` disables the limit), while `ConfiguredBruteForceTimeout()` reports
+    `(duration, true)` only when `timeout_seconds` is explicitly set.
+    `RunBruteForce(ctx, fn)` enforces the scan-wide active wall-clock
+    brute-force budget shared across all callers on the `*Config` instance,
+    pausing when no brute-force call is active and wrapping
+    `ErrBruteForceTimeout` with `context.DeadlineExceeded` on expiry.
+    `ResolvePluginTimeout(moduleName, moduleTimeout)` resolves per-module
+    runtime limits in precedence order: `plugin_timeout_seconds[moduleName]` >
+    `moduleTimeout` > `default_plugin_timeout_seconds` (with `<= 0` at any tier
+    disabling the limit), `PluginTimeout(moduleName)` resolves without a module
+    fallback, and `RunPlugin` / `RunPluginWithModuleTimeout` enforce the
+    per-module scan-wide active wall-clock budget, wrapping `ErrPluginTimeout`
+    with `context.DeadlineExceeded` on expiry.
 -   **`(*Config).ApplyOverrides`**: Mutates fields in the underlying `Config`
     proto via protobuf reflection using `"key=value"` dot-separated proto field
     paths, supporting strings, booleans, 32/64-bit signed and unsigned integers,
