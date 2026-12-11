@@ -33,8 +33,8 @@ var (
 	registryMut sync.RWMutex
 	registry    = make(map[string]CreateHTTPClientFn)
 
-	sharedClientMut sync.Once
-	sharedClient    Client
+	sharedClientMu sync.Mutex
+	sharedClient   Client
 )
 
 // Client is the interface for HTTP clients.
@@ -90,15 +90,25 @@ func NewClient(cfg *config.Config, options *ClientOptions) (Client, error) {
 // options.
 // If there is any issue creating the client, Goonami panics.
 func SharedClient(cfg *config.Config) Client {
-	sharedClientMut.Do(func() {
+	sharedClientMu.Lock()
+	defer sharedClientMu.Unlock()
+	if sharedClient == nil {
 		var err error
 		sharedClient, err = NewClient(cfg, DefaultClientOptions())
 		if err != nil {
 			panic(fmt.Sprintf("failed to create shared HTTP client: %v", err))
 		}
-	})
+	}
 
 	return sharedClient
+}
+
+// ResetSharedClient resets the shared HTTP client so that the next call to SharedClient
+// re-initializes it with the provided configuration.
+func ResetSharedClient() {
+	sharedClientMu.Lock()
+	defer sharedClientMu.Unlock()
+	sharedClient = nil
 }
 
 // CurrentClientName returns the name of the current HTTP client.

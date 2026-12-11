@@ -77,6 +77,34 @@ func TestRegisterAndNewClient(t *testing.T) {
 	}
 }
 
+func TestResetSharedClient(t *testing.T) {
+	const clientName = "reset-shared-client-test"
+	calls := 0
+	Register(clientName, func(cfg *config.Config, options *ClientOptions) (Client, error) {
+		calls++
+		return fakehttp.New(0, nil), nil
+	})
+	ResetSharedClient()
+	t.Cleanup(ResetSharedClient)
+
+	cfg := config.FromProto(cpb.Config_builder{
+		Globalcfg: cpb.GlobalConfig_builder{
+			HttpClient: proto.String(clientName),
+		}.Build(),
+	}.Build())
+	c1 := SharedClient(cfg)
+	c2 := SharedClient(cfg)
+	if c1 != c2 || calls != 1 {
+		t.Fatalf("SharedClient() before reset: calls = %d, want 1", calls)
+	}
+
+	ResetSharedClient()
+	c3 := SharedClient(cfg)
+	if c3 == nil || calls != 2 {
+		t.Fatalf("SharedClient() after reset: calls = %d, want 2", calls)
+	}
+}
+
 // totalRequestErrors sums every http/requests/error series.
 func totalRequestErrors(collector *metrics.Collector) int64 {
 	var total int64

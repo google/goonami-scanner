@@ -89,6 +89,7 @@ func New(ctx context.Context, options *Options) (*Entrypoint, error) {
 
 	clientName := goohttp.CurrentClientName(options.Config)
 	log.InfoContextf(ctx, "verifying HTTP client %q", clientName)
+	goohttp.ResetSharedClient()
 	_ = goohttp.SharedClient(options.Config)
 
 	portScan, err := module.GetPortScanner(ctx, options.Config)
