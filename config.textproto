@@ -22,10 +22,10 @@ workflowcfg: {
 globalcfg: {
   performance: {
     max_concurrency: 10
-    timeout_per_request_seconds: 15
+    timeout_per_request_seconds: 10
     max_packets_per_second: 0  # no limit
     max_http_requests_per_second: 0  # no limit
-    default_plugin_timeout_seconds: 300  # 5 minutes
+    default_plugin_timeout_seconds: 600  # 10 minutes
     plugin_timeout_seconds: {
       key: "dt/adkweakcreds"
       value: 900  # 15 minutes
