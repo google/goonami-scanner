@@ -18,6 +18,7 @@ package cache
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -393,6 +394,124 @@ func TestFetchSingleflight(t *testing.T) {
 			if got := atomic.LoadInt32(&callCount); got != tc.wantCalls {
 				t.Errorf("Do() callCount = %d, want %d", got, tc.wantCalls)
 			}
+		})
+	}
+}
+
+func TestFetchNegativeCaching(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{
+			name: "when_client_or_body_read_fails_caches_error_for_subsequent_fetches",
+			run: func(t *testing.T) {
+				var calls atomic.Int32
+				client := &mockDoer{
+					doFunc: func(req *http.Request) (*http.Response, error) {
+						calls.Add(1)
+						if req.URL.Path == "/bad_body" {
+							return &http.Response{
+								StatusCode: 200,
+								Status:     "200 OK",
+								Body:       errReader{},
+							}, nil
+						}
+						return nil, errNetwork
+					},
+				}
+				c := New(client)
+
+				for _, tc := range []struct {
+					url     string
+					wantErr error
+				}{
+					{url: "http://example.com/timeout", wantErr: errNetwork},
+					{url: "http://example.com/bad_body", wantErr: errRead},
+				} {
+					req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tc.url, nil)
+					if err != nil {
+						t.Fatalf("http.NewRequestWithContext(%q) failed: %v", tc.url, err)
+					}
+					for attempt := range 3 {
+						if _, err := c.Fetch(t.Context(), req); !errors.Is(err, tc.wantErr) {
+							t.Fatalf("Fetch(%q) attempt %d error = %v, want %v", tc.url, attempt, err, tc.wantErr)
+						}
+					}
+				}
+				if got := calls.Load(); got != 2 {
+					t.Errorf("Do() total calls across 6 fetches of 2 failing URLs = %d, want 2", got)
+				}
+			},
+		},
+		{
+			name: "when_caller_context_is_canceled_does_not_cache_cancellation_error",
+			run: func(t *testing.T) {
+				var calls atomic.Int32
+				client := &mockDoer{
+					doFunc: func(req *http.Request) (*http.Response, error) {
+						calls.Add(1)
+						if err := req.Context().Err(); err != nil {
+							return nil, err
+						}
+						return &http.Response{
+							StatusCode: 200,
+							Status:     "200 OK",
+							Body:       io.NopCloser(bytes.NewReader([]byte("recovered"))),
+						}, nil
+					},
+				}
+				c := New(client)
+
+				canceledCtx, cancel := context.WithCancel(t.Context())
+				cancel()
+				req1, _ := http.NewRequestWithContext(canceledCtx, http.MethodGet, "http://example.com/cancel", nil)
+				if _, err := c.Fetch(canceledCtx, req1); !errors.Is(err, context.Canceled) {
+					t.Fatalf("Fetch(canceledCtx) error = %v, want context.Canceled", err)
+				}
+
+				req2, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com/cancel", nil)
+				got, err := c.Fetch(t.Context(), req2)
+				if err != nil {
+					t.Fatalf("Fetch(liveCtx) unexpected error: %v", err)
+				}
+				if string(got.Body) != "recovered" {
+					t.Errorf("Fetch(liveCtx) body = %q, want %q", string(got.Body), "recovered")
+				}
+				if calls.Load() != 2 {
+					t.Errorf("Do() callCount = %d, want 2", calls.Load())
+				}
+			},
+		},
+		{
+			name: "when_put_overrides_previously_failed_url_subsequent_fetch_returns_entry",
+			run: func(t *testing.T) {
+				client := &mockDoer{
+					doFunc: func(req *http.Request) (*http.Response, error) {
+						return nil, errNetwork
+					},
+				}
+				c := New(client)
+				req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com/flaky", nil)
+				if _, err := c.Fetch(t.Context(), req); !errors.Is(err, errNetwork) {
+					t.Fatalf("initial Fetch() error = %v, want %v", err, errNetwork)
+				}
+
+				c.Put(http.MethodGet, "http://example.com/flaky", nil, []byte("populated"))
+				got, err := c.Fetch(t.Context(), req)
+				if err != nil {
+					t.Fatalf("Fetch() after Put() unexpected error: %v", err)
+				}
+				if string(got.Body) != "populated" {
+					t.Errorf("Fetch() after Put() body = %q, want %q", string(got.Body), "populated")
+				}
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.run(t)
 		})
 	}
 }

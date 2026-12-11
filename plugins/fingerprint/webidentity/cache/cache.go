@@ -54,6 +54,7 @@ type HTTPDoer interface {
 type Cache struct {
 	mu           sync.RWMutex
 	entries      map[string]*CachedResponse
+	failed       map[string]error
 	order        []*CachedResponse
 	client       HTTPDoer
 	group        singleflight.Group
@@ -76,6 +77,7 @@ func WithMaxBodyBytes(max int64) Option {
 func New(client HTTPDoer, opts ...Option) *Cache {
 	c := &Cache{
 		entries:      make(map[string]*CachedResponse),
+		failed:       make(map[string]error),
 		client:       client,
 		maxBodyBytes: defaultMaxBodyBytes,
 	}
@@ -112,6 +114,7 @@ func (c *Cache) Put(method, rawURL string, resp *http.Response, body []byte) *Ca
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	delete(c.failed, key)
 	if prev, exists := c.entries[key]; exists {
 		if idx := slices.Index(c.order, prev); idx >= 0 {
 			c.order[idx] = entry
@@ -139,7 +142,29 @@ func (c *Cache) All() []*CachedResponse {
 	return slices.Clone(c.order)
 }
 
+func (c *Cache) lookup(key string) (*CachedResponse, bool, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if entry, ok := c.entries[key]; ok {
+		return entry, true, nil
+	}
+	if err, ok := c.failed[key]; ok {
+		return nil, true, err
+	}
+	return nil, false, nil
+}
+
+func (c *Cache) recordFailure(key string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, exists := c.entries[key]; !exists {
+		c.failed[key] = err
+	}
+}
+
 // Fetch retrieves a response from cache or issues an HTTP request using singleflight coalescing.
+// Failed fetches (except caller context cancellations) are negative-cached for the lifetime of the
+// Cache so subsequent workflows probing the same failing or stalling URL do not repeatedly block.
 func (c *Cache) Fetch(ctx context.Context, req *http.Request) (*CachedResponse, error) {
 	if req == nil || req.URL == nil {
 		return nil, ErrNilRequest
@@ -149,32 +174,39 @@ func (c *Cache) Fetch(ctx context.Context, req *http.Request) (*CachedResponse, 
 		method = "GET"
 	}
 	rawURL := req.URL.String()
+	key := normalizeKey(method, rawURL)
 
-	if entry, ok := c.Get(method, rawURL); ok {
-		return entry, nil
+	if entry, ok, err := c.lookup(key); ok {
+		return entry, err
 	}
 
 	if c.client == nil {
 		return nil, ErrNoClient
 	}
 
-	key := normalizeKey(method, rawURL)
 	res, err, _ := c.group.Do(key, func() (any, error) {
 		// Double check after acquiring singleflight lock.
-		if entry, ok := c.Get(method, rawURL); ok {
-			return entry, nil
+		if entry, ok, err := c.lookup(key); ok {
+			return entry, err
 		}
 
 		reqWithCtx := req.WithContext(ctx)
 		resp, err := c.client.Do(reqWithCtx)
 		if err != nil {
+			if ctx.Err() == nil {
+				c.recordFailure(key, err)
+			}
 			return nil, err
 		}
 		defer resp.Body.Close()
 
 		body, err := goohttp.ReadBody(resp, int(min(c.maxBodyBytes, int64(math.MaxInt))))
 		if err != nil && !errors.Is(err, goohttp.ErrPageTooBig) {
-			return nil, fmt.Errorf("reading response body: %w", err)
+			readErr := fmt.Errorf("reading response body: %w", err)
+			if ctx.Err() == nil {
+				c.recordFailure(key, readErr)
+			}
+			return nil, readErr
 		}
 
 		return c.Put(method, rawURL, resp, body), nil
