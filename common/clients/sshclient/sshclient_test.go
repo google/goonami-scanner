@@ -135,13 +135,7 @@ func TestDial(t *testing.T) {
 		{
 			name: "when_connection_refused_returns_error",
 			serverSetup: func(t *testing.T) (string, func()) {
-				l, err := net.Listen("tcp", "127.0.0.1:0")
-				if err != nil {
-					t.Fatalf("net.Listen failed: %v", err)
-				}
-				addr := l.Addr().String()
-				_ = l.Close()
-				return addr, func() {}
+				return closedTCPAddr(t), func() {}
 			},
 			clientSetup: func(t *testing.T) (context.Context, *ssh.ClientConfig) {
 				return t.Context(), &ssh.ClientConfig{
@@ -219,7 +213,7 @@ func TestDial(t *testing.T) {
 
 			ctx, clientCfg := tc.clientSetup(t)
 			client := New(nil)
-			sshClient, err := client.dial(ctx, addr, clientCfg)
+			sshClient, _, err := client.dial(ctx, addr, clientCfg)
 			if tc.wantErr {
 				if err == nil {
 					_ = sshClient.Close()
@@ -357,6 +351,46 @@ func TestConnect(t *testing.T) {
 			username:    "admin",
 			password:    "secret",
 			expectedErr: nil,
+		},
+		{
+			name: "when_keyboard_interactive_zero_prompt_passwordless_account_authenticates_empty_password",
+			serverSetup: func(t *testing.T) (string, func()) {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					KeyboardInteractiveCallback: func(c ssh.ConnMetadata, _ ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+						if c.User() == "alpine" {
+							return nil, nil
+						}
+						return nil, fmt.Errorf("auth failed")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				return srv.Addr(), func() { _ = srv.Close() }
+			},
+			username:    "alpine",
+			password:    "",
+			expectedErr: nil,
+		},
+		{
+			name: "when_keyboard_interactive_zero_prompt_passwordless_account_rejects_non_empty_password",
+			serverSetup: func(t *testing.T) (string, func()) {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					KeyboardInteractiveCallback: func(c ssh.ConnMetadata, _ ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+						if c.User() == "alpine" {
+							return nil, nil
+						}
+						return nil, fmt.Errorf("auth failed")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				return srv.Addr(), func() { _ = srv.Close() }
+			},
+			username:    "alpine",
+			password:    "non-empty-canary",
+			expectedErr: ErrAuthFailed,
 		},
 		{
 			name: "when_keyboard_interactive_excessive_empty_prompts_returns_auth_failed",
@@ -558,6 +592,73 @@ func TestConnectWithPasswords(t *testing.T) {
 			passwords:   []string{"wrong1", "wrong2"},
 			expectedErr: ErrAuthFailed,
 		},
+		{
+			name: "when_server_accepts_rfc4252_none_auth_rejects_non_empty_passwords",
+			serverSetup: func(t *testing.T) (string, func()) {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					NoClientAuth: true,
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				return srv.Addr(), func() { _ = srv.Close() }
+			},
+			username:    "root",
+			passwords:   []string{"non-empty-password"},
+			expectedErr: ErrAuthFailed,
+		},
+		{
+			name: "when_server_accepts_rfc4252_none_auth_succeeds_for_explicit_empty_password",
+			serverSetup: func(t *testing.T) (string, func()) {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					NoClientAuth: true,
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				return srv.Addr(), func() { _ = srv.Close() }
+			},
+			username:    "root",
+			passwords:   []string{""},
+			expectedErr: nil,
+		},
+		{
+			name: "when_zero_prompt_keyboard_interactive_server_receives_non_empty_then_empty_password_succeeds",
+			serverSetup: func(t *testing.T) (string, func()) {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					KeyboardInteractiveCallback: func(c ssh.ConnMetadata, _ ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+						if c.User() == "alpine" {
+							return nil, nil
+						}
+						return nil, fmt.Errorf("auth failed")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				return srv.Addr(), func() { _ = srv.Close() }
+			},
+			username:    "alpine",
+			passwords:   []string{"alpine", ""},
+			expectedErr: nil,
+		},
+		{
+			name: "when_zero_prompt_keyboard_interactive_server_receives_only_non_empty_passwords_returns_auth_failed",
+			serverSetup: func(t *testing.T) (string, func()) {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					KeyboardInteractiveCallback: func(c ssh.ConnMetadata, _ ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+						return nil, nil
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				return srv.Addr(), func() { _ = srv.Close() }
+			},
+			username:    "alpine",
+			passwords:   []string{"wrong1", "wrong2"},
+			expectedErr: ErrAuthFailed,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -602,7 +703,6 @@ func TestConnect_NonSSHAndNetworkErrors(t *testing.T) {
 
 	resetAddr := startFakeTCPServer(t, func(conn net.Conn) {
 		if tcpConn, ok := conn.(*net.TCPConn); ok {
-			// SetLinger(0) forces a TCP RST on Close() instead of FIN.
 			_ = tcpConn.SetLinger(0)
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -677,8 +777,7 @@ func TestConnect_ContextErrors(t *testing.T) {
 			setupClient: func(t *testing.T) (*Client, context.Context) {
 				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
-				client := New(nil)
-				return client, ctx
+				return New(nil), ctx
 			},
 			expectedErr: context.Canceled,
 		},
@@ -688,8 +787,7 @@ func TestConnect_ContextErrors(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 1*time.Nanosecond)
 				defer cancel()
 				time.Sleep(2 * time.Millisecond)
-				client := New(nil)
-				return client, ctx
+				return New(nil), ctx
 			},
 			expectedErr: context.DeadlineExceeded,
 		},
@@ -775,6 +873,16 @@ func TestClassifyError(t *testing.T) {
 			expectedErr: ErrNotSSHService,
 		},
 		{
+			name:        "when_bare_err_connection_dropped_wraps_not_ssh_service",
+			inputErr:    ErrConnectionDropped,
+			expectedErr: ErrNotSSHService,
+		},
+		{
+			name:        "when_wrapped_err_connection_dropped_preserves_both_sentinels",
+			inputErr:    fmt.Errorf("%w: %w", ErrConnectionDropped, io.EOF),
+			expectedErr: ErrConnectionDropped,
+		},
+		{
 			name:        "when_context_canceled_returns_same",
 			inputErr:    context.Canceled,
 			expectedErr: context.Canceled,
@@ -817,6 +925,11 @@ func TestClassifyError(t *testing.T) {
 		{
 			name:        "when_too_many_authentication_failures_returns_auth_failed",
 			inputErr:    errors.New("ssh: disconnect, reason 2: too many authentication failures"),
+			expectedErr: ErrAuthFailed,
+		},
+		{
+			name:        "when_keyboard_interactive_zero_prompt_auth_failure_returns_auth_failed",
+			inputErr:    errors.New("ssh: handshake failed: ssh: unexpected message type 51 (expected 60)"),
 			expectedErr: ErrAuthFailed,
 		},
 		{
@@ -961,4 +1074,705 @@ func closedTCPAddr(t *testing.T) string {
 		t.Fatalf("listener.Close failed: %v", err)
 	}
 	return addr
+}
+
+func startPreambleSSHProxy(t *testing.T, preamble string, upstreamAddr string) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen failed: %v", err)
+	}
+	var wg sync.WaitGroup
+	t.Cleanup(func() {
+		_ = listener.Close()
+		wg.Wait()
+	})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			clientConn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			wg.Add(1)
+			go func(c net.Conn) {
+				defer wg.Done()
+				defer c.Close()
+				upstream, dialErr := net.Dial("tcp", upstreamAddr)
+				if dialErr != nil {
+					return
+				}
+				defer upstream.Close()
+				if preamble != "" {
+					_, _ = c.Write([]byte(preamble))
+				}
+				done := make(chan struct{})
+				go func() {
+					_, _ = io.Copy(upstream, c)
+					_ = upstream.Close()
+					_ = c.Close()
+					close(done)
+				}()
+				_, _ = io.Copy(c, upstream)
+				_ = c.Close()
+				_ = upstream.Close()
+				<-done
+			}(clientConn)
+		}
+	}()
+	return listener.Addr().String()
+}
+
+func startControllableTCPProxy(t *testing.T, upstreamAddr string) (string, func()) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen failed: %v", err)
+	}
+	var mu sync.Mutex
+	var activeConn net.Conn
+	var wg sync.WaitGroup
+	t.Cleanup(func() {
+		_ = ln.Close()
+		wg.Wait()
+	})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			c, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			mu.Lock()
+			activeConn = c
+			mu.Unlock()
+			wg.Add(1)
+			go func(clientConn net.Conn) {
+				defer wg.Done()
+				defer clientConn.Close()
+				up, dialErr := net.Dial("tcp", upstreamAddr)
+				if dialErr != nil {
+					return
+				}
+				defer up.Close()
+				done := make(chan struct{})
+				go func() {
+					_, _ = io.Copy(up, clientConn)
+					_ = up.Close()
+					_ = clientConn.Close()
+					close(done)
+				}()
+				_, _ = io.Copy(clientConn, up)
+				_ = clientConn.Close()
+				_ = up.Close()
+				<-done
+			}(c)
+		}
+	}()
+	return ln.Addr().String(), func() {
+		mu.Lock()
+		c := activeConn
+		mu.Unlock()
+		if c != nil {
+			_ = c.Close()
+		}
+	}
+}
+
+func TestConnectAndReturnServerVersion(t *testing.T) {
+	shortTimeoutCfg := config.FromProto(cpb.Config_builder{
+		Clients: cpb.ClientsConfig_builder{
+			Ssh: sccpb.SSHClientConfig_builder{
+				TimeoutSeconds: proto.Int32(1),
+			}.Build(),
+		}.Build(),
+	}.Build())
+
+	eofPreBannerAddr := startFakeTCPServer(t, func(conn net.Conn) {
+		_ = conn.Close()
+	})
+	rstPreBannerAddr := startFakeTCPServer(t, func(conn net.Conn) {
+		if tcpConn, ok := conn.(*net.TCPConn); ok {
+			_ = tcpConn.SetLinger(0)
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		buf := make([]byte, 16)
+		_, _ = conn.Read(buf)
+		_ = conn.Close()
+	})
+	penaltyNoticeAddr := startFakeTCPServer(t, func(conn net.Conn) {
+		_, _ = conn.Write([]byte("Not allowed at this time\r\n"))
+		_ = conn.Close()
+	})
+	silentTarpitDone := make(chan struct{})
+	silentTarpitAddr := startFakeTCPServer(t, func(conn net.Conn) {
+		<-silentTarpitDone
+	})
+	t.Cleanup(func() { close(silentTarpitDone) })
+	malformedPacketAddr := startFakeTCPServer(t, func(conn net.Conn) {
+		_, _ = conn.Write([]byte("SSH-2.0-Fake\r\n\x00\x00\x00\x01\x00"))
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, _ = io.Copy(io.Discard, conn)
+	})
+	httpBannerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(httpBannerServer.Close)
+
+	var midAuthMu sync.Mutex
+	var midAuthConn net.Conn
+	midAuthSSH, err := fakessh.New(&ssh.ServerConfig{
+		ServerVersion: "SSH-2.0-OpenSSH_9.9",
+		PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+			midAuthMu.Lock()
+			c := midAuthConn
+			midAuthMu.Unlock()
+			if c != nil {
+				_ = c.Close()
+			}
+			return nil, fmt.Errorf("dropped mid-auth")
+		},
+	})
+	if err != nil {
+		t.Fatalf("fakessh.New failed: %v", err)
+	}
+	t.Cleanup(func() { _ = midAuthSSH.Close() })
+	midAuthProxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen failed: %v", err)
+	}
+	var midAuthWg sync.WaitGroup
+	t.Cleanup(func() {
+		_ = midAuthProxyLn.Close()
+		midAuthWg.Wait()
+	})
+	midAuthWg.Add(1)
+	go func() {
+		defer midAuthWg.Done()
+		c, acceptErr := midAuthProxyLn.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer c.Close()
+		midAuthMu.Lock()
+		midAuthConn = c
+		midAuthMu.Unlock()
+		upstream, dialErr := net.Dial("tcp", midAuthSSH.Addr())
+		if dialErr != nil {
+			return
+		}
+		defer upstream.Close()
+		done := make(chan struct{})
+		go func() {
+			_, _ = io.Copy(upstream, c)
+			_ = upstream.Close()
+			_ = c.Close()
+			close(done)
+		}()
+		_, _ = io.Copy(c, upstream)
+		_ = c.Close()
+		_ = upstream.Close()
+		<-done
+	}()
+
+	passwordOpenSSH, err := fakessh.New(&ssh.ServerConfig{
+		ServerVersion: "SSH-2.0-OpenSSH_9.9",
+		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+			if c.User() == "alpine" && string(pass) == "validpass" {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("rejected")
+		},
+	})
+	if err != nil {
+		t.Fatalf("fakessh.New failed: %v", err)
+	}
+	t.Cleanup(func() { _ = passwordOpenSSH.Close() })
+
+	pubKeyOpenSSH, err := fakessh.New(&ssh.ServerConfig{
+		ServerVersion: "SSH-2.0-OpenSSH_9.9",
+		PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+			return nil, fmt.Errorf("rejected")
+		},
+	})
+	if err != nil {
+		t.Fatalf("fakessh.New failed: %v", err)
+	}
+	t.Cleanup(func() { _ = pubKeyOpenSSH.Close() })
+
+	preamble := "Authorized uses only.\r\nNotice: activity is logged.\n"
+	preamblePasswordAddr := startPreambleSSHProxy(t, preamble, passwordOpenSSH.Addr())
+	preamblePubKeyAddr := startPreambleSSHProxy(t, preamble, pubKeyOpenSSH.Addr())
+
+	testCases := []struct {
+		name              string
+		cfg               *config.Config
+		addr              string
+		username          string
+		passwords         []string
+		passwordOnly      bool
+		wantServerVersion string
+		wantErr           error
+		wantDropped       bool
+	}{
+		{
+			name:              "when_peer_closes_immediately_with_eof_wraps_not_ssh_and_connection_dropped",
+			cfg:               shortTimeoutCfg,
+			addr:              eofPreBannerAddr,
+			username:          "root",
+			passwords:         []string{"pass"},
+			wantServerVersion: "",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       true,
+		},
+		{
+			name:              "when_peer_resets_before_banner_wraps_not_ssh_and_connection_dropped",
+			cfg:               shortTimeoutCfg,
+			addr:              rstPreBannerAddr,
+			username:          "root",
+			passwords:         []string{"pass"},
+			wantServerVersion: "",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       true,
+		},
+		{
+			name:              "when_openssh_penalty_notice_closes_before_banner_wraps_not_ssh_and_connection_dropped",
+			cfg:               shortTimeoutCfg,
+			addr:              penaltyNoticeAddr,
+			username:          "root",
+			passwords:         []string{"pass"},
+			wantServerVersion: "",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       true,
+		},
+		{
+			name:              "when_silent_tarpit_times_out_returns_not_ssh_without_connection_dropped",
+			cfg:               shortTimeoutCfg,
+			addr:              silentTarpitAddr,
+			username:          "root",
+			passwords:         []string{"pass"},
+			wantServerVersion: "",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       false,
+		},
+		{
+			name:              "when_malformed_ssh_packet_after_banner_returns_not_ssh_without_connection_dropped",
+			cfg:               shortTimeoutCfg,
+			addr:              malformedPacketAddr,
+			username:          "root",
+			passwords:         []string{"pass"},
+			wantServerVersion: "",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       false,
+		},
+		{
+			name:              "when_peer_drops_mid_authentication_returns_not_ssh_with_banner_and_without_connection_dropped",
+			cfg:               shortTimeoutCfg,
+			addr:              midAuthProxyLn.Addr().String(),
+			username:          "alpine",
+			passwords:         []string{"pass"},
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       false,
+		},
+		{
+			name:              "when_non_ssh_http_banner_closes_before_ssh_banner_wraps_not_ssh_and_connection_dropped",
+			cfg:               shortTimeoutCfg,
+			addr:              httpBannerServer.Listener.Addr().String(),
+			username:          "root",
+			passwords:         []string{"pass"},
+			wantServerVersion: "",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       true,
+		},
+		{
+			name:              "when_connection_refused_returns_not_ssh_without_connection_dropped",
+			cfg:               shortTimeoutCfg,
+			addr:              closedTCPAddr(t),
+			username:          "root",
+			passwords:         []string{"pass"},
+			wantServerVersion: "",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       false,
+		},
+		{
+			name:              "when_multiline_preamble_before_openssh_banner_and_auth_succeeds_returns_exact_banner",
+			addr:              preamblePasswordAddr,
+			username:          "alpine",
+			passwords:         []string{"validpass"},
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           nil,
+		},
+		{
+			name:              "when_multiline_preamble_before_openssh_banner_and_auth_fails_returns_exact_banner",
+			addr:              preamblePasswordAddr,
+			username:          "alpine",
+			passwords:         []string{"wrongpass"},
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrAuthFailed,
+		},
+		{
+			name:              "when_zero_passwords_on_password_server_returns_auth_failed_and_banner",
+			addr:              preamblePasswordAddr,
+			username:          "alpine",
+			passwords:         nil,
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrAuthFailed,
+		},
+		{
+			name:              "when_multiline_preamble_before_openssh_banner_and_pubkey_only_returns_exact_banner",
+			addr:              preamblePubKeyAddr,
+			username:          "alpine",
+			passwords:         []string{"anypass"},
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrPasswordAuthUnsupported,
+		},
+		{
+			name: "when_password_only_on_keyboard_interactive_only_server_returns_unsupported_and_banner",
+			addr: func() string {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					ServerVersion: "SSH-2.0-OpenSSH_9.9",
+					KeyboardInteractiveCallback: func(c ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+						return nil, fmt.Errorf("should not be challenged")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				t.Cleanup(func() { _ = srv.Close() })
+				return srv.Addr()
+			}(),
+			username:          "root",
+			passwords:         []string{"pass1", "pass2"},
+			passwordOnly:      true,
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrPasswordAuthUnsupported,
+		},
+		{
+			name:              "when_password_only_on_password_server_succeeds_with_banner",
+			addr:              preamblePasswordAddr,
+			username:          "alpine",
+			passwords:         []string{"validpass"},
+			passwordOnly:      true,
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           nil,
+		},
+		{
+			name: "when_no_client_auth_with_empty_password_succeeds_and_returns_banner",
+			addr: func() string {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					ServerVersion: "SSH-2.0-OpenSSH_9.9",
+					NoClientAuth:  true,
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				t.Cleanup(func() { _ = srv.Close() })
+				return srv.Addr()
+			}(),
+			username:          "root",
+			passwords:         []string{""},
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           nil,
+		},
+		{
+			name: "when_no_client_auth_with_non_empty_password_rejects_and_returns_banner",
+			addr: func() string {
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					ServerVersion: "SSH-2.0-OpenSSH_9.9",
+					NoClientAuth:  true,
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				t.Cleanup(func() { _ = srv.Close() })
+				return srv.Addr()
+			}(),
+			username:          "root",
+			passwords:         []string{"non-empty"},
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrAuthFailed,
+		},
+		{
+			name: "when_multi_password_peer_drops_mid_auth_on_prompt_one_returns_not_ssh_and_banner",
+			cfg:  shortTimeoutCfg,
+			addr: func() string {
+				dropDone := make(chan struct{})
+				t.Cleanup(func() { close(dropDone) })
+				var closeActive func()
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					ServerVersion: "SSH-2.0-OpenSSH_9.9",
+					PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+						closeActive()
+						<-dropDone
+						return nil, fmt.Errorf("dropped mid-auth")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				t.Cleanup(func() { _ = srv.Close() })
+				var proxyAddr string
+				proxyAddr, closeActive = startControllableTCPProxy(t, srv.Addr())
+				return proxyAddr
+			}(),
+			username:          "root",
+			passwords:         []string{"first", "second"},
+			passwordOnly:      true,
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       false,
+		},
+		{
+			name: "when_multi_password_peer_sends_userauth_banner_and_drops_on_prompt_one_returns_not_ssh_and_banner",
+			cfg:  shortTimeoutCfg,
+			addr: func() string {
+				dropDone := make(chan struct{})
+				t.Cleanup(func() { close(dropDone) })
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					ServerVersion: "SSH-2.0-OpenSSH_9.9",
+					PasswordCallback: func(conn ssh.ConnMetadata, _ []byte) (*ssh.Permissions, error) {
+						if preAuth, ok := conn.(ssh.ServerPreAuthConn); ok {
+							_ = preAuth.SendAuthBanner("Authorized users only\n")
+						}
+						if closer, ok := conn.(io.Closer); ok {
+							_ = closer.Close()
+						}
+						<-dropDone
+						return nil, fmt.Errorf("dropped after banner")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				t.Cleanup(func() { _ = srv.Close() })
+				return srv.Addr()
+			}(),
+			username:          "root",
+			passwords:         []string{"first", "second"},
+			passwordOnly:      true,
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       false,
+		},
+		{
+			name: "when_multi_password_keyboard_interactive_peer_drops_mid_auth_on_prompt_one_returns_not_ssh_and_banner",
+			cfg:  shortTimeoutCfg,
+			addr: func() string {
+				dropDone := make(chan struct{})
+				t.Cleanup(func() { close(dropDone) })
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					ServerVersion: "SSH-2.0-OpenSSH_9.9",
+					KeyboardInteractiveCallback: func(conn ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+						if _, err := client("", "Preamble", nil, nil); err != nil {
+							return nil, err
+						}
+						if _, err := client("", "", []string{"Password: "}, []bool{false}); err != nil {
+							return nil, err
+						}
+						if closer, ok := conn.(io.Closer); ok {
+							_ = closer.Close()
+						}
+						<-dropDone
+						return nil, fmt.Errorf("dropped mid-auth")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				t.Cleanup(func() { _ = srv.Close() })
+				return srv.Addr()
+			}(),
+			username:          "root",
+			passwords:         []string{"first", "second"},
+			passwordOnly:      false,
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrNotSSHService,
+			wantDropped:       false,
+		},
+		{
+			name: "when_peer_drops_after_first_rejection_on_second_prompt_returns_auth_failed_and_banner",
+			cfg:  shortTimeoutCfg,
+			addr: func() string {
+				dropDone := make(chan struct{})
+				t.Cleanup(func() { close(dropDone) })
+				var attempts atomic.Int32
+				var closeActive func()
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					ServerVersion: "SSH-2.0-OpenSSH_9.9",
+					PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+						if attempts.Add(1) == 1 {
+							return nil, fmt.Errorf("first prompt rejected")
+						}
+						closeActive()
+						<-dropDone
+						return nil, fmt.Errorf("dropped after first rejection")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				t.Cleanup(func() { _ = srv.Close() })
+				var proxyAddr string
+				proxyAddr, closeActive = startControllableTCPProxy(t, srv.Addr())
+				return proxyAddr
+			}(),
+			username:          "root",
+			passwords:         []string{"first", "second"},
+			passwordOnly:      true,
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           ErrAuthFailed,
+			wantDropped:       false,
+		},
+		{
+			name: "when_server_sends_preauth_and_midauth_banners_before_second_password_succeeds_returns_client_and_banner",
+			addr: func() string {
+				var attempts atomic.Int32
+				srv, err := fakessh.New(&ssh.ServerConfig{
+					ServerVersion: "SSH-2.0-OpenSSH_9.9",
+					BannerCallback: func(ssh.ConnMetadata) string {
+						return "Pre-auth banner\n"
+					},
+					PasswordCallback: func(conn ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+						if preAuth, ok := conn.(ssh.ServerPreAuthConn); ok {
+							_ = preAuth.SendAuthBanner("Attempt banner\n")
+						}
+						if attempts.Add(1) == 2 && string(pass) == "second" {
+							return nil, nil
+						}
+						return nil, fmt.Errorf("first prompt rejected")
+					},
+				})
+				if err != nil {
+					t.Fatalf("fakessh.New failed: %v", err)
+				}
+				t.Cleanup(func() { _ = srv.Close() })
+				return srv.Addr()
+			}(),
+			username:          "root",
+			passwords:         []string{"first", "second"},
+			passwordOnly:      true,
+			wantServerVersion: "SSH-2.0-OpenSSH_9.9",
+			wantErr:           nil,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := New(tc.cfg)
+			var (
+				sshClient *ssh.Client
+				gotBanner string
+				err       error
+			)
+			fnName := "ConnectAndReturnServerVersion"
+			if tc.passwordOnly {
+				fnName = "ConnectPasswordOnlyAndReturnServerVersion"
+				sshClient, gotBanner, err = client.ConnectPasswordOnlyAndReturnServerVersion(t.Context(), tc.addr, tc.username, tc.passwords...)
+			} else {
+				sshClient, gotBanner, err = client.ConnectAndReturnServerVersion(t.Context(), tc.addr, tc.username, tc.passwords...)
+			}
+			if gotBanner != tc.wantServerVersion {
+				t.Errorf("%s() banner = %q, want %q", fnName, gotBanner, tc.wantServerVersion)
+			}
+			if tc.wantErr == nil {
+				if err != nil {
+					t.Fatalf("%s() unexpected error = %v", fnName, err)
+				}
+				if sshClient == nil {
+					t.Fatalf("%s() returned nil *ssh.Client on success", fnName)
+				}
+				_ = sshClient.Close()
+				return
+			}
+			if sshClient != nil {
+				_ = sshClient.Close()
+				t.Fatalf("%s() returned non-nil *ssh.Client on error %v", fnName, err)
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("%s() error = %v, want errors.Is %v", fnName, err, tc.wantErr)
+			}
+			if gotDropped := errors.Is(err, ErrConnectionDropped); gotDropped != tc.wantDropped {
+				t.Errorf("errors.Is(%v, ErrConnectionDropped) = %v, want %v", err, gotDropped, tc.wantDropped)
+			}
+		})
+	}
+}
+
+func TestIsConnectionDropError(t *testing.T) {
+	testCases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "when_eof_sentinel_returns_true", err: fmt.Errorf("ssh: handshake failed: %w", io.EOF), want: true},
+		{name: "when_unexpected_eof_sentinel_returns_true", err: fmt.Errorf("read: %w", io.ErrUnexpectedEOF), want: true},
+		{name: "when_econnreset_sentinel_returns_true", err: syscall.ECONNRESET, want: true},
+		{name: "when_econnaborted_sentinel_returns_true", err: syscall.ECONNABORTED, want: true},
+		{name: "when_epipe_sentinel_returns_true", err: syscall.EPIPE, want: true},
+		{name: "when_suffix_eof_string_returns_true", err: errors.New("ssh: handshake failed: EOF"), want: true},
+		{name: "when_connection_reset_string_returns_true", err: errors.New("read: connection reset by peer"), want: true},
+		{name: "when_eof_substring_inside_word_returns_false", err: errors.New("hereof error"), want: false},
+		{name: "when_net_timeout_error_returns_false", err: &net.OpError{Op: "read", Err: syscall.ETIMEDOUT}, want: false},
+		{name: "when_econnrefused_returns_false", err: syscall.ECONNREFUSED, want: false},
+		{name: "when_enetunreach_returns_false", err: syscall.ENETUNREACH, want: false},
+		{name: "when_ehostunreach_returns_false", err: syscall.EHOSTUNREACH, want: false},
+		{name: "when_net_err_closed_returns_false", err: net.ErrClosed, want: false},
+		{name: "when_ssh_disconnect_contains_drop_phrase_returns_false", err: errors.New(`ssh: disconnect, reason 11: "connection aborted"`), want: false},
+		{name: "when_malformed_packet_returns_false", err: errors.New("ssh: handshake failed: ssh: packet too small"), want: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isConnectionDropError(tc.err); got != tc.want {
+				t.Errorf("isConnectionDropError(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSleepContext(t *testing.T) {
+	testCases := []struct {
+		name     string
+		setupCtx func(t *testing.T) context.Context
+		duration time.Duration
+		wantErr  error
+	}{
+		{
+			name:     "when_duration_elapses_returns_nil",
+			setupCtx: func(t *testing.T) context.Context { return t.Context() },
+			duration: time.Millisecond,
+			wantErr:  nil,
+		},
+		{
+			name: "when_context_canceled_returns_canceled_error",
+			setupCtx: func(t *testing.T) context.Context {
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				return ctx
+			},
+			duration: time.Hour,
+			wantErr:  context.Canceled,
+		},
+		{
+			name: "when_context_canceled_and_zero_duration_returns_canceled_error",
+			setupCtx: func(t *testing.T) context.Context {
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				return ctx
+			},
+			duration: 0,
+			wantErr:  context.Canceled,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := SleepContext(tc.setupCtx(t), tc.duration); !errors.Is(err, tc.wantErr) {
+				t.Errorf("SleepContext() error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
 }

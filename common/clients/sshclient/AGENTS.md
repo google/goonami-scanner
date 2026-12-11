@@ -18,26 +18,54 @@ non-SSH endpoints.
     `DefaultTimeout`.
 -   **`(*Client).Connect(ctx, addr, username, password)`**: Dials `addr` within
     `Timeout()`, skips host key verification, and attempts a single password or
-    keyboard-interactive login for `username`. Returns an established
-    `*ssh.Client` (which the caller must close) on success, or an error
-    classified via `ClassifyError` on failure.
+    single-prompt keyboard-interactive login for `username` (rejecting
+    non-empty passwords on unchallenged `"none"` or zero-prompt logins with
+    `ErrAuthFailed`). Returns an established `*ssh.Client` (which the caller
+    must close) on success, or a classified sentinel error on failure.
 -   **`(*Client).ConnectWithPasswords(ctx, addr, username, passwords...)`**:
     Dials `addr` within `Timeout()`, skips host key verification, and tries each
     password sequentially (using `"password"` authentication when advertised, or
-    falling back to `"keyboard-interactive"`) within a single SSH connection
-    handshake for `username`. Returns an established `*ssh.Client` on success,
-    or an error classified via `ClassifyError` on failure.
+    falling back to single-prompt `"keyboard-interactive"`) within a single SSH
+    connection handshake for `username`. Non-empty passwords that were never
+    challenged (such as RFC 4252 `"none"` or zero-prompt PAM
+    `"keyboard-interactive"` logins) are rejected with `ErrAuthFailed`. Returns
+    an established `*ssh.Client` on success, or a classified sentinel error on
+    failure.
+-   **`(*Client).ConnectAndReturnServerVersion(ctx, addr, username,
+    passwords...)`**: Behaves like `ConnectWithPasswords` and additionally
+    returns the peer's `SSH-*` identification banner whenever the SSH handshake
+    reaches user authentication, even if authentication subsequently fails with
+    `ErrAuthFailed` or `ErrPasswordAuthUnsupported` (including when the peer
+    drops the TCP connection on a subsequent password attempt after explicitly
+    rejecting an earlier prompt).
+-   **`(*Client).ConnectPasswordOnlyAndReturnServerVersion(ctx, addr, username,
+    passwords...)`**: Behaves like `ConnectAndReturnServerVersion` but
+    restricts authentication strictly to `"password"` without falling back to
+    `"keyboard-interactive"`, returning `ErrPasswordAuthUnsupported` when the
+    server does not advertise `"password"` authentication.
 -   **`(*Client).Timeout()` and `DefaultTimeout`**: `Timeout()` returns the
     active connection and authentication `time.Duration`, defaulting to
     `DefaultTimeout` (`5s`) when no positive timeout is configured.
+-   **`SleepContext(ctx context.Context, d time.Duration) error`**: Pauses for
+    `d` or returns `ctx.Err()` immediately if `ctx` is canceled, providing a
+    shared backoff helper for SSH penalty cooldown loops.
 -   **`ClassifyError(err error) error`**: Wraps raw network, EOF, banner, and
-    SSH authentication errors with canonical sentinel errors while returning
-    `nil`, context errors, and unrecognized errors unchanged.
+    SSH authentication errors into `ErrAuthFailed`,
+    `ErrPasswordAuthUnsupported`, or `ErrNotSSHService` while returning `nil`,
+    context errors, and unrecognized errors unchanged (wrapping bare
+    `ErrConnectionDropped` with `ErrNotSSHService`). Pre-authentication
+    `ErrConnectionDropped` classification is applied by `Client.Connect*`.
 -   **Sentinel Errors (`ErrAuthFailed`, `ErrPasswordAuthUnsupported`,
-    `ErrNotSSHService`)**: Classify connection outcomes via `errors.Is` into
-    rejected credentials (`ErrAuthFailed`), servers disallowing password and
-    keyboard-interactive login (`ErrPasswordAuthUnsupported`), or
-    unreachable/non-SSH targets (`ErrNotSSHService`).
+    `ErrConnectionDropped`, `ErrNotSSHService`)**: Classify connection outcomes
+    via `errors.Is` into rejected credentials (`ErrAuthFailed`), servers
+    disallowing password and keyboard-interactive login
+    (`ErrPasswordAuthUnsupported`), peers closing or resetting an established
+    TCP connection before SSH user authentication (`ErrConnectionDropped`,
+    emitted by `Client.Connect*` wrapped alongside `ErrNotSSHService` and
+    excluding timeouts and connection refusals; non-SSH peers such as HTTP that
+    close after non-`SSH-` banners also satisfy it, so callers must confirm SSH
+    before retrying and check `ErrConnectionDropped` before `ErrNotSSHService`),
+    or unreachable/non-SSH targets (`ErrNotSSHService`).
 -   **`SSHClientConfig` (`ssh_client_config.proto`)**: Protobuf configuration
     message (`goonami.proto.configs.clients.SSHClientConfig`) defining
     `timeout_seconds` (default `5`) for SSH connection and authentication
