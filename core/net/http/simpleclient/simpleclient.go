@@ -22,6 +22,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
+	"time"
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
@@ -40,7 +41,23 @@ var (
 
 	// ErrTooManyRedirects is returned when a request exceeds the maximum number of redirects.
 	ErrTooManyRedirects = errors.New("stopped after too many redirects")
+
+	// Shared connection-pooled transports reused across SimpleClient instances to prevent
+	// per-client transport/socket/goroutine leaks while preserving per-client TLS verification.
+	sharedInsecureTransport = newTransport(false)
+	sharedVerifiedTransport = newTransport(true)
 )
+
+func newTransport(enforceTLSVerification bool) *http.Transport {
+	return &http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 10,
+		IdleConnTimeout:     30 * time.Second,
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: !enforceTLSVerification,
+		},
+	}
+}
 
 // SimpleClient is a simple HTTP client that uses the standard library client and a rate limiter.
 type SimpleClient struct {
@@ -66,13 +83,14 @@ func New(cfg *config.Config, options *goohttp.ClientOptions) (*SimpleClient, err
 		limiter.SetLimit(rate.Inf)
 	}
 
+	transport := sharedInsecureTransport
+	if options.EnforceTLSCertVerification {
+		transport = sharedVerifiedTransport
+	}
+
 	client := &http.Client{
-		Timeout: cfg.TimeoutPerRequest(),
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: !options.EnforceTLSCertVerification,
-			},
-		},
+		Timeout:   cfg.TimeoutPerRequest(),
+		Transport: transport,
 	}
 
 	if options.StoreCookies {

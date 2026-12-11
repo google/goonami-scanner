@@ -759,3 +759,49 @@ func TestDo_ProtocolSwitch(t *testing.T) {
 		t.Errorf("Do() resp.Body = %T, want http.NoBody", resp.Body)
 	}
 }
+
+func TestNew_ReusesPooledTransports(t *testing.T) {
+	tests := []struct {
+		name              string
+		firstVerifyTLS    bool
+		secondVerifyTLS   bool
+		wantSameTransport bool
+	}{
+		{
+			name:              "when_both_clients_skip_tls_verification_shares_transport",
+			firstVerifyTLS:    false,
+			secondVerifyTLS:   false,
+			wantSameTransport: true,
+		},
+		{
+			name:              "when_both_clients_enforce_tls_verification_shares_transport",
+			firstVerifyTLS:    true,
+			secondVerifyTLS:   true,
+			wantSameTransport: true,
+		},
+		{
+			name:              "when_tls_verification_differs_uses_distinct_transports",
+			firstVerifyTLS:    false,
+			secondVerifyTLS:   true,
+			wantSameTransport: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Default()
+			c1, err := New(cfg, &goohttp.ClientOptions{EnforceTLSCertVerification: tc.firstVerifyTLS})
+			if err != nil {
+				t.Fatalf("New(first) failed: %v", err)
+			}
+			c2, err := New(cfg, &goohttp.ClientOptions{EnforceTLSCertVerification: tc.secondVerifyTLS})
+			if err != nil {
+				t.Fatalf("New(second) failed: %v", err)
+			}
+			same := c1.client.Transport == c2.client.Transport
+			if same != tc.wantSameTransport {
+				t.Errorf("c1.Transport == c2.Transport is %v, want %v", same, tc.wantSameTransport)
+			}
+		})
+	}
+}
