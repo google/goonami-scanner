@@ -22,9 +22,8 @@ scanners that rely on Nmap `-sV` banner scripts:
         `service.SupportedHttpMethods` (`netservice.IsWebService(service)`).
     -   `fp/webidentity` crawls web services via `common/clients/httpcrawler`,
         stores `CONTENT_TYPE_HASH` `CrawlResults` (crawled URLs, status codes,
-        and content hashes—not raw bodies or headers) in `WebServiceContext`
-        (`netservice.WasCrawled` / `netservice.GetCrawlContent`), and populates
-        `ApplicationRoot`, `Software`, and `VersionSet` entries.
+        and content hashes—not raw bodies or headers) in `WebServiceContext`,
+        and populates `ApplicationRoot`, `Software`, and `VersionSet` entries.
 
 Plugins must rely on these fingerprinted `NetworkService` properties and the
 core engine's shared utilities rather than port numbers, service-name strings,
@@ -79,13 +78,12 @@ Follow these triggering patterns instead:
         `netservice.BuildAllWebRoots(service)`, which automatically select
         `http://` vs. `https://` via `netservice.HasTLS(service)` and prioritize
         hostnames so virtual-host routing succeeds.
-    -   Inspect existing crawl data in `WebServiceContext`
-        (`netservice.WasCrawled` or
-        `service.GetServiceContext().GetWebServiceContext().GetCrawlResults()`
-        for discovered URLs and status codes, checking
-        `CrawlContentType == CONTENT_TYPE_RAW` when reading
-        `netservice.GetCrawlContent`) before issuing redundant discovery
-        requests.
+    -   Do **not** read `WebServiceContext.CrawlResults`
+        (`GetCrawlResults()`, `netservice.WasCrawled`, or
+        `netservice.GetCrawlContent`) outside `fp/webidentity`; probe the
+        target directly with bounded HTTP requests anchored on
+        `netservice.BuildWebRoot` / `netservice.BuildAllWebRoots` and, when
+        present, `WebServiceContext.GetApplicationRoot()`.
 -   **Non-HTTP TCP / Binary-Protocol Detectors**:
     -   Skip web services when probing a non-HTTP protocol
         (`if netservice.IsWebService(service) { return nil, nil }`) and verify
@@ -116,7 +114,7 @@ Goonami's built-in packages:
 
 Capability                       | Canonical Package & Helpers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Anti-Patterns to Avoid
 :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------
-Web & TLS service traits         | [core/net/netservice](/core/net/netservice/AGENTS.md): `IsWebService`, `HasTLS`, `BuildWebRoot`, `BuildAllWebRoots`, `GetCrawlContent`, `WasCrawled`, `AddCrawlResults`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Checking `service.GetServiceName()`, `"ssl/"` prefixes, port `443`/`8443`, or hand-building `"http://" + host`
+Web & TLS service traits         | [core/net/netservice](/core/net/netservice/AGENTS.md): `IsWebService`, `HasTLS`, `BuildWebRoot`, `BuildAllWebRoots` (`AddCrawlResults`, `WasCrawled`, and `GetCrawlContent` are restricted to `fp/webidentity`) | Checking `service.GetServiceName()`, `"ssl/"` prefixes, port `443`/`8443`, hand-building `"http://" + host`, or reading `WebServiceContext.CrawlResults` outside `fp/webidentity`
 Endpoint & authority formatting  | [core/net/netendpoint](/core/net/netendpoint/AGENTS.md), [core/net/iputils](/core/net/iputils/AGENTS.md): `ToURIAuthority`, `ToURIAuthorities`, `ToHost`, `SplitHost`, `WithPort`, `ErrEndpointMissingAddress`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Manual `net.JoinHostPort`, manual `[ipv6]` string manipulation, or injecting default port numbers
 HTTP requests & bounded reads    | [core/net/http](/core/net/http/AGENTS.md): `SharedClient(cfg)`, `NewClient(cfg, opts)`, `DefaultClientOptions()`, `opts.LoadAuthorities(service)`, `ReadBody(resp, maxsize)`, `ErrPageTooBig`, `ErrRateLimited` | Constructing `&http.Client{}` directly (bypasses timeouts, QPS limits, `User-Agent`, metrics, forbidden-path filters, and registered HTTP backends), calling unbounded `io.ReadAll`, or hand-rolling `io.LimitReader` response-body reads
 Timeouts, cache & runtime config | [core/config](/core/config/AGENTS.md): `cfg.TimeoutPerRequest()`, `cfg.MaxHTTPResponseBodySizeBytes()`, `cfg.ClientsConfig()`, `cfg.PluginsConfig()`, `cfg.GetCacheForModule(name)`, `cfg.ArtifactsForModule(name)` | Hardcoding timeouts or default body caps instead of honoring `cfg.TimeoutPerRequest()`, `cfg.MaxHTTPResponseBodySizeBytes()`, and `-o` overrides
