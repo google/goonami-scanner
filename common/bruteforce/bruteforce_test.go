@@ -1319,3 +1319,60 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 		})
 	}
 }
+
+func TestDetector_PluginTimeout(t *testing.T) {
+	tests := []struct {
+		name   string
+		bfCfg  *bfpb.BruteForceConfig
+		want   time.Duration
+		wantOK bool
+	}{
+		{
+			name:   "when_bruteforce_timeout_not_configured_returns_false",
+			want:   0,
+			wantOK: false,
+		},
+		{
+			name: "when_bruteforce_timeout_configured_returns_duration",
+			bfCfg: bfpb.BruteForceConfig_builder{
+				TimeoutSeconds: new(int32(1200)),
+			}.Build(),
+			want:   20 * time.Minute,
+			wantOK: true,
+		},
+		{
+			name: "when_bruteforce_timeout_zero_returns_zero_and_true",
+			bfCfg: bfpb.BruteForceConfig_builder{
+				TimeoutSeconds: new(int32(0)),
+			}.Build(),
+			want:   0,
+			wantOK: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfgProto := &cpb.Config{}
+			if tc.bfCfg != nil {
+				cfgProto.SetPlugins(cpb.PluginsConfig_builder{
+					Bruteforce: tc.bfCfg,
+				}.Build())
+			}
+			cfg := config.FromProto(cfgProto)
+			vuln := vpb.Vulnerability_builder{
+				Title: "Weak Credentials",
+			}.Build()
+			d, err := New(t.Context(), cfg, &fakeHandler{vuln: vuln}, &Options{
+				CredentialStore: smallStore([]string{"admin"}, []string{"123"}),
+			})
+			if err != nil {
+				t.Fatalf("New() unexpected error: %v", err)
+			}
+
+			got, gotOK := d.PluginTimeout()
+			if got != tc.want || gotOK != tc.wantOK {
+				t.Errorf("d.PluginTimeout() = (%v, %t), want (%v, %t)", got, gotOK, tc.want, tc.wantOK)
+			}
+		})
+	}
+}

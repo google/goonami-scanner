@@ -22,6 +22,7 @@ package bruteforce
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/goonami-scanner/common/credentialstore"
 	"github.com/google/goonami-scanner/core/config"
@@ -105,6 +106,13 @@ func New(ctx context.Context, cfg *config.Config, handler Handler, opts *Options
 // CredentialStore returns a copy of the detector's configured credential store.
 func (d *Detector) CredentialStore() *credentialstore.CredentialStore {
 	return d.store.Copy()
+}
+
+// PluginTimeout returns the brute-force timeout configured in
+// plugins.bruteforce.timeout_seconds when explicitly set, giving it precedence
+// over default_plugin_timeout_seconds.
+func (d *Detector) PluginTimeout() (time.Duration, bool) {
+	return d.coreConfig.ConfiguredBruteForceTimeout()
 }
 
 // Advisories returns the base vulnerability advisory reported by this detector.

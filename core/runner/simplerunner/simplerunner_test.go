@@ -1406,3 +1406,109 @@ func TestRun_PluginTimeout(t *testing.T) {
 		}
 	})
 }
+
+type fakeTimeoutDetector struct {
+	*fakemodule.FakeVulnDetector
+	timeoutFn func() (time.Duration, bool)
+}
+
+func (f *fakeTimeoutDetector) PluginTimeout() (time.Duration, bool) {
+	return f.timeoutFn()
+}
+
+func TestRun_ModuleTimeoutProvider(t *testing.T) {
+	singlePortScan := rpb.PortScanningReport_builder{
+		NetworkServices: []*nspb.NetworkService{
+			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+		},
+	}.Build()
+
+	tests := []struct {
+		name          string
+		defaultSecs   int32
+		perPlugin     map[string]int32
+		moduleTimeout func() (time.Duration, bool)
+		wantStatus    srpb.ScanStatus
+	}{
+		{
+			name:        "when_module_timeout_is_set_overrides_default_plugin_timeout",
+			defaultSecs: 1,
+			moduleTimeout: func() (time.Duration, bool) {
+				return 5 * time.Second, true
+			},
+			wantStatus: srpb.ScanStatus_SUCCEEDED,
+		},
+		{
+			name:        "when_module_timeout_is_zero_disables_default_plugin_timeout",
+			defaultSecs: 1,
+			moduleTimeout: func() (time.Duration, bool) {
+				return 0, true
+			},
+			wantStatus: srpb.ScanStatus_SUCCEEDED,
+		},
+		{
+			name:        "when_module_timeout_is_absent_falls_back_to_default_plugin_timeout",
+			defaultSecs: 1,
+			moduleTimeout: func() (time.Duration, bool) {
+				return 5 * time.Second, false
+			},
+			wantStatus: srpb.ScanStatus_PARTIALLY_SUCCEEDED,
+		},
+		{
+			name:        "when_per_plugin_timeout_is_set_overrides_module_timeout",
+			defaultSecs: 10,
+			perPlugin:   map[string]int32{"d1": 1},
+			moduleTimeout: func() (time.Duration, bool) {
+				return 10 * time.Second, true
+			},
+			wantStatus: srpb.ScanStatus_PARTIALLY_SUCCEEDED,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						MaxConcurrency:              new(int32(1)),
+						DefaultPluginTimeoutSeconds: new(tc.defaultSecs),
+						PluginTimeoutSeconds:        tc.perPlugin,
+					}.Build(),
+				}.Build(),
+			}.Build())
+			r, err := New(cfg)
+			if err != nil {
+				t.Fatalf("New() error = %v, want nil", err)
+			}
+
+			r.portScanner = fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+				return singlePortScan, nil
+			})
+			base := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+				timer := time.NewTimer(1100 * time.Millisecond)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+					return nil, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			})
+			r.detectors = []module.VulnDetector{
+				&fakeTimeoutDetector{
+					FakeVulnDetector: base,
+					timeoutFn:        tc.moduleTimeout,
+				},
+			}
+
+			got, err := r.Run(t.Context(), "1.1.1.1")
+			if err != nil {
+				t.Fatalf("Run() error = %v, want nil", err)
+			}
+			if got.GetScanStatus() != tc.wantStatus {
+				t.Errorf("Run() ScanStatus = %v, want %v", got.GetScanStatus(), tc.wantStatus)
+			}
+		})
+	}
+}
