@@ -38,6 +38,7 @@ import (
 	drpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -90,8 +91,27 @@ func TestHandlerMetadata(t *testing.T) {
 	if got := h.Name(); got != ModuleName {
 		t.Errorf("Name() = %q, want %q", got, ModuleName)
 	}
-	if vuln := h.Vulnerability(); vuln == nil || vuln.GetMainId().GetValue() != "POSTGRES_WEAK_CREDENTIALS" {
-		t.Errorf("Vulnerability() = %v, want POSTGRES_WEAK_CREDENTIALS", vuln)
+	vuln := h.Vulnerability()
+	if vuln == nil {
+		t.Fatalf("Vulnerability() = nil, want non-nil")
+	}
+	if got := vuln.GetMainId().GetPublisher(); got != "GOOGLE" {
+		t.Errorf("Vulnerability().GetMainId().GetPublisher() = %q, want %q", got, "GOOGLE")
+	}
+	if got := vuln.GetMainId().GetValue(); got != "WEAK_CREDENTIALS_FOR_POSTGRESQL" {
+		t.Errorf("Vulnerability().GetMainId().GetValue() = %q, want %q", got, "WEAK_CREDENTIALS_FOR_POSTGRESQL")
+	}
+	if got := vuln.GetSeverity(); got != vpb.Severity_CRITICAL {
+		t.Errorf("Vulnerability().GetSeverity() = %v, want %v", got, vpb.Severity_CRITICAL)
+	}
+	if got := vuln.GetTitle(); got != "Weak 'postgresql' service credential" {
+		t.Errorf("Vulnerability().GetTitle() = %q, want %q", got, "Weak 'postgresql' service credential")
+	}
+	if got := vuln.GetDescription(); got != "Well known or weak credentials are detected for 'postgresql' service." {
+		t.Errorf("Vulnerability().GetDescription() = %q, want %q", got, "Well known or weak credentials are detected for 'postgresql' service.")
+	}
+	if got := vuln.GetRecommendation(); got != "Change the password of all affected users to a strong one." {
+		t.Errorf("Vulnerability().GetRecommendation() = %q, want %q", got, "Change the password of all affected users to a strong one.")
 	}
 }
 

@@ -61,12 +61,12 @@ func BaseVulnerability() *vpb.Vulnerability {
 	return vpb.Vulnerability_builder{
 		MainId: vpb.VulnerabilityId_builder{
 			Publisher: "GOOGLE",
-			Value:     "POSTGRES_WEAK_CREDENTIALS",
+			Value:     "WEAK_CREDENTIALS_FOR_POSTGRESQL",
 		}.Build(),
 		Severity:       vpb.Severity_CRITICAL,
-		Title:          "PostgreSQL Weak Credentials",
-		Description:    "The PostgreSQL database service is configured with weak or default credentials, allowing unauthorized access to the database.",
-		Recommendation: "Set a strong, unique password for all PostgreSQL database accounts and restrict network access using pg_hba.conf and firewall rules.",
+		Title:          "Weak 'postgresql' service credential",
+		Description:    "Well known or weak credentials are detected for 'postgresql' service.",
+		Recommendation: "Change the password of all affected users to a strong one.",
 	}.Build()
 }
 

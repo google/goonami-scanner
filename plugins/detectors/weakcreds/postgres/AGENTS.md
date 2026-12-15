@@ -16,7 +16,7 @@ PostgreSQL database servers, migrated from Tsunami's `PostgresCredentialTester`.
 -   `DefaultCredentials() []bruteforce.Credential`: Returns the default
     PostgreSQL credentials to test (`postgres:<empty>` and `postgres:postgres`).
 -   `BaseVulnerability() *vpb.Vulnerability`: Returns the base vulnerability
-    metadata (`POSTGRES_WEAK_CREDENTIALS`, `CRITICAL`) reported when weak
+    metadata (`WEAK_CREDENTIALS_FOR_POSTGRESQL`, `CRITICAL`) reported when weak
     credentials are found.
 -   `Handler` / `NewHandler(cfg *config.Config) *Handler`: Implements
     `bruteforce.Handler` and `bruteforce.Worker` for TCP PostgreSQL services
