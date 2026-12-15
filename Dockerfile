@@ -16,8 +16,8 @@ RUN chown -R 1000:1000 /goonami
 USER 1000
 WORKDIR /goonami/src
 
-# Run tests
-RUN go test ./...
+# Run fast tests (skip large E2E scale tests via -short during image build).
+RUN go test -short ./...
 
 # Build the binaries
 RUN go build -o /goonami/bin/goonami main.go
