@@ -27,23 +27,37 @@ var errPluginDeadline = fmt.Errorf("%w: %w", ErrPluginTimeout, context.DeadlineE
 // PluginTimeout returns the scan-wide active runtime limit configured for the
 // given module name. A duration <= 0 indicates no limit.
 func (c *Config) PluginTimeout(moduleName string) time.Duration {
+	return c.ResolvePluginTimeout(moduleName, nil)
+}
+
+// ResolvePluginTimeout returns the scan-wide active runtime limit configured
+// for moduleName using the precedence:
+//  1. Explicit entry in globalcfg.performance.plugin_timeout_seconds[moduleName]
+//  2. Module-specific timeout from moduleTimeout (when non-nil and present)
+//  3. globalcfg.performance.default_plugin_timeout_seconds
+//
+// At each tier, a configured duration <= 0 disables the limit without falling
+// through to lower-priority tiers.
+func (c *Config) ResolvePluginTimeout(moduleName string, moduleTimeout func() (time.Duration, bool)) time.Duration {
 	if c == nil {
 		return 0
 	}
 
 	perf := c.GlobalConfig().GetPerformance()
 	if secs, ok := perf.GetPluginTimeoutSeconds()[moduleName]; ok {
-		if secs <= 0 {
-			return 0
-		}
-		return time.Duration(secs) * time.Second
+		return secondsToDuration(secs)
 	}
 
-	secs := perf.GetDefaultPluginTimeoutSeconds()
-	if secs <= 0 {
-		return 0
+	if moduleTimeout != nil {
+		if d, ok := moduleTimeout(); ok {
+			if d <= 0 {
+				return 0
+			}
+			return d
+		}
 	}
-	return time.Duration(secs) * time.Second
+
+	return secondsToDuration(perf.GetDefaultPluginTimeoutSeconds())
 }
 
 // RunPlugin executes fn under this Config's shared active wall-clock runtime
@@ -54,6 +68,12 @@ func (c *Config) PluginTimeout(moduleName string) time.Duration {
 // running, the context passed to fn is canceled and RunPlugin wraps
 // ErrPluginTimeout and context.DeadlineExceeded on return.
 func (c *Config) RunPlugin(ctx context.Context, moduleName string, fn func(context.Context) error) error {
+	return c.RunPluginWithModuleTimeout(ctx, moduleName, nil, fn)
+}
+
+// RunPluginWithModuleTimeout behaves like RunPlugin, resolving the runtime
+// limit via ResolvePluginTimeout(moduleName, moduleTimeout).
+func (c *Config) RunPluginWithModuleTimeout(ctx context.Context, moduleName string, moduleTimeout func() (time.Duration, bool), fn func(context.Context) error) error {
 	if c == nil {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -63,7 +83,7 @@ func (c *Config) RunPlugin(ctx context.Context, moduleName string, fn func(conte
 
 	budget := c.pluginBudget(moduleName)
 	return budget.run(ctx, func() time.Duration {
-		return c.PluginTimeout(moduleName)
+		return c.ResolvePluginTimeout(moduleName, moduleTimeout)
 	}, ErrPluginTimeout, errPluginDeadline, fn)
 }
 

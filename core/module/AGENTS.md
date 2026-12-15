@@ -12,10 +12,15 @@ detectors.
 
 ## Services
 
--   **`Module` / `BaseModule` (`NewBaseModule`, `Name`)**: `Module` is the base
-    interface (`Name() string`) satisfied by every Goonami plugin. `BaseModule`
-    (constructed via `NewBaseModule(name)`) provides the standard embeddable
-    `Name()` implementation for concrete modules.
+-   **`Module` / `BaseModule` (`NewBaseModule`, `Name`) & `TimeoutProvider`**:
+    `Module` is the base interface (`Name() string`) satisfied by every Goonami
+    plugin. `TimeoutProvider` (`PluginTimeout() (time.Duration, bool)`) is an
+    optional interface for modules with a dedicated runtime limit config (e.g.,
+    `plugins.bruteforce.timeout_seconds`) that overrides
+    `default_plugin_timeout_seconds` unless matched in
+    `plugin_timeout_seconds`. `BaseModule` (constructed via
+    `NewBaseModule(name)`) provides the standard embeddable `Name()`
+    implementation for concrete modules.
 -   **`PortScanner` / `InitPortScannerFn`**: Interface for port-scanning modules
     exposing `Name()` and `Scan(ctx, target) (*rpb.PortScanningReport, error)`
     to discover open network services on a target. `InitPortScannerFn`

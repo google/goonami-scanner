@@ -17,10 +17,21 @@
 // Package module provides the different interfaces for modules used in Goonami.
 package module
 
+import "time"
+
 // Module is the interface that every Goonami module will indirectly implement.
 type Module interface {
 	// Name of the module.
 	Name() string
+}
+
+// TimeoutProvider is an optional interface that a Module can implement to
+// supply a module-specific runtime limit (such as plugins.bruteforce.timeout_seconds).
+// When present, its timeout takes precedence over default_plugin_timeout_seconds
+// unless an explicit per-plugin entry exists in plugin_timeout_seconds.
+// Returning (0, true) disables the runtime limit unless overridden per plugin.
+type TimeoutProvider interface {
+	PluginTimeout() (time.Duration, bool)
 }
 
 // BaseModule is the base implementation of the Module interface. It should be used by all modules.

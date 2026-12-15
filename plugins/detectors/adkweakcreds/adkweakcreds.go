@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/goonami-scanner/common/clients/llm"
 	"github.com/google/goonami-scanner/core/config"
@@ -85,6 +86,13 @@ func New(ctx context.Context, config *config.Config) (module.VulnDetector, error
 // Advisories returns the base vulnerability metadata reported by this module.
 func (m *Module) Advisories() []*vpb.Vulnerability {
 	return []*vpb.Vulnerability{baseVulnerability()}
+}
+
+// PluginTimeout returns the brute-force timeout configured in
+// plugins.bruteforce.timeout_seconds when explicitly set, giving it precedence
+// over default_plugin_timeout_seconds.
+func (m *Module) PluginTimeout() (time.Duration, bool) {
+	return m.coreConfig.ConfiguredBruteForceTimeout()
 }
 
 func baseVulnerability() *vpb.Vulnerability {

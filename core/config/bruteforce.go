@@ -30,7 +30,21 @@ func (c *Config) BruteForceTimeout() time.Duration {
 	if c == nil {
 		return 0
 	}
-	secs := c.PluginsConfig().GetBruteforce().GetTimeoutSeconds()
+	return secondsToDuration(c.PluginsConfig().GetBruteforce().GetTimeoutSeconds())
+}
+
+// ConfiguredBruteForceTimeout returns the scan-wide brute-force time limit when
+// plugins.bruteforce.timeout_seconds is explicitly set in the config. A
+// configured value <= 0 returns (0, true) so callers can disable default plugin
+// timeouts without falling back.
+func (c *Config) ConfiguredBruteForceTimeout() (time.Duration, bool) {
+	if c == nil || !c.PluginsConfig().GetBruteforce().HasTimeoutSeconds() {
+		return 0, false
+	}
+	return secondsToDuration(c.PluginsConfig().GetBruteforce().GetTimeoutSeconds()), true
+}
+
+func secondsToDuration(secs int32) time.Duration {
 	if secs <= 0 {
 		return 0
 	}

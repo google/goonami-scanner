@@ -1093,3 +1093,59 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestModule_PluginTimeout(t *testing.T) {
+	tests := []struct {
+		name   string
+		bfCfg  *bfpb.BruteForceConfig
+		want   time.Duration
+		wantOK bool
+	}{
+		{
+			name:   "when_bruteforce_timeout_not_configured_returns_false",
+			want:   0,
+			wantOK: false,
+		},
+		{
+			name: "when_bruteforce_timeout_configured_returns_duration",
+			bfCfg: bfpb.BruteForceConfig_builder{
+				TimeoutSeconds: new(int32(1200)),
+			}.Build(),
+			want:   20 * time.Minute,
+			wantOK: true,
+		},
+		{
+			name: "when_bruteforce_timeout_zero_returns_zero_and_true",
+			bfCfg: bfpb.BruteForceConfig_builder{
+				TimeoutSeconds: new(int32(0)),
+			}.Build(),
+			want:   0,
+			wantOK: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfgProto := &cpb.Config{}
+			if tc.bfCfg != nil {
+				cfgProto.SetPlugins(cpb.PluginsConfig_builder{
+					Bruteforce: tc.bfCfg,
+				}.Build())
+			}
+			cfg := config.FromProto(cfgProto)
+			detector, err := New(t.Context(), cfg)
+			if err != nil {
+				t.Fatalf("New() unexpected error: %v", err)
+			}
+			mod, ok := detector.(*Module)
+			if !ok {
+				t.Fatalf("New() returned %T, want *Module", detector)
+			}
+
+			got, gotOK := mod.PluginTimeout()
+			if got != tc.want || gotOK != tc.wantOK {
+				t.Errorf("mod.PluginTimeout() = (%v, %t), want (%v, %t)", got, gotOK, tc.want, tc.wantOK)
+			}
+		})
+	}
+}

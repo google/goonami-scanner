@@ -126,15 +126,25 @@ func (r *SimpleRunner) PortScanStep(ctx context.Context, target string) (*rpb.Po
 		return nil, ErrNoPortScanner
 	}
 
-	start := time.Now()
 	var report *rpb.PortScanningReport
-	err := r.config.RunPlugin(ctx, r.portScanner.Name(), func(pluginCtx context.Context) error {
+	err := r.runModule(ctx, r.portScanner, func(pluginCtx context.Context) error {
 		var scanErr error
 		report, scanErr = r.portScanner.Scan(pluginCtx, target)
 		return scanErr
 	})
-	recordModuleRun(ctx, r.portScanner.Name(), start, err)
 	return report, err
+}
+
+func (r *SimpleRunner) runModule(ctx context.Context, mod module.Module, fn func(context.Context) error) error {
+	var moduleTimeout func() (time.Duration, bool)
+	if tp, ok := mod.(module.TimeoutProvider); ok {
+		moduleTimeout = tp.PluginTimeout
+	}
+
+	start := time.Now()
+	err := r.config.RunPluginWithModuleTimeout(ctx, mod.Name(), moduleTimeout, fn)
+	recordModuleRun(ctx, mod.Name(), start, err)
+	return err
 }
 
 // recordModuleRun records one module invocation: how long it took and, if it
@@ -331,14 +341,12 @@ func (r *SimpleRunner) fingerprintService(ctx context.Context, svc *nspb.Network
 
 			ctx = log.ContextForModuleAndService(ctx, fp.Name(), sv)
 
-			start := time.Now()
 			var res []*nspb.NetworkService
-			err := r.config.RunPlugin(ctx, fp.Name(), func(pluginCtx context.Context) error {
+			err := r.runModule(ctx, fp, func(pluginCtx context.Context) error {
 				var fpErr error
 				res, fpErr = fp.Fingerprint(pluginCtx, sv)
 				return fpErr
 			})
-			recordModuleRun(ctx, fp.Name(), start, err)
 
 			if err != nil {
 				r.degraded.Store(true)
@@ -373,14 +381,12 @@ func (r *SimpleRunner) detectService(ctx context.Context, svc *nspb.NetworkServi
 
 		ctx = log.ContextForModuleAndService(ctx, dt.Name(), svc)
 
-		start := time.Now()
 		var res *dpb.DetectionReportList
-		err := r.config.RunPlugin(ctx, dt.Name(), func(pluginCtx context.Context) error {
+		err := r.runModule(ctx, dt, func(pluginCtx context.Context) error {
 			var dtErr error
 			res, dtErr = dt.Detect(pluginCtx, svc)
 			return dtErr
 		})
-		recordModuleRun(ctx, dt.Name(), start, err)
 
 		if err != nil {
 			r.degraded.Store(true)

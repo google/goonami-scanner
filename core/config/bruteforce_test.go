@@ -221,6 +221,121 @@ func TestBruteForceTimeout(t *testing.T) {
 	}
 }
 
+func TestConfiguredBruteForceTimeout(t *testing.T) {
+	tests := []struct {
+		name      string
+		cfg       func(t *testing.T) *Config
+		overrides []string
+		want      time.Duration
+		wantOK    bool
+	}{
+		{
+			name: "when_default_config_returns_not_configured",
+			cfg: func(t *testing.T) *Config {
+				t.Helper()
+				return Default()
+			},
+			want:   0,
+			wantOK: false,
+		},
+		{
+			name: "when_bruteforce_set_without_timeout_returns_not_configured",
+			cfg: func(t *testing.T) *Config {
+				t.Helper()
+				return FromProto(cpb.Config_builder{
+					Plugins: cpb.PluginsConfig_builder{
+						Bruteforce: bfpb.BruteForceConfig_builder{
+							MaxConcurrency: new(int32(3)),
+						}.Build(),
+					}.Build(),
+				}.Build())
+			},
+			want:   0,
+			wantOK: false,
+		},
+		{
+			name: "when_explicit_timeout_returns_configured_duration",
+			cfg: func(t *testing.T) *Config {
+				t.Helper()
+				return FromProto(cpb.Config_builder{
+					Plugins: cpb.PluginsConfig_builder{
+						Bruteforce: bfpb.BruteForceConfig_builder{
+							TimeoutSeconds: new(int32(120)),
+						}.Build(),
+					}.Build(),
+				}.Build())
+			},
+			want:   2 * time.Minute,
+			wantOK: true,
+		},
+		{
+			name: "when_timeout_is_zero_returns_zero_and_configured",
+			cfg: func(t *testing.T) *Config {
+				t.Helper()
+				return FromProto(cpb.Config_builder{
+					Plugins: cpb.PluginsConfig_builder{
+						Bruteforce: bfpb.BruteForceConfig_builder{
+							TimeoutSeconds: new(int32(0)),
+						}.Build(),
+					}.Build(),
+				}.Build())
+			},
+			want:   0,
+			wantOK: true,
+		},
+		{
+			name: "when_timeout_is_negative_returns_zero_and_configured",
+			cfg: func(t *testing.T) *Config {
+				t.Helper()
+				return FromProto(cpb.Config_builder{
+					Plugins: cpb.PluginsConfig_builder{
+						Bruteforce: bfpb.BruteForceConfig_builder{
+							TimeoutSeconds: new(int32(-10)),
+						}.Build(),
+					}.Build(),
+				}.Build())
+			},
+			want:   0,
+			wantOK: true,
+		},
+		{
+			name: "when_overridden_via_apply_overrides_returns_configured_duration",
+			cfg: func(t *testing.T) *Config {
+				t.Helper()
+				return Default()
+			},
+			overrides: []string{"plugins.bruteforce.timeout_seconds=45"},
+			want:      45 * time.Second,
+			wantOK:    true,
+		},
+		{
+			name: "when_config_is_nil_returns_not_configured",
+			cfg: func(t *testing.T) *Config {
+				t.Helper()
+				return nil
+			},
+			want:   0,
+			wantOK: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := tc.cfg(t)
+			if len(tc.overrides) > 0 {
+				if err := cfg.ApplyOverrides(t.Context(), tc.overrides); err != nil {
+					t.Fatalf("ApplyOverrides(%v) unexpected error: %v", tc.overrides, err)
+				}
+			}
+
+			got, gotOK := cfg.ConfiguredBruteForceTimeout()
+			if got != tc.want || gotOK != tc.wantOK {
+				t.Errorf("ConfiguredBruteForceTimeout() = (%v, %t), want (%v, %t)", got, gotOK, tc.want, tc.wantOK)
+			}
+		})
+	}
+}
+
 type budgetStep struct {
 	idleBefore    time.Duration
 	preCancel     bool

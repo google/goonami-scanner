@@ -684,3 +684,181 @@ func TestRunPlugin_WithNestedBruteForce(t *testing.T) {
 		})
 	}
 }
+
+func TestResolvePluginTimeout(t *testing.T) {
+	tests := []struct {
+		name          string
+		cfg           *Config
+		moduleName    string
+		moduleTimeout func() (time.Duration, bool)
+		want          time.Duration
+	}{
+		{
+			name:       "when_config_is_nil_returns_zero",
+			cfg:        nil,
+			moduleName: "dt/wk/ssh",
+			moduleTimeout: func() (time.Duration, bool) {
+				return 20 * time.Minute, true
+			},
+			want: 0,
+		},
+		{
+			name: "when_module_timeout_is_set_overrides_default",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						DefaultPluginTimeoutSeconds: new(int32(300)),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			moduleName: "dt/wk/ssh",
+			moduleTimeout: func() (time.Duration, bool) {
+				return 20 * time.Minute, true
+			},
+			want: 20 * time.Minute,
+		},
+		{
+			name: "when_module_timeout_is_zero_disables_default",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						DefaultPluginTimeoutSeconds: new(int32(300)),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			moduleName: "dt/wk/ssh",
+			moduleTimeout: func() (time.Duration, bool) {
+				return 0, true
+			},
+			want: 0,
+		},
+		{
+			name: "when_module_timeout_is_absent_falls_back_to_default",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						DefaultPluginTimeoutSeconds: new(int32(300)),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			moduleName: "dt/wk/ssh",
+			moduleTimeout: func() (time.Duration, bool) {
+				return 20 * time.Minute, false
+			},
+			want: 5 * time.Minute,
+		},
+		{
+			name: "when_per_plugin_override_is_set_overrides_module_timeout",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						DefaultPluginTimeoutSeconds: new(int32(300)),
+						PluginTimeoutSeconds: map[string]int32{
+							"dt/adkweakcreds": 900,
+						},
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			moduleName: "dt/adkweakcreds",
+			moduleTimeout: func() (time.Duration, bool) {
+				return 20 * time.Minute, true
+			},
+			want: 15 * time.Minute,
+		},
+		{
+			name: "when_per_plugin_override_is_zero_disables_module_timeout",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						DefaultPluginTimeoutSeconds: new(int32(300)),
+						PluginTimeoutSeconds: map[string]int32{
+							"dt/adkweakcreds": 0,
+						},
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			moduleName: "dt/adkweakcreds",
+			moduleTimeout: func() (time.Duration, bool) {
+				return 20 * time.Minute, true
+			},
+			want: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cfg.ResolvePluginTimeout(tc.moduleName, tc.moduleTimeout); got != tc.want {
+				t.Errorf("ResolvePluginTimeout(%q) = %v, want %v", tc.moduleName, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunPluginWithModuleTimeout(t *testing.T) {
+	tests := []struct {
+		name        string
+		defaultSecs int32
+		perPlugin   map[string]int32
+		bfSecs      int32
+		advance     time.Duration
+		wantErr     error
+	}{
+		{
+			name:        "when_bruteforce_timeout_configured_overrides_shorter_default",
+			defaultSecs: 5,
+			bfSecs:      20,
+			advance:     10 * time.Second,
+			wantErr:     nil,
+		},
+		{
+			name:        "when_bruteforce_timeout_configured_expires_at_bruteforce_limit",
+			defaultSecs: 5,
+			bfSecs:      20,
+			advance:     20 * time.Second,
+			wantErr:     ErrPluginTimeout,
+		},
+		{
+			name:        "when_explicit_plugin_timeout_overrides_longer_bruteforce_timeout",
+			defaultSecs: 30,
+			perPlugin:   map[string]int32{"dt/adkweakcreds": 10},
+			bfSecs:      20,
+			advance:     10 * time.Second,
+			wantErr:     ErrPluginTimeout,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := newFakeClock()
+			cfg := FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						DefaultPluginTimeoutSeconds: new(tc.defaultSecs),
+						PluginTimeoutSeconds:        tc.perPlugin,
+					}.Build(),
+				}.Build(),
+				Plugins: cpb.PluginsConfig_builder{
+					Bruteforce: bfpb.BruteForceConfig_builder{
+						TimeoutSeconds: new(tc.bfSecs),
+					}.Build(),
+				}.Build(),
+			}.Build())
+			cfg.pluginNowFn = clock.Now
+			cfg.pluginAfterFunc = clock.AfterFunc
+
+			err := cfg.RunPluginWithModuleTimeout(t.Context(), "dt/adkweakcreds", cfg.ConfiguredBruteForceTimeout, func(pluginCtx context.Context) error {
+				clock.Advance(tc.advance)
+				return pluginCtx.Err()
+			})
+			if tc.wantErr == nil {
+				if err != nil {
+					t.Errorf("RunPluginWithModuleTimeout() error = %v, want nil", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.wantErr) || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("RunPluginWithModuleTimeout() error = %v, want errors.Is(_, %v) and context.DeadlineExceeded", err, tc.wantErr)
+			}
+		})
+	}
+}
