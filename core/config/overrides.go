@@ -28,7 +28,7 @@ import (
 
 var aliases = map[string]string{
 	"ports":                  "globalcfg.ports_to_scan",
-	"http_client":            "globalcfg.http_client",
+	"http_client":            "globalcfg.http.client",
 	"portscan":               "workflowcfg.portscan",
 	"fingerprinters.require": "workflowcfg.fingerprinters.require",
 	"fingerprinters.ignore":  "workflowcfg.fingerprinters.ignore",

@@ -17,10 +17,23 @@
 package http
 
 import (
+	"errors"
+	"fmt"
 	"net/url"
 	"path"
 	"regexp"
 	"slices"
+	"strings"
+
+	"github.com/google/goonami-scanner/core/config"
+)
+
+var (
+	// ErrForbiddenPath is returned when an HTTP request targets a forbidden URL path.
+	ErrForbiddenPath = errors.New("forbidden URL path")
+
+	// ErrInvalidForbiddenPath is returned when a configured forbidden path pattern fails to compile.
+	ErrInvalidForbiddenPath = errors.New("invalid forbidden path pattern")
 )
 
 var (
@@ -53,6 +66,29 @@ func DefaultForbiddenPathPatterns() []string {
 	return slices.Clone(defaultForbiddenPathPatterns)
 }
 
+// ForbiddenPaths returns the compiled forbidden URL path patterns from config, or the default
+// forbidden paths when globalcfg.http.forbidden_paths is empty or unset. It returns
+// ErrInvalidForbiddenPath if any configured pattern fails to compile.
+func ForbiddenPaths(cfg *config.Config) ([]*regexp.Regexp, error) {
+	var patterns []string
+	if cfg != nil {
+		patterns = cfg.GlobalConfig().GetHttp().GetForbiddenPaths()
+	}
+	if len(patterns) == 0 {
+		return slices.Clone(defaultForbiddenPaths), nil
+	}
+
+	compiled := make([]*regexp.Regexp, 0, len(patterns))
+	for _, p := range patterns {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return nil, fmt.Errorf("%w %q: %v", ErrInvalidForbiddenPath, p, err)
+		}
+		compiled = append(compiled, re)
+	}
+	return compiled, nil
+}
+
 // IsURLPathForbidden reports whether targetURL's canonicalized path or query matches any of the
 // forbidden regular expressions. Only the URL path and query are evaluated (never the scheme or
 // host/authority), and percent-encoded sequences and relative segments are normalized before
@@ -64,11 +100,7 @@ func IsURLPathForbidden(targetURL *url.URL, forbidden []*regexp.Regexp) bool {
 
 	candidate := path.Clean("/" + targetURL.Path)
 	if targetURL.RawQuery != "" {
-		unescapedQuery, err := url.QueryUnescape(targetURL.RawQuery)
-		if err != nil {
-			unescapedQuery = targetURL.RawQuery
-		}
-		candidate += "?" + unescapedQuery
+		candidate += "?" + unescapeQueryLenient(targetURL.RawQuery)
 	}
 
 	for _, re := range forbidden {
@@ -77,4 +109,42 @@ func IsURLPathForbidden(targetURL *url.URL, forbidden []*regexp.Regexp) bool {
 		}
 	}
 	return false
+}
+
+func unescapeQueryLenient(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case '+':
+			b.WriteByte(' ')
+		case '%':
+			if i+2 < len(raw) {
+				hi, ok1 := unhex(raw[i+1])
+				lo, ok2 := unhex(raw[i+2])
+				if ok1 && ok2 {
+					b.WriteByte(hi<<4 | lo)
+					i += 2
+					continue
+				}
+			}
+			b.WriteByte('%')
+		default:
+			b.WriteByte(raw[i])
+		}
+	}
+	return b.String()
+}
+
+func unhex(c byte) (byte, bool) {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0', true
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10, true
+	case 'A' <= c && c <= 'F':
+		return c - 'A' + 10, true
+	default:
+		return 0, false
+	}
 }

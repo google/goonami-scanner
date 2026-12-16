@@ -30,6 +30,7 @@ import (
 
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
 	"github.com/google/goonami-scanner/core/config"
+	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
@@ -314,14 +315,84 @@ func TestHTTPActionRunner_OversizedBody(t *testing.T) {
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpResponseBodySizeBytes: proto.Int32(32),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxResponseBodySizeBytes: proto.Int32(32),
 			}.Build(),
 		}.Build(),
 	}.Build())
 	runner := NewHTTPActionRunner(cfg)
 	if err := runner.Run(t.Context(), service, action, environment.New(cfg)); err != nil {
 		t.Errorf("HTTPActionRunner.Run(oversized body) = %v, want nil", err)
+	}
+}
+
+func TestHTTPActionRunner_AllowsForbiddenPaths(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/quitquitquit" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("terminated"))
+	}))
+	defer ts.Close()
+
+	u, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatalf("url.Parse(%q) failed: %v", ts.URL, err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
+	}
+
+	service := nspb.NetworkService_builder{
+		NetworkEndpoint: npb.NetworkEndpoint_builder{
+			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
+			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
+		}.Build(),
+		SupportedHttpMethods: []string{"GET"},
+	}.Build()
+
+	action := tpb.PluginAction_builder{
+		Name: "allow_forbidden_path",
+		HttpRequest: tpb.HttpAction_builder{
+			Method: tpb.HttpAction_GET,
+			Uri:    []string{"/quitquitquit"},
+			Response: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: 200,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:     &tpb.HttpAction_HttpResponse_Body{},
+							Contains: "terminated",
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+		}.Build(),
+	}.Build()
+
+	goohttp.ResetSharedClient()
+	t.Cleanup(goohttp.ResetSharedClient)
+
+	cfg := config.Default()
+	runner := NewHTTPActionRunner(cfg)
+	if err := runner.Run(t.Context(), service, action, environment.New(cfg)); err != nil {
+		t.Errorf("HTTPActionRunner.Run(/quitquitquit) = %v, want nil", err)
+	}
+
+	runner2 := NewHTTPActionRunner(cfg)
+	c1, err := runner.getHTTPClient(cfg, action.GetHttpRequest())
+	if err != nil {
+		t.Fatalf("getHTTPClient(1) failed: %v", err)
+	}
+	c2, err := runner2.getHTTPClient(cfg, action.GetHttpRequest())
+	if err != nil {
+		t.Fatalf("getHTTPClient(2) failed: %v", err)
+	}
+	if c1 != c2 {
+		t.Errorf("getHTTPClient across runners returned different client instances (%p vs %p), want shared instance", c1, c2)
 	}
 }
 

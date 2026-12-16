@@ -18,22 +18,30 @@ helpers for bounded response-body reads and destructive URL path filtering.
 -   **`Register` and `CurrentClientName`**: `Register(name, factory)` registers
     a named `CreateHTTPClientFn` implementation in the package-level client
     registry. `CurrentClientName(cfg)` returns the active client backend name
-    configured in `cfg.GlobalConfig().GetHttpClient()`.
--   **`NewClient` and `SharedClient`**: `NewClient(cfg, options)` instantiates
-    the registered client selected by `CurrentClientName(cfg)`, wraps it to
-    record `metrics.HTTPRequests` and transport-level
-    `metrics.HTTPRequestErrors`, and adds HTTP 429
-    exponential-backoff/`Retry-After` retries when `options.RetryOnRateLimit` is
-    enabled. `SharedClient(cfg)` lazily initializes and returns a process-wide
-    singleton `Client` using `DefaultClientOptions()`, panicking if
-    initialization fails.
+    configured in `cfg.GlobalConfig().GetHttp().GetClient()`.
+-   **`NewClient`, `SharedClient`, `InitSharedClient`, and
+    `SharedClientAllowingForbiddenPaths`**: `NewClient(cfg, options)` resolves
+    forbidden path patterns via `ForbiddenPaths(cfg)`, merges any
+    `options.ExtraForbiddenPaths`, instantiates the registered client backend
+    selected by `CurrentClientName(cfg)`, wraps it to record
+    `metrics.HTTPRequests` and transport-level `metrics.HTTPRequestErrors`, adds
+    HTTP 429 exponential-backoff/`Retry-After` retries when
+    `options.RetryOnRateLimit` is enabled, and wraps direct `Do` calls in
+    forbidden-path filtering unless `options.AllowForbiddenPaths` is true
+    (redirects remain checked against `ForbiddenPaths`). `InitSharedClient(cfg)`
+    lazily initializes the process-wide singleton `Client` once and returns any
+    error; `SharedClient(cfg)` returns it (panicking on error);
+    `SharedClientAllowingForbiddenPaths(cfg, disableFollowRedirects)` returns a
+    shared client that bypasses direct `Do` forbidden-path filtering while
+    preserving redirect checks.
 -   **`ClientOptions` and `DefaultClientOptions`**: `ClientOptions` configures
     ephemeral client behavior (`StoreCookies`, `EnforceTLSCertVerification`,
     `DisableFollowRedirects`, `AllowedAuthorities`, `ForbiddenPaths`,
-    `AllowRedirect`, and `RetryOnRateLimit`). `DefaultClientOptions()` disables
-    cookie storage, TLS verification, and rate-limit retries, enables redirects
-    across any authority, and populates `ForbiddenPaths` from the default
-    forbidden path patterns.
+    `ExtraForbiddenPaths`, `AllowForbiddenPaths`, `AllowRedirect`, and
+    `RetryOnRateLimit`). `DefaultClientOptions()` disables cookie storage, TLS
+    verification, rate-limit retries, and `AllowForbiddenPaths`, enables
+    redirects across any authority, and populates `ForbiddenPaths` from the
+    default forbidden path patterns.
 -   **`ClientOptions.LoadAuthorities`, `IsAuthorityAllowed`, and
     `IsRedirectAllowed`**: `LoadAuthorities(service)` populates
     `AllowedAuthorities` from a `NetworkService` endpoint via
@@ -41,15 +49,17 @@ helpers for bounded response-body reads and destructive URL path filtering.
     `IsAuthorityAllowed(targetURL)` checks host and port scope (resolving
     default HTTP/HTTPS ports and IPv6 brackets), and
     `IsRedirectAllowed(targetURL)` combines redirect enablement, authority
-    scope, `ForbiddenPaths`, and any custom `AllowRedirect` predicate.
--   **`DefaultForbiddenPathPatterns` and `IsURLPathForbidden`**:
-    `DefaultForbiddenPathPatterns()` returns a cloned slice of case-insensitive,
-    word-boundary-anchored regex strings that block destructive or lifecycle
-    keywords (`abort`, `delete`, `drop`, `hup`, `kill`/`killall`, `quit`,
-    `remove`) without matching benign substrings.
-    `IsURLPathForbidden(targetURL, forbidden)` canonicalizes the URL path and
-    unescapes the query string before matching against `forbidden`, ignoring the
-    scheme and authority.
+    scope, `ForbiddenPaths`/`ExtraForbiddenPaths`, and any custom
+    `AllowRedirect` predicate.
+-   **`DefaultForbiddenPathPatterns`, `ForbiddenPaths`, and
+    `IsURLPathForbidden`**: `DefaultForbiddenPathPatterns()` returns a cloned
+    slice of case-insensitive, word-boundary-anchored regex strings that block
+    destructive or lifecycle keywords (`abort`, `delete`, `drop`, `hup`,
+    `kill`/`killall`, `quit`, `remove`) without matching benign substrings.
+    `ForbiddenPaths(cfg)` compiles `globalcfg.http.forbidden_paths` or returns
+    the defaults when empty/unset. `IsURLPathForbidden(targetURL, forbidden)`
+    canonicalizes the URL path and unescapes the query string before matching
+    against `forbidden`, ignoring the scheme and authority.
 -   **`ReadBody`**: `ReadBody(resp, maxsize)` reads up to `maxsize` bytes from
     `resp.Body` using `io.LimitReader` so memory allocates proportionally to the
     actual response size (callers without a specific limit should pass
@@ -57,12 +67,15 @@ helpers for bounded response-body reads and destructive URL path filtering.
     `resp.Body` is `nil`, an empty slice and `nil` error on an empty body, the
     full payload when its length is at most `maxsize`, or the first `maxsize`
     bytes alongside `ErrPageTooBig` when the body exceeds `maxsize`.
--   **Sentinel Errors (`ErrPageTooBig`, `ErrRateLimited`)**: `ErrPageTooBig` is
-    returned when a response body exceeds the maximum allowed byte size (such as
-    in `ReadBody`). `ErrRateLimited` is returned when
-    `RetryOnRateLimit` is enabled and HTTP 429 responses persist across all
-    configured attempts or return a `Retry-After` delay exceeding
-    `max_http_retry_after_seconds`.
+-   **Sentinel Errors (`ErrPageTooBig`, `ErrRateLimited`, `ErrForbiddenPath`,
+    `ErrInvalidForbiddenPath`)**: `ErrPageTooBig` is returned when a response
+    body exceeds the maximum allowed byte size (such as in `ReadBody`).
+    `ErrRateLimited` is returned when `RetryOnRateLimit` is enabled and HTTP 429
+    responses persist across all configured attempts or return a `Retry-After`
+    delay exceeding `globalcfg.http.max_retry_after_seconds`. `ErrForbiddenPath`
+    is returned when a direct request targets a forbidden URL path, and
+    `ErrInvalidForbiddenPath` is returned when a configured pattern fails to
+    compile.
 
 ## Usage
 

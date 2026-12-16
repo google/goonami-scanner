@@ -39,7 +39,7 @@ func TestRetriableClient_Do(t *testing.T) {
 	tests := []struct {
 		name         string
 		method       string
-		perf         cpb.GlobalConfig_Performance_builder
+		httpCfg      cpb.GlobalConfig_Http_builder
 		disableRetry bool
 		ctxTimeout   time.Duration
 		responses    []int
@@ -103,8 +103,8 @@ func TestRetriableClient_Do(t *testing.T) {
 		},
 		{
 			name: "when_max_attempts_is_zero_clamps_to_single_attempt_without_retry",
-			perf: cpb.GlobalConfig_Performance_builder{
-				MaxHttpAttemptsWhenRatelimit: proto.Int32(0),
+			httpCfg: cpb.GlobalConfig_Http_builder{
+				MaxAttemptsWhenRatelimit: proto.Int32(0),
 			},
 			responses:    []int{http.StatusTooManyRequests, http.StatusOK},
 			wantAttempts: 1,
@@ -134,10 +134,11 @@ func TestRetriableClient_Do(t *testing.T) {
 				metrics.SetRecorder(collector)
 				t.Cleanup(func() { metrics.SetRecorder(nil) })
 
+				httpCfg := tc.httpCfg
+				httpCfg.Client = proto.String("retry-test")
 				cfg := config.FromProto(cpb.Config_builder{
 					Globalcfg: cpb.GlobalConfig_builder{
-						HttpClient:  proto.String("retry-test"),
-						Performance: tc.perf.Build(),
+						Http: httpCfg.Build(),
 					}.Build(),
 				}.Build())
 

@@ -98,7 +98,6 @@ type Response struct {
 func DefaultConfig() *hccpb.HttpClientConfig {
 	return hccpb.HttpClientConfig_builder{
 		AllowedMethods: []string{"GET", "POST"},
-		ForbiddenPaths: goohttp.DefaultForbiddenPathPatterns(),
 	}.Build()
 }
 
@@ -124,24 +123,16 @@ func newTool(config *config.Config, service *nspb.NetworkService) (*Tool, error)
 		if len(userCfg.GetAllowedMethods()) > 0 {
 			cfg.SetAllowedMethods(nil)
 		}
-		if len(userCfg.GetForbiddenPaths()) > 0 {
-			cfg.SetForbiddenPaths(nil)
-		}
 		proto.Merge(cfg, userCfg)
 	}
 
-	var badPaths []*regexp.Regexp
-	for _, pattern := range cfg.GetForbiddenPaths() {
-		re, err := regexp.Compile(pattern)
-		if err != nil {
-			return nil, err
-		}
-		badPaths = append(badPaths, re)
+	badPaths, err := goohttp.ForbiddenPaths(config)
+	if err != nil {
+		return nil, err
 	}
 
 	statelessOpts := &goohttp.ClientOptions{
-		StoreCookies:   false,
-		ForbiddenPaths: badPaths,
+		StoreCookies: false,
 	}
 	if err := statelessOpts.LoadAuthorities(service); err != nil {
 		return nil, err
@@ -179,8 +170,7 @@ func (h *Tool) numberOfRequests() int {
 
 func (h *Tool) clearSession() error {
 	opts := &goohttp.ClientOptions{
-		StoreCookies:   true,
-		ForbiddenPaths: h.badPaths,
+		StoreCookies: true,
 	}
 	if err := opts.LoadAuthorities(h.service); err != nil {
 		return err
@@ -235,6 +225,9 @@ func (h *Tool) Do(toolctx agent.Context, toolreq *Request) (*Response, error) {
 	client := h.getClient(toolreq.MaintainSession)
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, goohttp.ErrForbiddenPath) {
+			return nil, ErrContentDenied
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()

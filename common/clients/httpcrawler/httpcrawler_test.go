@@ -31,7 +31,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/common/clients/httpcrawler/scope"
 	"github.com/google/goonami-scanner/core/config"
-	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -87,9 +86,7 @@ func newTestServer(pages map[string]*testPage) *httptest.Server {
 }
 
 func TestDefaultClientConfig(t *testing.T) {
-	want := cpb.HttpCrawlerClientConfig_builder{
-		Exclusions: goohttp.DefaultForbiddenPathPatterns(),
-	}.Build()
+	want := &cpb.HttpCrawlerClientConfig{}
 	got := DefaultClientConfig()
 	if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
 		t.Errorf("DefaultClientConfig() returned diff (-want +got):\n%s", diff)
@@ -149,7 +146,7 @@ func testConfig() *config.Config {
 	return config.FromProto(
 		cfgpb.Config_builder{
 			Globalcfg: cfgpb.GlobalConfig_builder{
-				Performance: cfgpb.GlobalConfig_Performance_builder{
+				Http: cfgpb.GlobalConfig_Http_builder{
 					TimeoutPerRequestSeconds: proto.Int32(2),
 				}.Build(),
 			}.Build(),
@@ -420,7 +417,9 @@ func TestCrawl(t *testing.T) {
 			config: config.FromProto(
 				cfgpb.Config_builder{
 					Globalcfg: cfgpb.GlobalConfig_builder{
-						HttpClient: proto.String("unregistered_client"),
+						Http: cfgpb.GlobalConfig_Http_builder{
+							Client: proto.String("unregistered_client"),
+						}.Build(),
 					}.Build(),
 				}.Build(),
 			),
@@ -497,6 +496,10 @@ func TestCrawl_Redirects(t *testing.T) {
 			http.Redirect(w, r, "/sub/custom-blocked", http.StatusFound)
 		case "/sub/custom-blocked":
 			fmt.Fprintln(w, "custom blocked")
+		case "/sub/redirect-crawler-excluded.html":
+			http.Redirect(w, r, "/sub/crawler-blocked", http.StatusFound)
+		case "/sub/crawler-blocked":
+			fmt.Fprintln(w, "crawler blocked")
 		case "/sub/redirect-external.html":
 			http.Redirect(w, r, externalSrv.URL+"/sub/pwn", http.StatusFound)
 		case "/sub/redirect-out-of-path-scope.html":
@@ -536,7 +539,7 @@ func TestCrawl_Redirects(t *testing.T) {
 			},
 		},
 		{
-			name: "when_redirect_matches_custom_exclusion_blocks_custom_and_allows_default",
+			name: "when_redirect_matches_custom_exclusion_layers_on_top_of_default",
 			config: config.FromProto(
 				cfgpb.Config_builder{
 					Clients: cfgpb.ClientsConfig_builder{
@@ -553,12 +556,46 @@ func TestCrawl_Redirects(t *testing.T) {
 				targetSrv.URL + "/sub/redirect-default-excluded.html",
 			},
 			wantRequested: []string{
-				"/sub/kill",
 				"/sub/redirect-custom-excluded.html",
 				"/sub/redirect-default-excluded.html",
 			},
 			wantLastRespCodes: map[string]int{
 				targetSrv.URL + "/sub/redirect-custom-excluded.html":  http.StatusFound,
+				targetSrv.URL + "/sub/redirect-default-excluded.html": http.StatusFound,
+			},
+		},
+		{
+			name: "when_custom_global_forbidden_paths_and_crawler_exclusions_both_block_and_allow_default",
+			config: config.FromProto(
+				cfgpb.Config_builder{
+					Globalcfg: cfgpb.GlobalConfig_builder{
+						Http: cfgpb.GlobalConfig_Http_builder{
+							ForbiddenPaths: []string{`.*custom-blocked.*`},
+						}.Build(),
+					}.Build(),
+					Clients: cfgpb.ClientsConfig_builder{
+						HttpCrawler: cpb.HttpCrawlerClientConfig_builder{
+							MaxDepth:    proto.Int32(2),
+							MaxRequests: proto.Int32(10),
+							Exclusions:  []string{`.*crawler-blocked.*`},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			),
+			startURLs: []string{
+				targetSrv.URL + "/sub/redirect-custom-excluded.html",
+				targetSrv.URL + "/sub/redirect-crawler-excluded.html",
+				targetSrv.URL + "/sub/redirect-default-excluded.html",
+			},
+			wantRequested: []string{
+				"/sub/kill",
+				"/sub/redirect-crawler-excluded.html",
+				"/sub/redirect-custom-excluded.html",
+				"/sub/redirect-default-excluded.html",
+			},
+			wantLastRespCodes: map[string]int{
+				targetSrv.URL + "/sub/redirect-custom-excluded.html":  http.StatusFound,
+				targetSrv.URL + "/sub/redirect-crawler-excluded.html": http.StatusFound,
 				targetSrv.URL + "/sub/redirect-default-excluded.html": http.StatusOK,
 			},
 		},
@@ -675,7 +712,7 @@ func TestCrawl_ContextCancellationAndTimeouts(t *testing.T) {
 			cfg := config.FromProto(
 				cfgpb.Config_builder{
 					Globalcfg: cfgpb.GlobalConfig_builder{
-						Performance: cfgpb.GlobalConfig_Performance_builder{
+						Http: cfgpb.GlobalConfig_Http_builder{
 							TimeoutPerRequestSeconds: proto.Int32(tc.perRequestSeconds),
 						}.Build(),
 					}.Build(),

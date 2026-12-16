@@ -329,20 +329,23 @@ func FullCatalogConfig(t *testing.T, ports []uint32, opts FullCatalogOptions) *c
 	}
 
 	perfBuilder := cpb.GlobalConfig_Performance_builder{
-		MaxConcurrency:               proto.Int32(opts.MaxConcurrency),
-		TimeoutPerRequestSeconds:     proto.Int32(opts.TimeoutPerRequestSeconds),
-		MaxHttpRedirects:             proto.Int32(opts.MaxHTTPRedirects),
-		MaxHttpAttemptsWhenRatelimit: proto.Int32(2),
-		MaxHttpRetryAfterSeconds:     proto.Int32(opts.MaxRetryAfterSeconds),
+		MaxConcurrency:           proto.Int32(opts.MaxConcurrency),
+		TimeoutPerRequestSeconds: proto.Int32(opts.TimeoutPerRequestSeconds),
+	}
+	httpBuilder := cpb.GlobalConfig_Http_builder{
+		MaxRedirects:             proto.Int32(opts.MaxHTTPRedirects),
+		MaxAttemptsWhenRatelimit: proto.Int32(2),
+		MaxRetryAfterSeconds:     proto.Int32(opts.MaxRetryAfterSeconds),
 	}
 	if opts.MaxHTTPQPS > 0 {
-		perfBuilder.MaxHttpRequestsPerSecond = proto.Int32(opts.MaxHTTPQPS)
+		httpBuilder.MaxRequestsPerSecond = proto.Int32(opts.MaxHTTPQPS)
 	}
 
 	return cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
 			PortsToScan: ports,
 			Performance: perfBuilder.Build(),
+			Http:        httpBuilder.Build(),
 		}.Build(),
 		Workflowcfg: cpb.WorkflowConfiguration_builder{
 			Portscan: proto.String("ps/nmap"),

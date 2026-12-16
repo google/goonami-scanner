@@ -233,13 +233,27 @@ func (c *Config) TimeoutPerRequest() time.Duration {
 	return time.Duration(c.GlobalConfig().GetPerformance().GetTimeoutPerRequestSeconds()) * time.Second
 }
 
+// HTTPTimeoutPerRequest returns the per-request timeout for HTTP clients from
+// `globalcfg.http.timeout_per_request_seconds` when explicitly configured (> 0),
+// falling back to `TimeoutPerRequest()`.
+func (c *Config) HTTPTimeoutPerRequest() time.Duration {
+	if c == nil {
+		return time.Duration(cpb.Default_GlobalConfig_Performance_TimeoutPerRequestSeconds) * time.Second
+	}
+	httpCfg := c.GlobalConfig().GetHttp()
+	if httpCfg.GetTimeoutPerRequestSeconds() > 0 {
+		return time.Duration(httpCfg.GetTimeoutPerRequestSeconds()) * time.Second
+	}
+	return c.TimeoutPerRequest()
+}
+
 // MaxHTTPResponseBodySizeBytes returns the maximum size in bytes of an HTTP response body from
-// the global configuration.
+// the HTTP configuration.
 func (c *Config) MaxHTTPResponseBodySizeBytes() int {
 	if c == nil {
-		return int(cpb.Default_GlobalConfig_Performance_MaxHttpResponseBodySizeBytes)
+		return int(cpb.Default_GlobalConfig_Http_MaxResponseBodySizeBytes)
 	}
-	return int(c.GlobalConfig().GetPerformance().GetMaxHttpResponseBodySizeBytes())
+	return int(c.GlobalConfig().GetHttp().GetMaxResponseBodySizeBytes())
 }
 
 // CacheDirectory returns the path to the cache directory.

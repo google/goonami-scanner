@@ -308,11 +308,5 @@ func (r *HTTPActionRunner) performExtraction(ctx context.Context, resp *http.Res
 }
 
 func (r *HTTPActionRunner) getHTTPClient(cfg *config.Config, httpAction *tpb.HttpAction) (goohttp.Client, error) {
-	if !httpAction.GetClientOptions().GetDisableFollowRedirects() {
-		return goohttp.SharedClient(cfg), nil
-	}
-
-	opts := goohttp.DefaultClientOptions()
-	opts.DisableFollowRedirects = true
-	return goohttp.NewClient(cfg, opts)
+	return goohttp.SharedClientAllowingForbiddenPaths(cfg, httpAction.GetClientOptions().GetDisableFollowRedirects())
 }

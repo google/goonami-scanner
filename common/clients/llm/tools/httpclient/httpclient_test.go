@@ -59,9 +59,6 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.GetMaxAnswerSizeBytes() == 0 {
 		t.Errorf("DefaultConfig().GetMaxAnswerSizeBytes() is 0, want non-zero")
 	}
-	if diff := cmp.Diff(goohttp.DefaultForbiddenPathPatterns(), cfg.GetForbiddenPaths()); diff != "" {
-		t.Errorf("DefaultConfig().GetForbiddenPaths() mismatch (-want +got):\n%s", diff)
-	}
 }
 
 func TestNew(t *testing.T) {
@@ -102,7 +99,6 @@ func TestNew(t *testing.T) {
 						Tools: llmcpb.ToolConfig_builder{
 							HttpClientConfig: llmcpb.HttpClientConfig_builder{
 								AllowedMethods: []string{"GET"},
-								ForbiddenPaths: []string{"^/custom_forbidden$"},
 							}.Build(),
 						}.Build(),
 					}.Build(),
@@ -112,9 +108,6 @@ func TestNew(t *testing.T) {
 			verify: func(t *testing.T, got *Tool) {
 				if diff := cmp.Diff([]string{"GET"}, got.config.GetAllowedMethods()); diff != "" {
 					t.Errorf("AllowedMethods mismatch (-want +got):\n%s", diff)
-				}
-				if diff := cmp.Diff([]string{"^/custom_forbidden$"}, got.config.GetForbiddenPaths()); diff != "" {
-					t.Errorf("ForbiddenPaths mismatch (-want +got):\n%s", diff)
 				}
 			},
 		},
@@ -131,17 +124,32 @@ func TestNew(t *testing.T) {
 		{
 			name: "when_invalid_forbidden_path_regex_returns_error",
 			config: config.FromProto(cpb.Config_builder{
-				Clients: cpb.ClientsConfig_builder{
-					Llm: llmcpb.LlmClientConfig_builder{
-						Tools: llmcpb.ToolConfig_builder{
-							HttpClientConfig: llmcpb.HttpClientConfig_builder{
-								ForbiddenPaths: []string{"[invalid"},
-							}.Build(),
-						}.Build(),
+				Globalcfg: cpb.GlobalConfig_builder{
+					Http: cpb.GlobalConfig_Http_builder{
+						ForbiddenPaths: []string{"[invalid"},
 					}.Build(),
 				}.Build(),
 			}.Build()),
 			wantErr: cmpopts.AnyError,
+		},
+		{
+			name: "when_global_http_forbidden_paths_are_configured_enforces_them",
+			config: config.FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Http: cpb.GlobalConfig_Http_builder{
+						ForbiddenPaths: []string{"^/custom_forbidden$"},
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			wantErr: nil,
+			verify: func(t *testing.T, got *Tool) {
+				if len(got.badPaths) != 1 || !got.badPaths[0].MatchString("/custom_forbidden") {
+					t.Errorf("newTool(config).badPaths = %v, want single regexp matching %q", got.badPaths, "/custom_forbidden")
+				}
+				if got.badPaths[0].MatchString("/delete") {
+					t.Errorf("newTool(config).badPaths[0].MatchString(%q) = true, want false when overridden", "/delete")
+				}
+			},
 		},
 	}
 
@@ -381,7 +389,6 @@ func TestDo(t *testing.T) {
 			cfg: llmcpb.HttpClientConfig_builder{
 				AllowedMethods:        []string{"GET"},
 				MaxRequestsPerService: proto.Int32(1),
-				ForbiddenPaths:        []string{},
 			}.Build(),
 			presetReqs:          1,
 			wantErr:             ErrTooManyRequests,
@@ -400,7 +407,6 @@ func TestDo(t *testing.T) {
 				AllowedMethods:        []string{"GET"},
 				MaxRequestsPerService: proto.Int32(1),
 				MaxAnswerSizeBytes:    proto.Int32(10),
-				ForbiddenPaths:        []string{},
 			}.Build(),
 			wantErr: goohttp.ErrPageTooBig,
 		},
@@ -503,8 +509,8 @@ func TestDo(t *testing.T) {
 func TestTool_Do_MaintainSession(t *testing.T) {
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpRequestsPerSecond: proto.Int32(10),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxRequestsPerSecond: proto.Int32(10),
 			}.Build(),
 		}.Build(),
 	}.Build())
@@ -578,8 +584,8 @@ func TestTool_Do_MaintainSession(t *testing.T) {
 func TestTool_Do_ClearSession(t *testing.T) {
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpRequestsPerSecond: proto.Int32(10),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxRequestsPerSecond: proto.Int32(10),
 			}.Build(),
 		}.Build(),
 	}.Build())
@@ -669,8 +675,8 @@ func TestTool_Do_RedirectOutOfScope(t *testing.T) {
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpRequestsPerSecond: proto.Int32(10),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxRequestsPerSecond: proto.Int32(10),
 			}.Build(),
 		}.Build(),
 	}.Build())
@@ -881,8 +887,8 @@ func TestTool_Do_Headers(t *testing.T) {
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpRequestsPerSecond: proto.Int32(10),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxRequestsPerSecond: proto.Int32(10),
 			}.Build(),
 		}.Build(),
 	}.Build())

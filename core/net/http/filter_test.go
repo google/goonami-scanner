@@ -100,6 +100,11 @@ func TestIsURLPathForbidden(t *testing.T) {
 			want:      true,
 		},
 		{
+			name:      "when_query_has_percent_encoded_delete_and_invalid_escape_blocked",
+			targetURL: "http://example.com/admin?action=%64%65%6c%65%74%65&x=%ZZ",
+			want:      true,
+		},
+		{
 			name:      "when_hostname_contains_forbidden_word_but_path_is_benign_allowed",
 			targetURL: "http://drop.kill.delete.example.com:8080/index.html",
 			want:      false,

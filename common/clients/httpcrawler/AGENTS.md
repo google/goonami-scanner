@@ -23,8 +23,8 @@ crawl run.
     instance and shared across calls to `Crawl`.
 -   **`NewSimpleCrawler`**: Constructs a `*SimpleCrawler` from `*config.Config`,
     merging any configured `HttpCrawlerClientConfig` over
-    `DefaultClientConfig()` and replacing default exclusions when custom
-    `exclusions` are set.
+    `DefaultClientConfig()` and layering any crawler-only `exclusions` on top of
+    `globalcfg.http.forbidden_paths`.
 -   **`PageCallback`**: Callback signature `func(ctx context.Context, info
     *PageInfo, resp *http.Response, content []byte) error` invoked on every
     crawled non-empty page; returning an error aborts the crawl. Callers must
@@ -35,9 +35,9 @@ crawl run.
     `CrawlStats` reports `TotalPagesCrawled` (unique normalized URLs visited
     during the run).
 -   **`DefaultClientConfig`**: Returns an `*HttpCrawlerClientConfig` initialized
-    with `http.DefaultForbiddenPathPatterns()` and proto defaults
-    (`max_concurrency=1`, `max_page_size_bytes=1048576`, `max_depth=1`,
-    `max_requests=100`, `scope_policy=SCOPE_POLICY_EXPAND`).
+    with proto defaults (`max_concurrency=1`, `max_page_size_bytes=1048576`,
+    `max_depth=1`, `max_requests=100`, `scope_policy=SCOPE_POLICY_EXPAND`) and
+    no additional crawler-only `exclusions`.
 -   **`HttpCrawlerClientConfig`**: Protobuf client configuration
     (`httpcrawler_client_config_go_proto`) specifying concurrency, page size,
     depth, and client-wide request limits alongside regex `exclusions`, `Scope`

@@ -63,7 +63,9 @@ func TestHTTPLimitSafeties(t *testing.T) {
 						PortsToScan: []uint32{port},
 						Performance: cpb.GlobalConfig_Performance_builder{
 							TimeoutPerRequestSeconds: proto.Int32(5),
-							MaxHttpRedirects:         proto.Int32(3),
+						}.Build(),
+						Http: cpb.GlobalConfig_Http_builder{
+							MaxRedirects: proto.Int32(3),
 						}.Build(),
 					}.Build(),
 					Workflowcfg: cpb.WorkflowConfiguration_builder{
@@ -107,9 +109,11 @@ func TestHTTPLimitSafeties(t *testing.T) {
 					Globalcfg: cpb.GlobalConfig_builder{
 						PortsToScan: []uint32{port},
 						Performance: cpb.GlobalConfig_Performance_builder{
-							TimeoutPerRequestSeconds:     proto.Int32(5),
-							MaxHttpAttemptsWhenRatelimit: proto.Int32(3),
-							MaxHttpRetryAfterSeconds:     proto.Int32(1),
+							TimeoutPerRequestSeconds: proto.Int32(5),
+						}.Build(),
+						Http: cpb.GlobalConfig_Http_builder{
+							MaxAttemptsWhenRatelimit: proto.Int32(3),
+							MaxRetryAfterSeconds:     proto.Int32(1),
 						}.Build(),
 					}.Build(),
 					Workflowcfg: cpb.WorkflowConfiguration_builder{
@@ -243,7 +247,9 @@ func TestHTTPLimitSafeties(t *testing.T) {
 						Performance: cpb.GlobalConfig_Performance_builder{
 							MaxConcurrency:           proto.Int32(serviceCount),
 							TimeoutPerRequestSeconds: proto.Int32(5),
-							MaxHttpRequestsPerSecond: proto.Int32(maxQPS),
+						}.Build(),
+						Http: cpb.GlobalConfig_Http_builder{
+							MaxRequestsPerSecond: proto.Int32(maxQPS),
 						}.Build(),
 					}.Build(),
 					Workflowcfg: cpb.WorkflowConfiguration_builder{

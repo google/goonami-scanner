@@ -18,6 +18,7 @@ package http
 
 import (
 	"net/url"
+	"regexp"
 	"testing"
 )
 
@@ -135,6 +136,24 @@ func TestOptions_IsRedirectAllowed(t *testing.T) {
 		{
 			name:      "when_path_forbidden_returns_false",
 			opts:      DefaultClientOptions(),
+			targetURL: "http://example.com/kill",
+			want:      false,
+		},
+		{
+			name: "when_path_matches_extra_forbidden_paths_returns_false",
+			opts: &ClientOptions{
+				ExtraForbiddenPaths: []*regexp.Regexp{regexp.MustCompile(`^/logout$`)},
+			},
+			targetURL: "http://example.com/logout",
+			want:      false,
+		},
+		{
+			name: "when_allow_forbidden_paths_true_still_blocks_forbidden_redirect",
+			opts: func() *ClientOptions {
+				o := DefaultClientOptions()
+				o.AllowForbiddenPaths = true
+				return o
+			}(),
 			targetURL: "http://example.com/kill",
 			want:      false,
 		},

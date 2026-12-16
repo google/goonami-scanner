@@ -40,10 +40,10 @@ type retriableClient struct {
 
 // Do executes the HTTP request and retries on HTTP 429 Too Many Requests responses.
 func (c *retriableClient) Do(req *http.Request) (*http.Response, error) {
-	perf := c.cfg.GlobalConfig().GetPerformance()
-	maxAttempts := max(int(perf.GetMaxHttpAttemptsWhenRatelimit()), 1)
-	maxRetryAfter := time.Duration(perf.GetMaxHttpRetryAfterSeconds()) * time.Second
-	backoff := time.Duration(perf.GetHttpRetryInitialBackoffSeconds()) * time.Second
+	httpCfg := c.cfg.GlobalConfig().GetHttp()
+	maxAttempts := max(int(httpCfg.GetMaxAttemptsWhenRatelimit()), 1)
+	maxRetryAfter := time.Duration(httpCfg.GetMaxRetryAfterSeconds()) * time.Second
+	backoff := time.Duration(httpCfg.GetRetryInitialBackoffSeconds()) * time.Second
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		resp, err := c.wrapped.Do(req)

@@ -32,15 +32,18 @@ and allocate per-module artifact and cache directories.
     if directories were not initialized.
 -   **Section Accessors & Helpers (`GlobalConfig`, `ClientsConfig`,
     `PluginsConfig`, `WorkflowConfig`, `TimeoutPerRequest`,
-    `MaxHTTPResponseBodySizeBytes`, `BruteForceTimeout`,
-    `ConfiguredBruteForceTimeout`, `RunBruteForce`, `PluginTimeout`,
-    `ResolvePluginTimeout`, `RunPlugin`, `RunPluginWithModuleTimeout`)**:
-    Return the typed sub-messages of the underlying `Config` proto for engine,
-    client, plugin, and workflow settings. `TimeoutPerRequest()` converts
+    `HTTPTimeoutPerRequest`, `MaxHTTPResponseBodySizeBytes`,
+    `BruteForceTimeout`, `ConfiguredBruteForceTimeout`, `RunBruteForce`,
+    `PluginTimeout`, `ResolvePluginTimeout`, `RunPlugin`,
+    `RunPluginWithModuleTimeout`)**: Return the typed sub-messages of the
+    underlying `Config` proto for engine, client, plugin, and workflow settings.
+    `TimeoutPerRequest()` converts
     `GlobalConfig().GetPerformance().GetTimeoutPerRequestSeconds()` into a
-    `time.Duration`, `MaxHTTPResponseBodySizeBytes()` returns
-    `GlobalConfig().GetPerformance().GetMaxHttpResponseBodySizeBytes()` as an
-    `int`, and `BruteForceTimeout()` converts
+    `time.Duration`, `HTTPTimeoutPerRequest()` converts
+    `GlobalConfig().GetHttp().GetTimeoutPerRequestSeconds()` with fallback to
+    `TimeoutPerRequest()`, `MaxHTTPResponseBodySizeBytes()` returns
+    `GlobalConfig().GetHttp().GetMaxResponseBodySizeBytes()` as an `int`, and
+    `BruteForceTimeout()` converts
     `PluginsConfig().GetBruteforce().GetTimeoutSeconds()` into a `time.Duration`
     (`<= 0` disables the limit), while `ConfiguredBruteForceTimeout()` reports
     `(duration, true)` only when `timeout_seconds` is explicitly set.
@@ -62,14 +65,17 @@ and allocate per-module artifact and cache directories.
     prior elements, or clearing on `"key="`), and map entries
     (`"map_field.key=value"`, or clearing the map on `"map_field="`). Also
     resolves shorthand key
-    aliases (`ports`, `http_client`, `portscan`, `fingerprinters.require`,
-    `fingerprinters.ignore`, `detectors.require`, and `detectors.ignore`).
+    aliases (`ports`, `http_client` -> `globalcfg.http.client`, `portscan`,
+    `fingerprinters.require`, `fingerprinters.ignore`, `detectors.require`, and
+    `detectors.ignore`).
 -   **Configuration Proto (`config_go_proto`)**: Defines the root `Config`
-    message composed of `GlobalConfig` (concurrency, request timeouts,
-    packet/HTTP rate limits, HTTP redirect/429 retry bounds, default max HTTP
-    response body size `max_http_response_body_size_bytes`,
-    `default_plugin_timeout_seconds`, per-module `plugin_timeout_seconds` map,
-    `ports_to_scan`, `user_agent`, and `http_client`), `WorkflowConfiguration`
+    message composed of `GlobalConfig` (concurrency, global request timeout,
+    packet rate limits, `default_plugin_timeout_seconds`, per-module
+    `plugin_timeout_seconds` map, `http` settings via `GlobalConfig.Http` for
+    client selection, HTTP timeout `timeout_per_request_seconds`, QPS,
+    redirect/429 retry bounds, default max HTTP response body size
+    `max_response_body_size_bytes`, and `forbidden_paths`, `ports_to_scan`, and
+    `user_agent`), `WorkflowConfiguration`
     (`portscan` name plus ordered `ModuleFilter` `require`/`ignore` regex lists
     for `fingerprinters` and `detectors`), `ClientsConfig` (`nmap`,
     `http_crawler`, `llm`, `callback_server`, `ssh`, `mysql`, `postgres`,

@@ -19,7 +19,6 @@ edition = "2024";
 package goonami.proto.configs.clients;
 
 option go_package = "github.com/google/goonami-scanner/common/clients/httpcrawler/httpcrawler_client_config_go_proto";
-
 option java_outer_classname = "HttpCrawlerClientConfigOuterClass";
 option java_package = "com.google.goonami.proto.configs.clients";
 
@@ -35,7 +34,8 @@ message HttpCrawlerClientConfig {
 
   // Note that this is a copy of the Scope from Tsunami. It was copied because
   // of its simplicity and the challenge of resolving remote proto definitions.
-  // See https://github.com/google/tsunami-security-scanner/blob/master/proto/web_crawl.proto
+  // See
+  // https://github.com/google/tsunami-security-scanner/blob/master/proto/web_crawl.proto
   message Scope {
     // The domain to crawl.
     string domain = 1;
@@ -65,13 +65,10 @@ message HttpCrawlerClientConfig {
   // words, it is shared between targets crawled.
   int32 max_requests = 4 [default = 100];
 
-  // Paths to exclude from the crawl. This is a list of regular expressions
-  // matched against the canonicalized path and query of candidate URLs before
-  // they are crawled.
-  // Defaults to case-insensitive regular expressions with non-alphabetic
-  // boundaries blocking destructive or lifecycle endpoints ("abort(quit)*",
-  // "delete", "drop", "(hup)+", "kill(all)?", "(quit)+", and "remove"; see
-  // http.DefaultForbiddenPathPatterns).
+  // Optional additional paths to exclude from the crawl, layered on top of
+  // `globalcfg.http.forbidden_paths`. This is a list of regular expressions
+  // matched against the canonicalized path and query of candidate URLs and
+  // redirect targets. Empty by default.
   repeated string exclusions = 5;
 
   // Policy to use for the scope.

@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"slices"
 	"sync"
 
 	"github.com/google/goonami-scanner/core/config"
@@ -33,8 +35,11 @@ var (
 	registryMut sync.RWMutex
 	registry    = make(map[string]CreateHTTPClientFn)
 
-	sharedClientMu sync.Mutex
-	sharedClient   Client
+	sharedClientMu         sync.Mutex
+	sharedClientCfg        *config.Config
+	sharedBaseClient       Client
+	sharedClient           Client
+	sharedNoRedirectClient Client
 )
 
 // Client is the interface for HTTP clients.
@@ -57,8 +62,22 @@ func Register(name string, factory CreateHTTPClientFn) {
 //
 // The returned client is instrumented.
 func NewClient(cfg *config.Config, options *ClientOptions) (Client, error) {
+	base, forbidden, err := newBaseClient(cfg, options)
+	if err != nil {
+		return nil, err
+	}
+	if options != nil && options.AllowForbiddenPaths {
+		return base, nil
+	}
+	return &filteredClient{
+		wrapped:   base,
+		forbidden: forbidden,
+	}, nil
+}
+
+func newBaseClient(cfg *config.Config, options *ClientOptions) (Client, []*regexp.Regexp, error) {
 	if cfg == nil {
-		return nil, errors.New("config is nil")
+		return nil, nil, errors.New("config is nil")
 	}
 
 	name := CurrentClientName(cfg)
@@ -67,23 +86,76 @@ func NewClient(cfg *config.Config, options *ClientOptions) (Client, error) {
 	registryMut.RUnlock()
 
 	if !exists {
-		return nil, fmt.Errorf("http client %q is not registered", name)
+		return nil, nil, fmt.Errorf("http client %q is not registered", name)
 	}
 
-	client, err := factory(cfg, options)
+	effectiveOpts := DefaultClientOptions()
+	if options != nil {
+		copied := *options
+		effectiveOpts = &copied
+	}
+
+	forbidden, err := ForbiddenPaths(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	effectiveOpts.ForbiddenPaths = slices.Concat(forbidden, effectiveOpts.ExtraForbiddenPaths)
+	effectiveOpts.ExtraForbiddenPaths = nil
+
+	client, err := factory(cfg, effectiveOpts)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	mc := &metricsClient{wrapped: client}
-	if options == nil || !options.RetryOnRateLimit {
-		return mc, nil
+	var out Client = &metricsClient{wrapped: client}
+	if effectiveOpts.RetryOnRateLimit {
+		out = &retriableClient{
+			wrapped: out,
+			cfg:     cfg,
+		}
 	}
 
-	return &retriableClient{
-		wrapped: mc,
-		cfg:     cfg,
-	}, nil
+	return out, effectiveOpts.ForbiddenPaths, nil
+}
+
+type filteredClient struct {
+	wrapped   Client
+	forbidden []*regexp.Regexp
+}
+
+func (c *filteredClient) Do(req *http.Request) (*http.Response, error) {
+	if req != nil && IsURLPathForbidden(req.URL, c.forbidden) {
+		return nil, fmt.Errorf("%w: %s", ErrForbiddenPath, req.URL.Path)
+	}
+	return c.wrapped.Do(req)
+}
+
+// InitSharedClient initializes the shared HTTP Client from cfg and returns any initialization
+// error without panicking.
+func InitSharedClient(cfg *config.Config) error {
+	sharedClientMu.Lock()
+	defer sharedClientMu.Unlock()
+	return initSharedClientLocked(cfg)
+}
+
+func initSharedClientLocked(cfg *config.Config) error {
+	if sharedClientCfg != cfg {
+		resetSharedClientsLocked()
+	}
+	if sharedClient != nil {
+		return nil
+	}
+	base, forbidden, err := newBaseClient(cfg, DefaultClientOptions())
+	if err != nil {
+		return err
+	}
+	sharedClientCfg = cfg
+	sharedBaseClient = base
+	sharedClient = &filteredClient{
+		wrapped:   base,
+		forbidden: forbidden,
+	}
+	return nil
 }
 
 // SharedClient returns a shared HTTP Client configured by the global configuration with default
@@ -92,15 +164,38 @@ func NewClient(cfg *config.Config, options *ClientOptions) (Client, error) {
 func SharedClient(cfg *config.Config) Client {
 	sharedClientMu.Lock()
 	defer sharedClientMu.Unlock()
-	if sharedClient == nil {
-		var err error
-		sharedClient, err = NewClient(cfg, DefaultClientOptions())
-		if err != nil {
-			panic(fmt.Sprintf("failed to create shared HTTP client: %v", err))
-		}
+	if err := initSharedClientLocked(cfg); err != nil {
+		panic(fmt.Sprintf("failed to create shared HTTP client: %v", err))
 	}
-
 	return sharedClient
+}
+
+// SharedClientAllowingForbiddenPaths returns a shared HTTP Client with AllowForbiddenPaths enabled
+// for direct Do requests while keeping ForbiddenPaths enforced on HTTP redirects.
+func SharedClientAllowingForbiddenPaths(cfg *config.Config, disableFollowRedirects bool) (Client, error) {
+	sharedClientMu.Lock()
+	defer sharedClientMu.Unlock()
+	if sharedClientCfg != cfg {
+		resetSharedClientsLocked()
+	}
+	if !disableFollowRedirects {
+		if err := initSharedClientLocked(cfg); err != nil {
+			return nil, err
+		}
+		return sharedBaseClient, nil
+	}
+	if sharedNoRedirectClient == nil {
+		opts := DefaultClientOptions()
+		opts.AllowForbiddenPaths = true
+		opts.DisableFollowRedirects = true
+		client, err := NewClient(cfg, opts)
+		if err != nil {
+			return nil, err
+		}
+		sharedClientCfg = cfg
+		sharedNoRedirectClient = client
+	}
+	return sharedNoRedirectClient, nil
 }
 
 // ResetSharedClient resets the shared HTTP client so that the next call to SharedClient
@@ -108,10 +203,17 @@ func SharedClient(cfg *config.Config) Client {
 func ResetSharedClient() {
 	sharedClientMu.Lock()
 	defer sharedClientMu.Unlock()
+	resetSharedClientsLocked()
+}
+
+func resetSharedClientsLocked() {
+	sharedClientCfg = nil
+	sharedBaseClient = nil
 	sharedClient = nil
+	sharedNoRedirectClient = nil
 }
 
 // CurrentClientName returns the name of the current HTTP client.
 func CurrentClientName(cfg *config.Config) string {
-	return cfg.GlobalConfig().GetHttpClient()
+	return cfg.GlobalConfig().GetHttp().GetClient()
 }

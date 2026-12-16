@@ -18,21 +18,22 @@ scanner configuration and `ClientOptions`.
 -   **`SimpleClient`**: Struct wrapping a standard-library `*http.Client` and a
     `*rate.Limiter` to implement the `Client` interface in `core/net/http`.
 -   **`New`**: `New(cfg, options)` constructs a `*SimpleClient` configured with
-    `cfg.TimeoutPerRequest()`, QPS rate limiting from
-    `max_http_requests_per_second` (unlimited when `0`), optional cookie jar
-    storage (`StoreCookies`), TLS verification (`EnforceTLSCertVerification`),
-    and redirect checks. It defaults `nil` `options` to `DefaultClientOptions()`
-    and returns `ErrConfigNil` if `cfg` is `nil`.
+    `cfg.HTTPTimeoutPerRequest()`, QPS rate limiting from
+    `globalcfg.http.max_requests_per_second` (unlimited when `0`), optional
+    cookie jar storage (`StoreCookies`), TLS verification
+    (`EnforceTLSCertVerification`), and redirect checks. It defaults `nil`
+    `options` to `DefaultClientOptions()` and returns `ErrConfigNil` if `cfg` is
+    `nil`.
 -   **`SimpleClient.Do`**: `Do(req)` waits on the rate limiter using
     `req.Context()`, executes the underlying HTTP request, and logs the method,
     path, and status code or error at `log.DebugLevelRequest`. Disallowed
     redirects (`!options.IsRedirectAllowed`) stop redirect following and return
-    the redirect response, whereas reaching `max_http_redirects` increments
-    `metrics.BudgetExhausted` and fails with `ErrTooManyRedirects`.
+    the redirect response, whereas reaching `globalcfg.http.max_redirects`
+    increments `metrics.BudgetExhausted` and fails with `ErrTooManyRedirects`.
 -   **Sentinel Errors (`ErrConfigNil`, `ErrTooManyRedirects`)**: `ErrConfigNil`
     is returned by `New` when a `nil` `*config.Config` is provided.
     `ErrTooManyRedirects` is returned during `Do` when a request's redirect
-    chain reaches the configured `max_http_redirects` limit.
+    chain reaches the configured `globalcfg.http.max_redirects` limit.
 
 ## Usage
 

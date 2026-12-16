@@ -64,8 +64,8 @@ func setupMockServer(t *testing.T, handler http.HandlerFunc) (*config.Config, *n
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				HttpRetryInitialBackoffSeconds: proto.Int32(0),
+			Http: cpb.GlobalConfig_Http_builder{
+				RetryInitialBackoffSeconds: proto.Int32(0),
 			}.Build(),
 		}.Build(),
 		Clients: cpb.ClientsConfig_builder{

@@ -19,7 +19,8 @@ action definitions.
     requests across one or more candidate URIs (succeeding on the first match)
     with `Environment` variable substitution in URIs, headers, bodies,
     expectations, and extraction patterns, while honoring client options
-    (`DisableFollowRedirects`, `IgnoreHttpClientErrors`). Validates expected
+    (`DisableFollowRedirects`, `IgnoreHttpClientErrors`) and setting
+    `AllowForbiddenPaths: true` for templated plugin actions. Validates expected
     HTTP status codes, evaluates body or header `contains` checks (`ExpectAll`
     or `ExpectAny`), and extracts regex matches into `Environment` (`ExtractAll`
     or `ExtractAny`).

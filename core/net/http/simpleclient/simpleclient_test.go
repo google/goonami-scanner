@@ -55,8 +55,8 @@ func TestNew(t *testing.T) {
 			name: "when_max_requests_per_second_is_ten_returns_limiter_with_ten_qps",
 			cfg: config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(10),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(10),
 					}.Build(),
 				}.Build(),
 			}.Build()),
@@ -69,8 +69,8 @@ func TestNew(t *testing.T) {
 			name: "when_max_requests_per_second_is_zero_returns_unlimited_limiter",
 			cfg: config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build()),
@@ -83,8 +83,8 @@ func TestNew(t *testing.T) {
 			name: "when_store_cookies_is_true_sets_cookie_jar",
 			cfg: config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build()),
@@ -97,8 +97,8 @@ func TestNew(t *testing.T) {
 			name: "when_store_cookies_is_false_does_not_set_cookie_jar",
 			cfg: config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build()),
@@ -111,8 +111,8 @@ func TestNew(t *testing.T) {
 			name: "when_enforce_tls_cert_verification_is_true_insecure_skip_verify_is_false",
 			cfg: config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build()),
@@ -125,12 +125,29 @@ func TestNew(t *testing.T) {
 			name: "when_enforce_tls_cert_verification_is_false_insecure_skip_verify_is_true",
 			cfg: config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build()),
 			options:   &goohttp.ClientOptions{EnforceTLSCertVerification: false},
+			wantLimit: rate.Inf,
+			wantBurst: 0,
+			wantErr:   nil,
+		},
+		{
+			name: "when_http_timeout_per_request_overrides_global_timeout",
+			cfg: config.FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						TimeoutPerRequestSeconds: proto.Int32(30),
+					}.Build(),
+					Http: cpb.GlobalConfig_Http_builder{
+						TimeoutPerRequestSeconds: proto.Int32(5),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			options:   nil,
 			wantLimit: rate.Inf,
 			wantBurst: 0,
 			wantErr:   nil,
@@ -167,8 +184,8 @@ func TestNew(t *testing.T) {
 				t.Errorf("New() client.Jar is not nil, want no cookie jar")
 			}
 
-			if c.client.Timeout != tt.cfg.TimeoutPerRequest() {
-				t.Errorf("New() client.Timeout = %v, want %v", c.client.Timeout, tt.cfg.TimeoutPerRequest())
+			if c.client.Timeout != tt.cfg.HTTPTimeoutPerRequest() {
+				t.Errorf("New() client.Timeout = %v, want %v", c.client.Timeout, tt.cfg.HTTPTimeoutPerRequest())
 			}
 
 			transport, ok := c.client.Transport.(*http.Transport)
@@ -194,8 +211,8 @@ func TestDoWithoutRateLimit(t *testing.T) {
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpRequestsPerSecond: proto.Int32(0),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxRequestsPerSecond: proto.Int32(0),
 			}.Build(),
 		}.Build(),
 	}.Build())
@@ -223,8 +240,8 @@ func TestDoWithoutRateLimit(t *testing.T) {
 func TestDo_ContextCancelled(t *testing.T) {
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpRequestsPerSecond: proto.Int32(1),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxRequestsPerSecond: proto.Int32(1),
 			}.Build(),
 		}.Build(),
 	}.Build())
@@ -285,8 +302,8 @@ func TestDo_StoreCookies(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build())
@@ -356,8 +373,8 @@ func TestDo_TLSVerification(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build())
@@ -414,8 +431,8 @@ func TestDo_DisableFollowRedirects(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build())
@@ -479,16 +496,16 @@ func TestDo_MaxRedirects(t *testing.T) {
 
 			redirectCount = 0
 
-			perfBuilder := cpb.GlobalConfig_Performance_builder{
-				MaxHttpRequestsPerSecond: proto.Int32(0),
+			httpCfgBuilder := cpb.GlobalConfig_Http_builder{
+				MaxRequestsPerSecond: proto.Int32(0),
 			}
 			if tt.maxRedirects != nil {
-				perfBuilder.MaxHttpRedirects = tt.maxRedirects
+				httpCfgBuilder.MaxRedirects = tt.maxRedirects
 			}
 
 			cfg := config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: perfBuilder.Build(),
+					Http: httpCfgBuilder.Build(),
 				}.Build(),
 			}.Build())
 
@@ -595,8 +612,8 @@ func TestDo_AllowedAuthorities(t *testing.T) {
 
 			cfg := config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpRequestsPerSecond: proto.Int32(0),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxRequestsPerSecond: proto.Int32(0),
 					}.Build(),
 				}.Build(),
 			}.Build())
@@ -660,20 +677,16 @@ func TestDo_ForbiddenPathsRedirect(t *testing.T) {
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpRequestsPerSecond: proto.Int32(0),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxRequestsPerSecond: proto.Int32(0),
 			}.Build(),
 		}.Build(),
 	}.Build())
 
-	c, err := New(cfg, goohttp.DefaultClientOptions())
-	if err != nil {
-		t.Fatalf("New() failed: %v", err)
-	}
-
 	tests := []struct {
 		name                 string
 		path                 string
+		allowForbiddenPaths  bool
 		wantStatus           int
 		wantForbiddenVisited bool
 	}{
@@ -689,26 +702,39 @@ func TestDo_ForbiddenPathsRedirect(t *testing.T) {
 			wantStatus:           http.StatusOK,
 			wantForbiddenVisited: false,
 		},
+		{
+			name:                 "when_allow_forbidden_paths_true_still_blocks_forbidden_redirect",
+			path:                 "/redirect_to_kill",
+			allowForbiddenPaths:  true,
+			wantStatus:           http.StatusFound,
+			wantForbiddenVisited: false,
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			forbiddenVisited = false
+			opts := goohttp.DefaultClientOptions()
+			opts.AllowForbiddenPaths = tc.allowForbiddenPaths
+			c, err := New(cfg, opts)
+			if err != nil {
+				t.Fatalf("New() failed: %v", err)
+			}
 			req, err := http.NewRequest("GET", ts.URL+tc.path, nil)
 			if err != nil {
-				t.Fatalf("http.NewRequest() failed: %v", err)
+				t.Fatalf("http.NewRequest(%q) failed: %v", ts.URL+tc.path, err)
 			}
 			resp, err := c.Do(req)
 			if err != nil {
-				t.Fatalf("Do() unexpected error: %v", err)
+				t.Fatalf("Do(%q) unexpected error: %v", tc.path, err)
 			}
 			defer resp.Body.Close()
 
 			if resp.StatusCode != tc.wantStatus {
-				t.Errorf("Do() status = %d, want %d", resp.StatusCode, tc.wantStatus)
+				t.Errorf("Do(%q) status = %d, want %d", tc.path, resp.StatusCode, tc.wantStatus)
 			}
 			if forbiddenVisited != tc.wantForbiddenVisited {
-				t.Errorf("forbiddenVisited = %v, want %v", forbiddenVisited, tc.wantForbiddenVisited)
+				t.Errorf("Do(%q) forbiddenVisited = %v, want %v", tc.path, forbiddenVisited, tc.wantForbiddenVisited)
 			}
 		})
 	}

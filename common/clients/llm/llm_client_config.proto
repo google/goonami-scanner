@@ -19,7 +19,6 @@ edition = "2024";
 package goonami.proto.configs.clients;
 
 option go_package = "github.com/google/goonami-scanner/common/clients/llm/llm_client_config_go_proto";
-
 option java_outer_classname = "LlmClientConfigOuterClass";
 option java_package = "com.google.goonami.proto.configs.clients";
 
@@ -45,7 +44,8 @@ message LlmClientConfig {
   // Abstraction for a pro model.
   string pro_model = 7 [default = "gemini-3.1-pro-preview"];
 
-  // Whether to dump the agent's session trajectories to the artifacts directory.
+  // Whether to dump the agent's session trajectories to the artifacts
+  // directory.
   bool dump_trajectories = 8 [default = false];
 }
 
@@ -56,6 +56,9 @@ message ToolConfig {
 // Configuration for the HTTP client tool. Note that the tool uses the core
 // HTTP client, and thus these options do not need to be duplicated.
 message HttpClientConfig {
+  reserved 4;
+  reserved forbidden_paths;
+
   // List of HTTP methods that the agent is allowed to use.
   // Default: ["GET", "POST"]
   repeated string allowed_methods = 1;
@@ -66,13 +69,4 @@ message HttpClientConfig {
 
   // Maximum size of an HTTP response body to pass to the agent.
   int32 max_answer_size_bytes = 3 [default = 1048576];
-
-  // Forbidden paths regexps. Requests with a canonicalized path or query
-  // matching any of these regular expressions are rejected, and redirects to
-  // matching targets are not followed.
-  // Defaults to case-insensitive regular expressions with non-alphabetic
-  // boundaries blocking destructive or lifecycle endpoints ("abort(quit)*",
-  // "delete", "drop", "(hup)+", "kill(all)?", "(quit)+", and "remove"; see
-  // http.DefaultForbiddenPathPatterns).
-  repeated string forbidden_paths = 4;
 }

@@ -45,7 +45,9 @@ globalcfg: {
   performance: {
     max_concurrency: 2
     timeout_per_request_seconds: 5
-    max_http_requests_per_second: 100
+  }
+  http: {
+    max_requests_per_second: 100
   }
 }
 workflowcfg: {

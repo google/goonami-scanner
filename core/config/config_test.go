@@ -279,6 +279,67 @@ func TestTimeoutPerRequest(t *testing.T) {
 	}
 }
 
+func TestHTTPTimeoutPerRequest(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  *Config
+		want time.Duration
+	}{
+		{
+			name: "when_config_is_nil_returns_default",
+			cfg:  nil,
+			want: 10 * time.Second,
+		},
+		{
+			name: "when_http_timeout_is_unset_falls_back_to_performance_timeout",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						TimeoutPerRequestSeconds: proto.Int32(25),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			want: 25 * time.Second,
+		},
+		{
+			name: "when_http_timeout_is_zero_falls_back_to_performance_timeout",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						TimeoutPerRequestSeconds: proto.Int32(25),
+					}.Build(),
+					Http: cpb.GlobalConfig_Http_builder{
+						TimeoutPerRequestSeconds: proto.Int32(0),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			want: 25 * time.Second,
+		},
+		{
+			name: "when_http_timeout_is_set_overrides_performance_timeout",
+			cfg: FromProto(cpb.Config_builder{
+				Globalcfg: cpb.GlobalConfig_builder{
+					Performance: cpb.GlobalConfig_Performance_builder{
+						TimeoutPerRequestSeconds: proto.Int32(25),
+					}.Build(),
+					Http: cpb.GlobalConfig_Http_builder{
+						TimeoutPerRequestSeconds: proto.Int32(5),
+					}.Build(),
+				}.Build(),
+			}.Build()),
+			want: 5 * time.Second,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cfg.HTTPTimeoutPerRequest(); got != tc.want {
+				t.Errorf("(%s).HTTPTimeoutPerRequest() = %v, want %v", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestMaxHTTPResponseBodySizeBytes(t *testing.T) {
 	tests := []struct {
 		name string
@@ -299,8 +360,8 @@ func TestMaxHTTPResponseBodySizeBytes(t *testing.T) {
 			name: "when_config_sets_custom_value_returns_configured_size",
 			cfg: FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpResponseBodySizeBytes: proto.Int32(4096),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxResponseBodySizeBytes: proto.Int32(4096),
 					}.Build(),
 				}.Build(),
 			}.Build()),

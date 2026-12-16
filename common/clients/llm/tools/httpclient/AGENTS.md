@@ -16,13 +16,15 @@ body content.
     overrides onto `DefaultConfig()`. It returns an ADK `tool.Tool` named
     `"httpclient"` backed by `Tool.Do`.
 -   **`DefaultConfig`**: Returns the default `HttpClientConfig` protobuf message
-    allowing `GET` and `POST` requests and applying Goonami's default forbidden
-    path patterns alongside default request-count and response-size limits.
+    allowing `GET` and `POST` requests alongside default request-count and
+    response-size limits (forbidden URL paths are configured via
+    `globalcfg.http.forbidden_paths`).
 -   **`Tool` and `Tool.Do`**: Holds the per-service request counter, compiled
-    forbidden-path regular expressions, and underlying stateless and
-    cookie-storing HTTP clients. `Do` validates and executes a `Request` against
-    the service's web root within the `agent.Context`, enforcing
-    authority-scoped redirects and `MaxAnswerSizeBytes`.
+    forbidden-path regular expressions from `globalcfg.http.forbidden_paths`,
+    and underlying stateless and cookie-storing HTTP clients. `Do` validates and
+    executes a `Request` against the service's web root within the
+    `agent.Context`, enforcing authority-scoped redirects,
+    `globalcfg.http.forbidden_paths`, and `MaxAnswerSizeBytes`.
 -   **`Request` and `Header`**: JSON-schema-annotated input structs for
     `Tool.Do` specifying `Method`, an absolute path `URI` starting with `/`,
     optional `Headers` (`Name` and `Value` pairs), request body `Data`, and

@@ -1540,8 +1540,8 @@ func TestFingerprintActiveProbeBodyCap(t *testing.T) {
 			modConfig := wfpb.WebIdentityFpConfig_builder{WriteHtmlToFile: proto.Bool(false)}.Build()
 			cfg := config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
-					Performance: cpb.GlobalConfig_Performance_builder{
-						MaxHttpResponseBodySizeBytes: proto.Int32(tc.globalBodyLimit),
+					Http: cpb.GlobalConfig_Http_builder{
+						MaxResponseBodySizeBytes: proto.Int32(tc.globalBodyLimit),
 					}.Build(),
 				}.Build(),
 				Clients: cpb.ClientsConfig_builder{

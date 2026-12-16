@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sync"
 
 	"github.com/google/goonami-scanner/common/clients/httpcrawler/parser"
@@ -60,18 +61,17 @@ type Crawler interface {
 
 // DefaultClientConfig returns the default configuration for the HTTP crawler client.
 func DefaultClientConfig() *cpb.HttpCrawlerClientConfig {
-	return cpb.HttpCrawlerClientConfig_builder{
-		Exclusions: goohttp.DefaultForbiddenPathPatterns(),
-	}.Build()
+	return &cpb.HttpCrawlerClientConfig{}
 }
 
 // SimpleCrawler is a simple implementation of the Crawler interface.
 type SimpleCrawler struct {
-	config          *cpb.HttpCrawlerClientConfig
-	coreConfig      *config.Config
-	exclusionRegexp []*regexp.Regexp
-	mut             sync.Mutex
-	sentRequests    int32
+	config               *cpb.HttpCrawlerClientConfig
+	coreConfig           *config.Config
+	extraExclusionRegexp []*regexp.Regexp
+	forbiddenPaths       []*regexp.Regexp
+	mut                  sync.Mutex
+	sentRequests         int32
 }
 
 // PageInfo contains information about the currently crawled page.
@@ -91,9 +91,6 @@ func NewSimpleCrawler(ctx context.Context, config *config.Config) *SimpleCrawler
 	clientConfig := DefaultClientConfig()
 	if config.ClientsConfig().HasHttpCrawler() {
 		userCfg := config.ClientsConfig().GetHttpCrawler()
-		if len(userCfg.GetExclusions()) > 0 {
-			clientConfig.SetExclusions(nil)
-		}
 		proto.Merge(clientConfig, userCfg)
 	}
 
@@ -101,15 +98,24 @@ func NewSimpleCrawler(ctx context.Context, config *config.Config) *SimpleCrawler
 		log.WarnContextf(ctx, "max page size is 0, everything will be dropped")
 	}
 
-	var pathExclusionsRegexp []*regexp.Regexp
+	var extraExclusions []*regexp.Regexp
 	for _, pathExclusion := range clientConfig.GetExclusions() {
-		pathExclusionsRegexp = append(pathExclusionsRegexp, regexp.MustCompile(pathExclusion))
+		extraExclusions = append(extraExclusions, regexp.MustCompile(pathExclusion))
+	}
+
+	forbiddenPaths, err := goohttp.ForbiddenPaths(config)
+	if err != nil {
+		log.WarnContextf(ctx, "failed to compile global forbidden paths: %v", err)
+		forbiddenPaths = extraExclusions
+	} else {
+		forbiddenPaths = slices.Concat(forbiddenPaths, extraExclusions)
 	}
 
 	return &SimpleCrawler{
-		config:          clientConfig,
-		coreConfig:      config,
-		exclusionRegexp: pathExclusionsRegexp,
+		config:               clientConfig,
+		coreConfig:           config,
+		extraExclusionRegexp: extraExclusions,
+		forbiddenPaths:       forbiddenPaths,
 	}
 }
 
@@ -131,7 +137,7 @@ func (c *SimpleCrawler) Crawl(ctx context.Context, callback PageCallback, urls [
 	}
 
 	opts := goohttp.DefaultClientOptions()
-	opts.ForbiddenPaths = c.exclusionRegexp
+	opts.ExtraForbiddenPaths = c.extraExclusionRegexp
 	opts.AllowRedirect = func(targetURL *url.URL) bool {
 		inScope, err := scope.MatchAnyScope(targetURL.String(), scopes)
 		return err == nil && inScope
@@ -191,7 +197,11 @@ func (c *SimpleCrawler) crawlPage(ctx context.Context, run *crawlRun, page *Page
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		// Do not consider deadline or EOF errors as fatal.
+		// Do not consider deadline, EOF, or forbidden-path errors as fatal.
+		if errors.Is(err, goohttp.ErrForbiddenPath) {
+			log.DebugContextf(ctx, log.DebugLevelRequest, "skipping (forbidden path): %q", page.URL)
+			return nil
+		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			log.DebugContextf(ctx, log.DebugLevelRequest, "skipping (deadline exceeded): %q", page.URL)
 			return nil
@@ -299,7 +309,7 @@ func (c *SimpleCrawler) isExcluded(rawURL string) bool {
 	if err != nil {
 		return false
 	}
-	return goohttp.IsURLPathForbidden(u, c.exclusionRegexp)
+	return goohttp.IsURLPathForbidden(u, c.forbiddenPaths)
 }
 
 func (c *SimpleCrawler) checkAndIncreaseRequestCount() bool {

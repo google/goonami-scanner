@@ -75,7 +75,7 @@ func New(cfg *config.Config, options *goohttp.ClientOptions) (*SimpleClient, err
 		options = goohttp.DefaultClientOptions()
 	}
 
-	qps := cfg.GlobalConfig().GetPerformance().GetMaxHttpRequestsPerSecond()
+	qps := cfg.GlobalConfig().GetHttp().GetMaxRequestsPerSecond()
 	limiter := rate.NewLimiter(rate.Limit(qps), int(qps))
 
 	// note that if the limit if infinity, a burst value of 0 is ignored.
@@ -89,7 +89,7 @@ func New(cfg *config.Config, options *goohttp.ClientOptions) (*SimpleClient, err
 	}
 
 	client := &http.Client{
-		Timeout:   cfg.TimeoutPerRequest(),
+		Timeout:   cfg.HTTPTimeoutPerRequest(),
 		Transport: transport,
 	}
 
@@ -101,7 +101,7 @@ func New(cfg *config.Config, options *goohttp.ClientOptions) (*SimpleClient, err
 		client.Jar = jar
 	}
 
-	maxRedirects := int(cfg.GlobalConfig().GetPerformance().GetMaxHttpRedirects())
+	maxRedirects := int(cfg.GlobalConfig().GetHttp().GetMaxRedirects())
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if !options.IsRedirectAllowed(req.URL) {
 			return http.ErrUseLastResponse

@@ -46,10 +46,19 @@ type ClientOptions struct {
 	// is in this list. If empty, all redirects are allowed (unless DisableFollowRedirects is true).
 	AllowedAuthorities []string
 
-	// ForbiddenPaths restricts redirects so the client stops and returns the redirect response
-	// (via http.ErrUseLastResponse) if a redirect target's path or query matches any of these
-	// regular expressions.
+	// ForbiddenPaths restricts redirects and direct Do requests whose path or query matches any of
+	// these regular expressions. When instantiating a client with NewClient, this field is always
+	// overwritten from globalcfg.http.forbidden_paths (with ExtraForbiddenPaths appended), so
+	// callers using NewClient should pass additional patterns via ExtraForbiddenPaths.
 	ForbiddenPaths []*regexp.Regexp
+
+	// ExtraForbiddenPaths specifies additional regular expressions matching URL paths or queries
+	// that should be blocked alongside ForbiddenPaths (e.g., crawler-specific exclusions).
+	ExtraForbiddenPaths []*regexp.Regexp
+
+	// AllowForbiddenPaths disables forbidden URL path filtering for direct Do requests made by
+	// this client. ForbiddenPaths and ExtraForbiddenPaths remain enforced on HTTP redirects.
+	AllowForbiddenPaths bool
 
 	// AllowRedirect optionally restricts redirects with a custom predicate. When non-nil, the
 	// client stops and returns the redirect response (via http.ErrUseLastResponse) if
@@ -58,8 +67,8 @@ type ClientOptions struct {
 
 	// RetryOnRateLimit indicates whether the client should automatically retry HTTP 429 Too Many
 	// Requests responses using exponential backoff and Retry-After headers configured in
-	// GlobalConfig.Performance. When retries are exhausted or Retry-After exceeds the configured
-	// cap, `Do()` returns ErrRateLimited.
+	// GlobalConfig.Http. When retries are exhausted or Retry-After exceeds the configured cap,
+	// `Do()` returns ErrRateLimited.
 	RetryOnRateLimit bool
 }
 
@@ -138,8 +147,11 @@ func (co *ClientOptions) IsRedirectAllowed(targetURL *url.URL) bool {
 	if co == nil {
 		return true
 	}
+	pathAllowed := !IsURLPathForbidden(targetURL, co.ForbiddenPaths) &&
+		!IsURLPathForbidden(targetURL, co.ExtraForbiddenPaths)
+
 	return !co.DisableFollowRedirects &&
 		co.IsAuthorityAllowed(targetURL) &&
-		!IsURLPathForbidden(targetURL, co.ForbiddenPaths) &&
+		pathAllowed &&
 		(co.AllowRedirect == nil || co.AllowRedirect(targetURL))
 }

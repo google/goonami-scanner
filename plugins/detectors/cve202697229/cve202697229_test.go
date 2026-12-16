@@ -765,7 +765,9 @@ func TestNew(t *testing.T) {
 
 	badCfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			HttpClient: new("unregistered_http_client"),
+			Http: cpb.GlobalConfig_Http_builder{
+				Client: new("unregistered_http_client"),
+			}.Build(),
 		}.Build(),
 	}.Build())
 
@@ -1827,8 +1829,8 @@ func TestDetect_ConfiguredMaxResponseBodySizeBytes(t *testing.T) {
 	svc := newWebServiceForServer(t, srv, "http", []string{"GET", "POST"}, nil, "")
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpResponseBodySizeBytes: new(int32(1024)),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxResponseBodySizeBytes: new(int32(1024)),
 			}.Build(),
 		}.Build(),
 	}.Build())

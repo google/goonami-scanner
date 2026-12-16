@@ -80,6 +80,11 @@ message WorkflowConfiguration {
 // accessible by every plugin.
 message GlobalConfig {
   message Performance {
+    reserved 4, 5, 6, 7, 8, 9;
+    reserved max_http_requests_per_second, max_http_redirects,
+        max_http_attempts_when_ratelimit, http_retry_initial_backoff_seconds,
+        max_http_retry_after_seconds, max_http_response_body_size_bytes;
+
     // Maximum number of concurrent requests.
     int32 max_concurrency = 1 [default = 5];
 
@@ -91,29 +96,6 @@ message GlobalConfig {
     // Rate limiting for packets. This is a **best-effort** limit. Amongst other
     // things, it is applied to nmap. A value of 0 means no limit.
     int32 max_packets_per_second = 3 [default = 0];
-
-    // Rate limiting for HTTP requests. A value of 0 means no limit.
-    int32 max_http_requests_per_second = 4 [default = 0];
-
-    // Maximum number of HTTP redirects to follow.
-    int32 max_http_redirects = 5 [default = 10];
-
-    // Maximum number of attempts for an HTTP request when rate-limited
-    // (HTTP 429) if rate-limit retry is enabled on the HTTP client.
-    // Must be >= 1.
-    int32 max_http_attempts_when_ratelimit = 6 [default = 3];
-
-    // Initial backoff in seconds before retrying a rate-limited (HTTP 429)
-    // request when no Retry-After header is present. Doubles on each retry.
-    int32 http_retry_initial_backoff_seconds = 7 [default = 2];
-
-    // Maximum Retry-After duration in seconds that the HTTP client will wait
-    // when rate-limited (HTTP 429). If a server requests a longer delay, the
-    // client aborts retrying immediately.
-    int32 max_http_retry_after_seconds = 8 [default = 15];
-
-    // Maximum size in bytes of an HTTP response body read by default.
-    int32 max_http_response_body_size_bytes = 9 [default = 1048576];
 
     // Default maximum total active wall-clock runtime in seconds for any
     // plugin across a scan when no per-plugin override is specified in
@@ -128,6 +110,51 @@ message GlobalConfig {
     map<string, int32> plugin_timeout_seconds = 11;
   }
 
+  // Http contains configuration for the core HTTP client used across Goonami.
+  message Http {
+    // HTTP client that will be used for all HTTP requests.
+    string client = 1 [default = "simpleclient"];
+
+    // Optional HTTP-specific timeout per request in seconds. When unset or
+    // <= 0, falls back to `globalcfg.performance.timeout_per_request_seconds`.
+    int32 timeout_per_request_seconds = 2;
+
+    // Rate limiting for HTTP requests. A value of 0 means no limit.
+    int32 max_requests_per_second = 3 [default = 0];
+
+    // Maximum number of HTTP redirects to follow.
+    int32 max_redirects = 4 [default = 10];
+
+    // Maximum number of attempts for an HTTP request when rate-limited
+    // (HTTP 429) if rate-limit retry is enabled on the HTTP client.
+    // Must be >= 1.
+    int32 max_attempts_when_ratelimit = 5 [default = 3];
+
+    // Initial backoff in seconds before retrying a rate-limited (HTTP 429)
+    // request when no Retry-After header is present. Doubles on each retry.
+    int32 retry_initial_backoff_seconds = 6 [default = 2];
+
+    // Maximum Retry-After duration in seconds that the HTTP client will wait
+    // when rate-limited (HTTP 429). If a server requests a longer delay, the
+    // client aborts retrying immediately.
+    int32 max_retry_after_seconds = 7 [default = 15];
+
+    // Maximum size in bytes of an HTTP response body read by default.
+    int32 max_response_body_size_bytes = 8 [default = 1048576];
+
+    // Forbidden paths regexps. Requests with a canonicalized path or query
+    // matching any of these regular expressions are rejected, and redirects to
+    // matching targets are not followed.
+    // When unset/empty, defaults to case-insensitive regular expressions with
+    // non-alphabetic boundaries blocking destructive or lifecycle endpoints
+    // ("abort(quit)*", "delete", "drop", "(hup)+", "kill(all)?", "(quit)+",
+    // and "remove"; see http.DefaultForbiddenPathPatterns).
+    repeated string forbidden_paths = 9;
+  }
+
+  reserved 4;
+  reserved http_client;
+
   // Performance related configurations.
   Performance performance = 1;
 
@@ -139,8 +166,8 @@ message GlobalConfig {
   // Default: empty
   string user_agent = 3;
 
-  // HTTP client that will be used for all HTTP requests.
-  string http_client = 4 [default = "simpleclient"];
+  // HTTP client related configurations.
+  Http http = 5;
 }
 
 // ClientsConfig contains configuration for clients.

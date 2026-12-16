@@ -180,6 +180,30 @@ func TestNew_ErrorCases(t *testing.T) {
 				Config: nil,
 			},
 		},
+		{
+			name: "when_http_client_is_unknown_returns_error",
+			options: &Options{
+				Config: config.FromProto(cpb.Config_builder{
+					Globalcfg: cpb.GlobalConfig_builder{
+						Http: cpb.GlobalConfig_Http_builder{
+							Client: proto.String("does_not_exist"),
+						}.Build(),
+					}.Build(),
+				}.Build()),
+			},
+		},
+		{
+			name: "when_forbidden_path_regex_is_invalid_returns_error",
+			options: &Options{
+				Config: config.FromProto(cpb.Config_builder{
+					Globalcfg: cpb.GlobalConfig_builder{
+						Http: cpb.GlobalConfig_Http_builder{
+							ForbiddenPaths: []string{"[invalid"},
+						}.Build(),
+					}.Build(),
+				}.Build()),
+			},
+		},
 	}
 
 	for _, tc := range tests {

@@ -205,8 +205,8 @@ func TestRequest_Do_OversizedBody(t *testing.T) {
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{
-			Performance: cpb.GlobalConfig_Performance_builder{
-				MaxHttpResponseBodySizeBytes: proto.Int32(32),
+			Http: cpb.GlobalConfig_Http_builder{
+				MaxResponseBodySizeBytes: proto.Int32(32),
 			}.Build(),
 		}.Build(),
 	}.Build())

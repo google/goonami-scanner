@@ -83,11 +83,11 @@ func TestNew(t *testing.T) {
 	}
 
 	badCfg := config.Default()
-	if err := badCfg.ApplyOverrides(t.Context(), []string{"globalcfg.http_client=missing"}); err != nil {
+	if err := badCfg.ApplyOverrides(t.Context(), []string{"globalcfg.http.client=missing"}); err != nil {
 		t.Fatalf("ApplyOverrides() failed: %v", err)
 	}
 	if badMod, err := New(t.Context(), badCfg); badMod != nil || err == nil {
-		t.Errorf("New(bad http_client) = (%v, %v), want (nil, non-nil error)", badMod, err)
+		t.Errorf("New(bad http.client) = (%v, %v), want (nil, non-nil error)", badMod, err)
 	}
 }
 
