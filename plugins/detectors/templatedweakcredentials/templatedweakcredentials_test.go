@@ -18,6 +18,7 @@ package templatedweakcredentials
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -232,6 +233,97 @@ actions {
 }
 `
 
+const mockBasicAuthPluginTextproto = `
+info {
+	name: "MockBasicAuthWeakCreds"
+}
+finding {
+	title: "Mock Basic Auth Weak Credentials"
+}
+config {
+	disabled: false
+}
+service_information {
+	default_credentials {
+		login: "admin"
+		password: "password"
+	}
+	default_credentials {
+		login: "root"
+		password: "123"
+	}
+	default_credentials {
+		login: "guest"
+		password: ""
+	}
+}
+workflows {
+	actions: "attempt_login"
+}
+actions {
+	name: "attempt_login"
+	http_request {
+		method: GET
+		uri: "/login"
+		headers {
+			name: "Authorization"
+			value: "Basic {{ T_BASIC_AUTH }}"
+		}
+		response {
+			http_status: 200
+			expect_all {
+				conditions {
+					contains: "Welcome {{ T_USERNAME }}"
+					body {}
+				}
+			}
+		}
+	}
+}
+`
+
+const mockPasswordOnlyBasicAuthPluginTextproto = `
+info {
+	name: "MockPasswordOnlyBasicAuthCreds"
+}
+finding {
+	title: "Mock Password Only Basic Auth Credentials"
+}
+config {
+	disabled: false
+}
+service_information {
+	authentication_type: AUTHENTICATION_TYPE_PASSWORD_ONLY
+	default_credentials {
+		login: "ignored_user"
+		password: "secret_password"
+	}
+}
+workflows {
+	actions: "attempt_login"
+}
+actions {
+	name: "attempt_login"
+	http_request {
+		method: GET
+		uri: "/login"
+		headers {
+			name: "Authorization"
+			value: "Basic {{ T_BASIC_AUTH }}"
+		}
+		response {
+			http_status: 200
+			expect_all {
+				conditions {
+					contains: "Welcome User"
+					body {}
+				}
+			}
+		}
+	}
+}
+`
+
 func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 	l := &log.DefaultLogger{VerboseLevel: log.DebugLevelRequest}
 	log.SetLogger(l)
@@ -353,6 +445,39 @@ func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 			responseFunc:        fingerprintOnceLoginHandler("user=root&pass=123", "Welcome root"),
 			expectVulnerability: true,
 		},
+		{
+			name:            "when_valid_basic_auth_credentials_exist_detection_reports_are_generated",
+			pluginProtoText: mockBasicAuthPluginTextproto,
+			responseFunc: requireBasicAuthHeaderHandler(map[string]string{
+				"Basic " + base64.StdEncoding.EncodeToString([]byte("root:123")): "Welcome root",
+			}),
+			expectVulnerability: true,
+			wantDetails:         []string{"root:123"},
+		},
+		{
+			name:            "when_empty_password_basic_auth_credentials_exist_detection_reports_are_generated",
+			pluginProtoText: mockBasicAuthPluginTextproto,
+			responseFunc: requireBasicAuthHeaderHandler(map[string]string{
+				"Basic " + base64.StdEncoding.EncodeToString([]byte("guest:")): "Welcome guest",
+			}),
+			expectVulnerability: true,
+			wantDetails:         []string{"guest:"},
+		},
+		{
+			name:                "when_no_valid_basic_auth_credentials_exist_no_detector_reports",
+			pluginProtoText:     mockBasicAuthPluginTextproto,
+			responseFunc:        requireBasicAuthHeaderHandler(nil),
+			expectVulnerability: false,
+		},
+		{
+			name:            "when_password_only_basic_auth_configured_encodes_empty_username",
+			pluginProtoText: mockPasswordOnlyBasicAuthPluginTextproto,
+			responseFunc: requireBasicAuthHeaderHandler(map[string]string{
+				"Basic " + base64.StdEncoding.EncodeToString([]byte(":secret_password")): "Welcome User",
+			}),
+			expectVulnerability: true,
+			wantDetails:         []string{":secret_password"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -466,6 +591,18 @@ func requireBodyLoginHandler(validBodies map[string]string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		bodyBytes, _ := io.ReadAll(r.Body)
 		if welcomeMsg, ok := validBodies[string(bodyBytes)]; ok {
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, welcomeMsg)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, "Unauthorized")
+	}
+}
+
+func requireBasicAuthHeaderHandler(validHeaders map[string]string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if welcomeMsg, ok := validHeaders[r.Header.Get("Authorization")]; ok {
 			w.WriteHeader(http.StatusOK)
 			fmt.Fprint(w, welcomeMsg)
 			return

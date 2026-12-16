@@ -58,6 +58,10 @@ const (
 	// VarWeakCredsPassword is the password candidate injected during weak credential detection.
 	VarWeakCredsPassword = "T_PASSWORD"
 
+	// VarWeakCredsBasicAuth is the base64-encoded "username:password" candidate injected during weak
+	// credential detection.
+	VarWeakCredsBasicAuth = "T_BASIC_AUTH"
+
 	// VarTestingMagicPrefix is the prefix for all magic strings.
 	VarTestingMagicPrefix = "TSUNAMI_MAGIC_"
 

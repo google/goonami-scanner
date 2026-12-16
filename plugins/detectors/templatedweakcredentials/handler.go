@@ -18,6 +18,7 @@ package templatedweakcredentials
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 
 	"github.com/google/goonami-scanner/common/bruteforce"
@@ -77,14 +78,19 @@ func (h *Handler) Close() error {
 }
 
 // TestCredential executes the ACTION_PHASE_DETECTION phase of the templated workflow
-// with the candidate username and password injected into the template environment.
+// with the candidate credentials injected into the template environment.
 func (h *Handler) TestCredential(ctx context.Context, service *nspb.NetworkService, cred bruteforce.Credential) (bool, error) {
+	username := cred.Username
+	if h.isPasswordOnly() {
+		username = ""
+	}
 	extraVars := map[string]string{
-		environment.VarWeakCredsPassword: cred.Password,
+		environment.VarWeakCredsPassword:  cred.Password,
+		environment.VarWeakCredsBasicAuth: base64.StdEncoding.EncodeToString([]byte(username + ":" + cred.Password)),
 	}
 
 	if !h.isPasswordOnly() {
-		extraVars[environment.VarWeakCredsUsername] = cred.Username
+		extraVars[environment.VarWeakCredsUsername] = username
 	}
 
 	reports, err := h.baseDetector.DetectForPhase(ctx, service, tpb.PluginAction_ACTION_PHASE_DETECTION, extraVars)

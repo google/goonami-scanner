@@ -27,10 +27,11 @@ generic wordlists via the templated engine.
 -   **`(*Detector).Detect`**: Executes `ACTION_PHASE_FINGERPRINT` once against
     the target `NetworkService` (returning `nil, nil` on fingerprint or workflow
     mismatch) and then runs `ACTION_PHASE_DETECTION` per credential pair with
-    `T_PASSWORD` (plus `T_USERNAME` unless password-only). Returns on the first
-    valid credential after appending `"<username>:<password>"` to each
-    vulnerability's `AdditionalDetails`, or aborts and increments
-    `metrics.BudgetExhausted` when `max_attempts_per_service` is reached.
+    `T_PASSWORD` and `T_BASIC_AUTH` (plus `T_USERNAME` unless password-only).
+    Returns on the first valid credential after appending
+    `"<username>:<password>"` to each vulnerability's `AdditionalDetails`, or
+    aborts and increments `metrics.BudgetExhausted` when
+    `max_attempts_per_service` is reached.
 -   **`TemplatedWeakCredentialsConfig`
     (`templatedweakcredentials_config_go_proto`)**: Protobuf configuration
     message (`PluginsConfig.templatedweakcredentials`) defining
