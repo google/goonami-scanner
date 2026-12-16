@@ -44,20 +44,23 @@ const (
 )
 
 var (
-	// ErrUnsupportedService is returned when an unknown ncrack target service is requested.
+	// ErrUnsupportedService is returned when an unknown ncrack service is requested.
 	ErrUnsupportedService = errors.New("unsupported ncrack target service")
 
 	// ErrNilClient is returned when a nil ncrack.Client is passed to NewHandlerWithClient.
 	ErrNilClient = errors.New("ncrack client must not be nil")
 )
 
-// ServiceSpec defines an ncrack target service, the network service names that map to it, and its
-// service-specific default credentials.
+// ServiceSpec defines a supported network/web service name, the ncrack target service module it
+// maps to, and its service-specific default credentials.
 type ServiceSpec struct {
-	// TargetService is the canonical ncrack service module name (e.g., "ssh", "ftp", "wordpress").
+	// ServiceName is the lowercase network/web service name matched against scanned services and
+	// used for detector registration and vulnerability metadata (matching Tsunami's
+	// NcrackCredentialTester.SERVICE_MAP keys, e.g., "cvspserver", "ms-sql-s", "mongod").
+	ServiceName string
+	// TargetService is the canonical ncrack service module name passed to ncrack and checked
+	// against excluded_target_services (e.g., "cvs", "mssql", "mongodb").
 	TargetService string
-	// NetworkServiceNames are the lowercase network/web service names accepted for this target.
-	NetworkServiceNames []string
 	// DefaultCredentials are the service-specific default credentials from Tsunami's
 	// service_default_credentials.textproto.
 	DefaultCredentials []bruteforce.Credential
@@ -65,145 +68,137 @@ type ServiceSpec struct {
 
 var supportedServices = []ServiceSpec{
 	{
-		TargetService:       "cassandra",
-		NetworkServiceNames: []string{"cassandra"},
+		ServiceName:   "cassandra",
+		TargetService: "cassandra",
 		DefaultCredentials: []bruteforce.Credential{
 			{Username: "cassandra", Password: "cassandra"},
 		},
 	},
 	{
-		TargetService:       "cvs",
-		NetworkServiceNames: []string{"cvspserver", "cvs"},
+		ServiceName:   "cvspserver",
+		TargetService: "cvs",
 	},
 	{
-		TargetService:       "dicom",
-		NetworkServiceNames: []string{"dicom"},
+		ServiceName:   "dicom",
+		TargetService: "dicom",
 	},
 	{
-		TargetService:       "ftp",
-		NetworkServiceNames: []string{"ftp"},
+		ServiceName:   "ftp",
+		TargetService: "ftp",
 	},
 	{
-		TargetService:       "imap",
-		NetworkServiceNames: []string{"imap"},
+		ServiceName:   "microsoft-ds",
+		TargetService: "smb2",
 	},
 	{
-		TargetService:       "mongodb",
-		NetworkServiceNames: []string{"mongod", "mongodb"},
+		ServiceName:   "mongod",
+		TargetService: "mongodb",
 		DefaultCredentials: []bruteforce.Credential{
 			{Username: "myUserAdmin", Password: ""},
 		},
 	},
 	{
-		TargetService:       "mqtt",
-		NetworkServiceNames: []string{"mqtt"},
+		ServiceName:   "mongodb",
+		TargetService: "mongodb",
+		DefaultCredentials: []bruteforce.Credential{
+			{Username: "myUserAdmin", Password: ""},
+		},
 	},
 	{
-		TargetService:       "mssql",
-		NetworkServiceNames: []string{"ms-sql-s", "mssql"},
+		ServiceName:   "mqtt",
+		TargetService: "mqtt",
+	},
+	{
+		ServiceName:   "ms-sql-s",
+		TargetService: "mssql",
 		DefaultCredentials: []bruteforce.Credential{
 			{Username: "sa", Password: ""},
 		},
 	},
 	{
-		TargetService:       "pop3",
-		NetworkServiceNames: []string{"pop3"},
+		ServiceName:   "netbios-ssn",
+		TargetService: "smb",
 	},
 	{
-		TargetService:       "redis",
-		NetworkServiceNames: []string{"redis"},
+		ServiceName:   "pop3",
+		TargetService: "pop3",
+	},
+	{
+		ServiceName:   "redis",
+		TargetService: "redis",
 		DefaultCredentials: []bruteforce.Credential{
 			{Username: "default", Password: ""},
 		},
 	},
 	{
-		TargetService:       "sip",
-		NetworkServiceNames: []string{"sip"},
+		ServiceName:   "sip",
+		TargetService: "sip",
 	},
 	{
-		TargetService:       "smb",
-		NetworkServiceNames: []string{"netbios-ssn", "smb"},
+		ServiceName:   "telnet",
+		TargetService: "telnet",
 	},
 	{
-		TargetService:       "smb2",
-		NetworkServiceNames: []string{"microsoft-ds", "smb2"},
+		ServiceName:   "vnc",
+		TargetService: "vnc",
 	},
 	{
-		TargetService:       "ssh",
-		NetworkServiceNames: []string{"ssh"},
-	},
-	{
-		TargetService:       "telnet",
-		NetworkServiceNames: []string{"telnet"},
-	},
-	{
-		TargetService:       "vnc",
-		NetworkServiceNames: []string{"vnc"},
-	},
-	{
-		TargetService:       "winrm",
-		NetworkServiceNames: []string{"winrm"},
-	},
-	{
-		TargetService:       "wordpress",
-		NetworkServiceNames: []string{"wordpress"},
-		DefaultCredentials: []bruteforce.Credential{
-			{Username: "admin", Password: "password"},
-		},
+		ServiceName:   "winrm",
+		TargetService: "winrm",
 	},
 }
 
 func init() {
 	for _, spec := range supportedServices {
-		targetService := spec.TargetService
-		module.RegisterDetector(ModuleNameForService(targetService), func(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
-			return NewForService(ctx, cfg, targetService)
+		serviceName := spec.ServiceName
+		module.RegisterDetector(ModuleNameForService(serviceName), func(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
+			return NewForService(ctx, cfg, serviceName)
 		})
 	}
 }
 
-// SupportedServices returns a copy of all supported ncrack target service specifications.
+// SupportedServices returns a copy of all supported ncrack service specifications.
 func SupportedServices() []ServiceSpec {
 	out := make([]ServiceSpec, len(supportedServices))
 	for i, spec := range supportedServices {
 		out[i] = ServiceSpec{
-			TargetService:       spec.TargetService,
-			NetworkServiceNames: slices.Clone(spec.NetworkServiceNames),
-			DefaultCredentials:  slices.Clone(spec.DefaultCredentials),
+			ServiceName:        spec.ServiceName,
+			TargetService:      spec.TargetService,
+			DefaultCredentials: slices.Clone(spec.DefaultCredentials),
 		}
 	}
 	return out
 }
 
-// LookupService finds the ServiceSpec matching targetOrNetworkService by canonical ncrack module
-// name or network service name (case-insensitive).
-func LookupService(targetOrNetworkService string) (ServiceSpec, bool) {
-	needle := strings.ToLower(strings.TrimSpace(targetOrNetworkService))
+// LookupService finds the ServiceSpec matching serviceName (case-insensitive), matching the
+// service names in Tsunami's NcrackCredentialTester.SERVICE_MAP.
+func LookupService(serviceName string) (ServiceSpec, bool) {
+	needle := strings.ToLower(strings.TrimSpace(serviceName))
 	if needle == "" {
 		return ServiceSpec{}, false
 	}
 	for _, spec := range supportedServices {
-		if spec.TargetService == needle || slices.Contains(spec.NetworkServiceNames, needle) {
+		if spec.ServiceName == needle {
 			return ServiceSpec{
-				TargetService:       spec.TargetService,
-				NetworkServiceNames: slices.Clone(spec.NetworkServiceNames),
-				DefaultCredentials:  slices.Clone(spec.DefaultCredentials),
+				ServiceName:        spec.ServiceName,
+				TargetService:      spec.TargetService,
+				DefaultCredentials: slices.Clone(spec.DefaultCredentials),
 			}, true
 		}
 	}
 	return ServiceSpec{}, false
 }
 
-// ModuleNameForService returns the detector module name for the given ncrack target service
-// (e.g., "dt/wk/ncrack/ssh").
-func ModuleNameForService(targetService string) string {
-	return ModulePrefix + strings.ToLower(strings.TrimSpace(targetService))
+// ModuleNameForService returns the detector module name for the given serviceName
+// (e.g., "dt/wk/ncrack/ftp", "dt/wk/ncrack/ms-sql-s").
+func ModuleNameForService(serviceName string) string {
+	return ModulePrefix + strings.ToLower(strings.TrimSpace(serviceName))
 }
 
-// BaseVulnerability returns the base vulnerability metadata for weak credentials on targetService.
-func BaseVulnerability(targetService string) *vpb.Vulnerability {
-	lower := strings.ToLower(strings.TrimSpace(targetService))
-	upper := strings.ToUpper(lower)
+// BaseVulnerability returns the base vulnerability metadata for weak credentials on serviceName.
+func BaseVulnerability(serviceName string) *vpb.Vulnerability {
+	lower := strings.ToLower(strings.TrimSpace(serviceName))
+	upper := strings.ToUpper(strings.ReplaceAll(lower, " ", "_"))
 	return vpb.Vulnerability_builder{
 		MainId: vpb.VulnerabilityId_builder{
 			Publisher: "GOOGLE",
@@ -216,20 +211,19 @@ func BaseVulnerability(targetService string) *vpb.Vulnerability {
 	}.Build()
 }
 
-// Handler implements bruteforce.BatchHandler and bruteforce.Worker for a single ncrack target
-// service.
+// Handler implements bruteforce.BatchHandler and bruteforce.Worker for a single ncrack service.
 type Handler struct {
 	client      ncrackclient.Client
 	spec        ServiceSpec
 	stopAtFirst bool
 }
 
-// NewHandler creates a new ncrack brute-force handler for targetService using the given config.
-func NewHandler(cfg *config.Config, targetService string) (*Handler, error) {
+// NewHandler creates a new ncrack brute-force handler for serviceName using the given config.
+func NewHandler(cfg *config.Config, serviceName string) (*Handler, error) {
 	if cfg == nil {
 		return nil, bruteforce.ErrConfigNil
 	}
-	h, err := NewHandlerWithClient(ncrackclient.New(cfg), targetService)
+	h, err := NewHandlerWithClient(ncrackclient.New(cfg), serviceName)
 	if err != nil {
 		return nil, err
 	}
@@ -237,15 +231,15 @@ func NewHandler(cfg *config.Config, targetService string) (*Handler, error) {
 	return h, nil
 }
 
-// NewHandlerWithClient creates a new ncrack brute-force handler for targetService using a custom
+// NewHandlerWithClient creates a new ncrack brute-force handler for serviceName using a custom
 // ncrack.Client (such as fakencrack.Client in unit tests).
-func NewHandlerWithClient(client ncrackclient.Client, targetService string) (*Handler, error) {
+func NewHandlerWithClient(client ncrackclient.Client, serviceName string) (*Handler, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
-	spec, ok := LookupService(targetService)
+	spec, ok := LookupService(serviceName)
 	if !ok {
-		return nil, fmt.Errorf("%w: %q", ErrUnsupportedService, targetService)
+		return nil, fmt.Errorf("%w: %q", ErrUnsupportedService, serviceName)
 	}
 	return &Handler{
 		client:      client,
@@ -254,15 +248,15 @@ func NewHandlerWithClient(client ncrackclient.Client, targetService string) (*Ha
 	}, nil
 }
 
-// NewForService creates a new weak credentials detector for targetService with default options.
-func NewForService(ctx context.Context, cfg *config.Config, targetService string) (module.VulnDetector, error) {
-	return NewForServiceWithOptions(ctx, cfg, targetService, nil)
+// NewForService creates a new weak credentials detector for serviceName with default options.
+func NewForService(ctx context.Context, cfg *config.Config, serviceName string) (module.VulnDetector, error) {
+	return NewForServiceWithOptions(ctx, cfg, serviceName, nil)
 }
 
-// NewForServiceWithOptions creates a new weak credentials detector for targetService with custom
+// NewForServiceWithOptions creates a new weak credentials detector for serviceName with custom
 // brute-force options.
-func NewForServiceWithOptions(ctx context.Context, cfg *config.Config, targetService string, opts *bruteforce.Options) (*bruteforce.Detector, error) {
-	handler, err := NewHandler(cfg, targetService)
+func NewForServiceWithOptions(ctx context.Context, cfg *config.Config, serviceName string, opts *bruteforce.Options) (*bruteforce.Detector, error) {
+	handler, err := NewHandler(cfg, serviceName)
 	if err != nil {
 		return nil, err
 	}
@@ -303,18 +297,18 @@ func defaultCredentialStore() (*credentialstore.CredentialStore, error) {
 	return store, nil
 }
 
-// Name returns the unique module name of the detector (e.g., "dt/wk/ncrack/ssh").
+// Name returns the unique module name of the detector (e.g., "dt/wk/ncrack/ftp").
 func (h *Handler) Name() string {
-	return ModuleNameForService(h.spec.TargetService)
+	return ModuleNameForService(h.spec.ServiceName)
 }
 
 // Vulnerability returns the base vulnerability metadata reported when weak credentials are found.
 func (h *Handler) Vulnerability() *vpb.Vulnerability {
-	return BaseVulnerability(h.spec.TargetService)
+	return BaseVulnerability(h.spec.ServiceName)
 }
 
-// Fingerprint determines whether service matches this handler's ncrack target service and is not
-// excluded by configuration.
+// Fingerprint determines whether service matches this handler's service name and is not excluded
+// by configuration.
 func (h *Handler) Fingerprint(ctx context.Context, service *nspb.NetworkService) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -322,12 +316,11 @@ func (h *Handler) Fingerprint(ctx context.Context, service *nspb.NetworkService)
 	if tp := service.GetTransportProtocol(); tp != npb.TransportProtocol_TCP && tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
 		return false, nil
 	}
-	if h.client.IsTargetServiceExcluded(h.spec.TargetService) {
+	if h.client.IsTargetServiceExcluded(h.spec.TargetService) || h.client.IsTargetServiceExcluded(h.spec.ServiceName) {
 		return false, nil
 	}
 
-	svcName := resolveServiceName(service)
-	if !slices.Contains(h.spec.NetworkServiceNames, svcName) {
+	if resolveServiceName(service) != h.spec.ServiceName {
 		return false, nil
 	}
 

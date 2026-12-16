@@ -1,8 +1,11 @@
 # Package `ncrack` (`dt/wk/ncrack/*`)
 
 Package `ncrack` implements weak-credential vulnerability detectors
-(`dt/wk/ncrack/<service>`) for all services supported by Tsunami's
-`NcrackCredentialTester`, built on Goonami's generic brute-force framework
+(`dt/wk/ncrack/<service>`) for the services actively scanned by Tsunami's
+`NcrackCredentialTester` (excluding `imap` and `wordpress`, which Tsunami
+excludes via `--ncrack-excluded-target-services`, and `ssh`, which Goonami
+already covers via `dt/wk/ssh`), built on Goonami's generic brute-force
+framework
 ([`common/bruteforce`](/common/bruteforce/bruteforce.go))
 and the shared
 [`common/clients/ncrack`](/common/clients/ncrack/ncrack.go)
@@ -10,40 +13,38 @@ client.
 
 ## Registered Detectors
 
-On package initialization (`init()`), one detector is registered per supported
-Ncrack target service:
+On package initialization (`init()`), one detector is registered for each of the
+16 enabled service names (noting the Ncrack CLI target module when it differs
+from the registered service name):
 
--   `dt/wk/ncrack/cassandra` (`cassandra`; default credential
-    `cassandra:cassandra`)
--   `dt/wk/ncrack/cvs` (`cvspserver`, `cvs`)
--   `dt/wk/ncrack/dicom` (`dicom`)
--   `dt/wk/ncrack/ftp` (`ftp`)
--   `dt/wk/ncrack/imap` (`imap`)
--   `dt/wk/ncrack/mongodb` (`mongod`, `mongodb`; default credential
+-   `dt/wk/ncrack/cassandra` (default credential `cassandra:cassandra`)
+-   `dt/wk/ncrack/cvspserver` (Ncrack target `cvs`)
+-   `dt/wk/ncrack/dicom`
+-   `dt/wk/ncrack/ftp`
+-   `dt/wk/ncrack/microsoft-ds` (Ncrack target `smb2`)
+-   `dt/wk/ncrack/mongod` (Ncrack target `mongodb`; default credential
     `myUserAdmin:""`)
--   `dt/wk/ncrack/mqtt` (`mqtt`)
--   `dt/wk/ncrack/mssql` (`ms-sql-s`, `mssql`; default credential `sa:""`)
--   `dt/wk/ncrack/pop3` (`pop3`)
--   `dt/wk/ncrack/redis` (`redis`; default credential `default:""`)
--   `dt/wk/ncrack/sip` (`sip`)
--   `dt/wk/ncrack/smb` (`netbios-ssn`, `smb`)
--   `dt/wk/ncrack/smb2` (`microsoft-ds`, `smb2`)
--   `dt/wk/ncrack/ssh` (`ssh`)
--   `dt/wk/ncrack/telnet` (`telnet`)
--   `dt/wk/ncrack/vnc` (`vnc`)
--   `dt/wk/ncrack/winrm` (`winrm`)
--   `dt/wk/ncrack/wordpress` (`wordpress`; default credential `admin:password`)
+-   `dt/wk/ncrack/mongodb` (default credential `myUserAdmin:""`)
+-   `dt/wk/ncrack/mqtt`
+-   `dt/wk/ncrack/ms-sql-s` (Ncrack target `mssql`; default credential `sa:""`)
+-   `dt/wk/ncrack/netbios-ssn` (Ncrack target `smb`)
+-   `dt/wk/ncrack/pop3`
+-   `dt/wk/ncrack/redis` (default credential `default:""`)
+-   `dt/wk/ncrack/sip`
+-   `dt/wk/ncrack/telnet`
+-   `dt/wk/ncrack/vnc`
+-   `dt/wk/ncrack/winrm`
 
 ## Key Symbols
 
 -   `SupportedServices() []ServiceSpec` and
-    `LookupService(targetOrNetworkService string) (ServiceSpec, bool)`: Inspect
-    supported Ncrack target services, network service name mappings, and
-    service-specific default credentials.
--   `NewForService(ctx context.Context, cfg *config.Config, targetService
+    `LookupService(serviceName string) (ServiceSpec, bool)`: Inspect supported
+    service names, their Ncrack CLI target module mappings, and service-specific
+    default credentials.
+-   `NewForService(ctx context.Context, cfg *config.Config, serviceName
     string) (module.VulnDetector, error)` and `NewForServiceWithOptions`: Create
-    a brute-force detector for a given Ncrack target service.
+    a brute-force detector for a given supported service name.
 -   `Handler`, `NewHandler`, and `NewHandlerWithClient`: Implement
-    `bruteforce.BatchHandler` and `bruteforce.Worker` for a single Ncrack target
+    `bruteforce.BatchHandler` and `bruteforce.Worker` for a single Ncrack
     service, passing deduplicated username and password lists in a single
     `ncrack` execution per service.
