@@ -1613,3 +1613,85 @@ func TestFingerprint_PluginTimeout(t *testing.T) {
 		t.Errorf("RunPlugin(%q) error = %v, want errors.Is(ErrPluginTimeout) and errors.Is(context.DeadlineExceeded)", mod.Name(), err)
 	}
 }
+
+func TestFingerprintConcurrentCrawl(t *testing.T) {
+	const numLinkedPages = 8
+	var rootBody strings.Builder
+	pages := make(map[string]string, numLinkedPages+1)
+	for i := range numLinkedPages {
+		path := fmt.Sprintf("/page%d", i)
+		fmt.Fprintf(&rootBody, `<a href="%s">page %d</a>`, path, i)
+		pages[path] = fmt.Sprintf("<html><body>page %d</body></html>", i)
+	}
+	pages["/"] = rootBody.String()
+
+	tests := []struct {
+		name               string
+		writeHTMLToFile    bool
+		wantArtifactsCount int
+	}{
+		{
+			name:               "when_write_html_to_file_enabled_crawls_concurrently_without_race",
+			writeHTMLToFile:    true,
+			wantArtifactsCount: len(pages),
+		},
+		{
+			name:               "when_write_html_to_file_disabled_crawls_concurrently_without_race",
+			writeHTMLToFile:    false,
+			wantArtifactsCount: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			workdir := t.TempDir()
+			server := newTestServer(pages)
+			defer server.Close()
+
+			_, _, service := serverInfo(t, server)
+			modConfig := wfpb.WebIdentityFpConfig_builder{
+				WriteHtmlToFile: proto.Bool(tc.writeHTMLToFile),
+			}.Build()
+			cfg := config.FromProto(cpb.Config_builder{
+				Clients: cpb.ClientsConfig_builder{
+					HttpCrawler: hcpb.HttpCrawlerClientConfig_builder{
+						MaxConcurrency: proto.Int32(numLinkedPages),
+						MaxDepth:       proto.Int32(1),
+						MaxRequests:    proto.Int32(int32(len(pages) + 4)),
+					}.Build(),
+				}.Build(),
+				Plugins: cpb.PluginsConfig_builder{
+					Webidentity: modConfig,
+				}.Build(),
+			}.Build())
+			if err := cfg.CreateDirectories(workdir); err != nil {
+				t.Fatalf("cfg.CreateDirectories(%q) failed: %v", workdir, err)
+			}
+
+			mod, err := newWithEngine(t.Context(), modConfig, cfg, engine.New(nil))
+			if err != nil {
+				t.Fatalf("newWithEngine() failed: %v", err)
+			}
+
+			gotServices, err := mod.Fingerprint(t.Context(), service)
+			if err != nil {
+				t.Fatalf("Fingerprint() returned unexpected error: %v", err)
+			}
+			if len(gotServices) != 1 {
+				t.Fatalf("len(Fingerprint()) = %d, want 1", len(gotServices))
+			}
+			if got := len(gotServices[0].GetServiceContext().GetWebServiceContext().GetCrawlResults()); got != len(pages) {
+				t.Errorf("Fingerprint() crawled %d pages, want %d", got, len(pages))
+			}
+
+			artifactsDir := filepath.Join(workdir, "artifacts", moduleName)
+			entries, err := os.ReadDir(artifactsDir)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("os.ReadDir(%q) failed: %v", artifactsDir, err)
+			}
+			if len(entries) != tc.wantArtifactsCount {
+				t.Errorf("Fingerprint() artifact count in %q = %d, want %d", artifactsDir, len(entries), tc.wantArtifactsCount)
+			}
+		})
+	}
+}

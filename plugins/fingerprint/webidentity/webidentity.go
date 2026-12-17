@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 
 	"github.com/google/goonami-scanner/common/clients/httpcrawler"
 	"github.com/google/goonami-scanner/core/config"
@@ -157,14 +158,14 @@ func (m *Module) probeCacheMaxBodyBytes() int64 {
 func (m *Module) crawl(ctx context.Context, crawler *httpcrawler.SimpleCrawler, run *runInfo, webroot string, httpCache *cache.Cache) error {
 	seeds := []string{webroot + "/"}
 
-	var bytesWritten int64
+	var bytesWritten atomic.Int64
 	callback := func(ctx context.Context, info *httpcrawler.PageInfo, resp *http.Response, content []byte) error {
 		if httpCache != nil {
 			httpCache.Put(http.MethodGet, info.URL, resp, content)
 		}
 		bytes, err := m.processPage(ctx, run, info, resp, content)
 		if err == nil { // success
-			bytesWritten += bytes
+			bytesWritten.Add(bytes)
 		}
 
 		return err
@@ -176,7 +177,7 @@ func (m *Module) crawl(ctx context.Context, crawler *httpcrawler.SimpleCrawler, 
 		return err
 	}
 
-	log.DebugContextf(ctx, log.DebugLevelService, "crawled %d pages (%d bytes written)", stats.TotalPagesCrawled, bytesWritten)
+	log.DebugContextf(ctx, log.DebugLevelService, "crawled %d pages (%d bytes written)", stats.TotalPagesCrawled, bytesWritten.Load())
 	return nil
 }
 
