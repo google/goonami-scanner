@@ -19,6 +19,7 @@ package webidentity
 import (
 	"context"
 	"maps"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -157,11 +158,13 @@ func identityToNewService(service *nspb.NetworkService, crawls []*wcpb.CrawlResu
 	return newService
 }
 
-// If a network service is identified by both a hostname and an IP address, split it into two
+// If a network service is identified by both a distinct hostname and IP address, split it into two
 // services, one for each endpoint, then reconcile results afterwards.
 func splitServiceByEndpoint(service *nspb.NetworkService) []*nspb.NetworkService {
 	endpoint := service.GetNetworkEndpoint()
-	if !endpoint.HasHostname() || !endpoint.HasIpAddress() {
+	hostname := strings.TrimSpace(endpoint.GetHostname().GetName())
+	ip := strings.TrimSpace(endpoint.GetIpAddress().GetAddress())
+	if hostname == "" || ip == "" || sameHostAndIP(hostname, ip) {
 		return []*nspb.NetworkService{service}
 	}
 
@@ -175,18 +178,29 @@ func splitServiceByEndpoint(service *nspb.NetworkService) []*nspb.NetworkService
 	hostService := proto.CloneOf(service)
 	hostService.SetNetworkEndpoint(npb.NetworkEndpoint_builder{
 		Type:     hostEpType,
-		Hostname: endpoint.GetHostname(),
-		Port:     endpoint.GetPort(),
+		Hostname: proto.CloneOf(endpoint.GetHostname()),
+		Port:     proto.CloneOf(endpoint.GetPort()),
 	}.Build())
 
 	ipService := proto.CloneOf(service)
 	ipService.SetNetworkEndpoint(npb.NetworkEndpoint_builder{
 		Type:      ipEpType,
-		IpAddress: endpoint.GetIpAddress(),
-		Port:      endpoint.GetPort(),
+		IpAddress: proto.CloneOf(endpoint.GetIpAddress()),
+		Port:      proto.CloneOf(endpoint.GetPort()),
 	}.Build())
 
 	return []*nspb.NetworkService{hostService, ipService}
+}
+
+func sameHostAndIP(hostname, ip string) bool {
+	h := strings.TrimSuffix(strings.TrimPrefix(hostname, "["), "]")
+	a := strings.TrimSuffix(strings.TrimPrefix(ip, "["), "]")
+	if strings.EqualFold(h, a) {
+		return true
+	}
+	hAddr, err1 := netip.ParseAddr(h)
+	aAddr, err2 := netip.ParseAddr(a)
+	return err1 == nil && err2 == nil && hAddr.Unmap() == aAddr.Unmap()
 }
 
 func reconcileServices(baseService *nspb.NetworkService, services []*nspb.NetworkService) []*nspb.NetworkService {
@@ -225,9 +239,17 @@ func areServicesIdentical(s1, s2 *nspb.NetworkService) bool {
 func crawlHashes(wsc *nspb.WebServiceContext) map[string]string {
 	hashes := make(map[string]string, len(wsc.GetCrawlResults()))
 	for _, r := range wsc.GetCrawlResults() {
-		hashes[extractPath(r.GetCrawlTarget().GetUrl())] = string(r.GetContent())
+		hashes[extractRequestTarget(r.GetCrawlTarget().GetUrl())] = string(r.GetContent())
 	}
 	return hashes
+}
+
+func extractRequestTarget(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	return u.RequestURI()
 }
 
 func extractPath(rawURL string) string {

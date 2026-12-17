@@ -846,6 +846,106 @@ func TestSplitServiceByEndpoint(t *testing.T) {
 				}.Build(),
 			},
 		},
+		{
+			name: "when_endpoint_has_empty_hostname_does_not_split",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV4,
+						Address:       "127.0.0.1",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "   "}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type: npb.NetworkEndpoint_IP_HOSTNAME,
+						IpAddress: npb.IpAddress_builder{
+							AddressFamily: npb.AddressFamily_IPV4,
+							Address:       "127.0.0.1",
+						}.Build(),
+						Hostname: npb.Hostname_builder{Name: "   "}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
+		{
+			name: "when_endpoint_has_empty_ip_does_not_split",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV4,
+						Address:       "",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type: npb.NetworkEndpoint_IP_HOSTNAME,
+						IpAddress: npb.IpAddress_builder{
+							AddressFamily: npb.AddressFamily_IPV4,
+							Address:       "",
+						}.Build(),
+						Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
+		{
+			name: "when_hostname_equals_ip_does_not_split",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV4,
+						Address:       "127.0.0.1",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "127.0.0.1"}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type: npb.NetworkEndpoint_IP_HOSTNAME,
+						IpAddress: npb.IpAddress_builder{
+							AddressFamily: npb.AddressFamily_IPV4,
+							Address:       "127.0.0.1",
+						}.Build(),
+						Hostname: npb.Hostname_builder{Name: "127.0.0.1"}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
+		{
+			name: "when_hostname_equals_bracketed_ipv6_does_not_split",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV6,
+						Address:       "2001:db8::1",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "[2001:0DB8::1]"}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type: npb.NetworkEndpoint_IP_HOSTNAME,
+						IpAddress: npb.IpAddress_builder{
+							AddressFamily: npb.AddressFamily_IPV6,
+							Address:       "2001:db8::1",
+						}.Build(),
+						Hostname: npb.Hostname_builder{Name: "[2001:0DB8::1]"}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -1691,6 +1791,148 @@ func TestFingerprintConcurrentCrawl(t *testing.T) {
 			}
 			if len(entries) != tc.wantArtifactsCount {
 				t.Errorf("Fingerprint() artifact count in %q = %d, want %d", artifactsDir, len(entries), tc.wantArtifactsCount)
+			}
+		})
+	}
+}
+
+func TestFingerprintEndpointDeduplication(t *testing.T) {
+	queryProbeFingerprints := []*fpb.WebFingerprint{
+		fpb.WebFingerprint_builder{
+			Info: fpb.FingerprintInfo_builder{Name: "probe-q", Software: "probe-q"}.Build(),
+			Steps: []*fpb.Step{
+				fpb.Step_builder{
+					Name: "q1",
+					Path: proto.String("/?manifest="),
+					Response: fpb.HttpResponse_builder{
+						StatusCodes: []int32{http.StatusOK},
+						ExpectAll: fpb.HttpResponse_ExpectAll_builder{
+							Conditions: []*fpb.HttpResponse_Expectation{
+								fpb.HttpResponse_Expectation_builder{Body: &fpb.HttpResponse_Body{}, Contains: "never-matches"}.Build(),
+							},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+				fpb.Step_builder{
+					Name: "q2",
+					Path: proto.String("/?feed=rss2"),
+					Response: fpb.HttpResponse_builder{
+						StatusCodes: []int32{http.StatusOK},
+						ExpectAll: fpb.HttpResponse_ExpectAll_builder{
+							Conditions: []*fpb.HttpResponse_Expectation{
+								fpb.HttpResponse_Expectation_builder{Body: &fpb.HttpResponse_Body{}, Contains: "never-matches"}.Build(),
+							},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+			Workflows: []*fpb.Workflow{
+				fpb.Workflow_builder{Steps: []string{"q1"}}.Build(),
+				fpb.Workflow_builder{Steps: []string{"q2"}}.Build(),
+			},
+		}.Build(),
+	}
+
+	tests := []struct {
+		name         string
+		maxRequests  int32
+		fingerprints []*fpb.WebFingerprint
+		handler      http.HandlerFunc
+		wantTypes    []npb.NetworkEndpoint_Type
+		iterations   int
+	}{
+		{
+			name:        "when_first_endpoint_hits_max_requests_crawls_second_endpoint_separately",
+			maxRequests: 2,
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				if r.URL.Path == "/" {
+					fmt.Fprintln(w, `<a href="/p1">1</a>`)
+					return
+				}
+				fmt.Fprintf(w, "page %s\n", r.URL.Path)
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_HOSTNAME_PORT},
+		},
+		{
+			name:         "when_query_string_active_probes_return_distinct_200_responses_reconciles_deterministically",
+			maxRequests:  10,
+			fingerprints: queryProbeFingerprints,
+			iterations:   10,
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				switch r.URL.RawQuery {
+				case "manifest=":
+					fmt.Fprintln(w, `{"name":"manifest"}`)
+				case "feed=rss2":
+					fmt.Fprintln(w, `<rss><channel></channel></rss>`)
+				default:
+					fmt.Fprintln(w, `<html><body>home</body></html>`)
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_HOSTNAME_PORT},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			iters := tc.iterations
+			if iters == 0 {
+				iters = 1
+			}
+			var compiled []*engine.CompiledFingerprint
+			for _, fp := range tc.fingerprints {
+				c, err := engine.CompileFingerprint(fp)
+				if err != nil {
+					t.Fatalf("engine.CompileFingerprint() failed: %v", err)
+				}
+				compiled = append(compiled, c)
+			}
+
+			for iter := range iters {
+				server := httptest.NewServer(tc.handler)
+				defer server.Close()
+
+				ip, port, _ := serverInfo(t, server)
+				modConfig := wfpb.WebIdentityFpConfig_builder{WriteHtmlToFile: proto.Bool(false)}.Build()
+				cfg := config.FromProto(cpb.Config_builder{
+					Clients: cpb.ClientsConfig_builder{
+						HttpCrawler: hcpb.HttpCrawlerClientConfig_builder{
+							MaxConcurrency: proto.Int32(3),
+							MaxDepth:       proto.Int32(1),
+							MaxRequests:    proto.Int32(tc.maxRequests),
+						}.Build(),
+					}.Build(),
+					Plugins: cpb.PluginsConfig_builder{
+						Webidentity: modConfig,
+					}.Build(),
+				}.Build())
+
+				mod, err := newWithEngine(t.Context(), modConfig, cfg, engine.New(compiled))
+				if err != nil {
+					t.Fatalf("newWithEngine() failed: %v", err)
+				}
+
+				service := nspb.NetworkService_builder{
+					NetworkEndpoint:      buildTestEndpoint(npb.NetworkEndpoint_IP_HOSTNAME_PORT, ip, port),
+					SupportedHttpMethods: []string{"GET"},
+				}.Build()
+
+				got, err := mod.Fingerprint(t.Context(), service)
+				if err != nil {
+					t.Fatalf("iter %d: Fingerprint() unexpected error: %v", iter, err)
+				}
+
+				var gotTypes []npb.NetworkEndpoint_Type
+				for _, svc := range got {
+					gotTypes = append(gotTypes, svc.GetNetworkEndpoint().GetType())
+				}
+				slices.Sort(gotTypes)
+				wantTypes := slices.Clone(tc.wantTypes)
+				slices.Sort(wantTypes)
+				if diff := cmp.Diff(wantTypes, gotTypes); diff != "" {
+					t.Errorf("iter %d: Fingerprint() endpoint types diff (-want +got):\n%s", iter, diff)
+				}
 			}
 		})
 	}

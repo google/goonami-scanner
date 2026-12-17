@@ -101,14 +101,13 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 	}
 
 	ctx = log.ContextForModuleAndService(ctx, moduleName, service)
-	crawler := httpcrawler.NewSimpleCrawler(ctx, m.coreConfig)
 	var allServices []*nspb.NetworkService
 	var allIdentifications []*identifiedApp
 	for _, epService := range splitServiceByEndpoint(service) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		services, apps, err := m.fingerprintEndpoint(ctx, crawler, epService)
+		services, apps, err := m.fingerprintEndpoint(ctx, epService)
 		if err != nil {
 			return nil, err
 		}
@@ -126,12 +125,15 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 	return reconciled, nil
 }
 
-func (m *Module) fingerprintEndpoint(ctx context.Context, crawler *httpcrawler.SimpleCrawler, service *nspb.NetworkService) ([]*nspb.NetworkService, []*identifiedApp, error) {
+func (m *Module) fingerprintEndpoint(ctx context.Context, service *nspb.NetworkService) ([]*nspb.NetworkService, []*identifiedApp, error) {
 	webroot, err := netservice.BuildWebRoot(service)
 	if err != nil {
 		return nil, nil, err
 	}
 
+	// Scope the crawler per split endpoint so the first endpoint cannot exhaust
+	// max_requests before the second endpoint is crawled and reconciled.
+	crawler := httpcrawler.NewSimpleCrawler(ctx, m.coreConfig)
 	run := &runInfo{
 		crawlResults: make(map[string]*wcpb.CrawlResult),
 	}
