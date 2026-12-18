@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -95,6 +96,12 @@ func (d *TemplatedDetector) Validate() error {
 				return fmt.Errorf("%w: %q", actions.ErrActionNotFound, cleanupName)
 			}
 		}
+
+		if httpReq := action.GetHttpRequest(); httpReq != nil && httpReq.GetResponse() != nil {
+			if err := validateHTTPExpectations(name, httpReq.GetResponse()); err != nil {
+				return err
+			}
+		}
 	}
 
 	for _, workflow := range d.proto.GetWorkflows() {
@@ -113,6 +120,27 @@ func (d *TemplatedDetector) Validate() error {
 		}
 	}
 
+	return nil
+}
+
+func validateHTTPExpectations(actionName string, resp *tpb.HttpAction_HttpResponse) error {
+	var conditions []*tpb.HttpAction_HttpResponse_Expectation
+	conditions = append(conditions, resp.GetExpectAll().GetConditions()...)
+	conditions = append(conditions, resp.GetExpectAny().GetConditions()...)
+
+	for _, cond := range conditions {
+		if !cond.HasBody() && !cond.HasHeader() {
+			return fmt.Errorf("%w: %q: invalid expectation %q", actions.ErrInvalidAction, actionName, cond)
+		}
+		if cond.GetContains() != "" && cond.GetRegexp() != "" {
+			return fmt.Errorf("%w: %q: expectation cannot set both contains and regexp", actions.ErrInvalidAction, actionName)
+		}
+		if pattern := cond.GetRegexp(); pattern != "" && !environment.HasVariables(pattern) {
+			if _, err := regexp.Compile(pattern); err != nil {
+				return fmt.Errorf("%w: %q: invalid expectation regexp %q: %v", actions.ErrInvalidAction, actionName, pattern, err)
+			}
+		}
+	}
 	return nil
 }
 
