@@ -45,7 +45,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
@@ -185,12 +184,12 @@ type detectionEvidence struct {
 
 // Detect probes web services for the GitLab CI/CD Onigmo integer overflow (CVE-2026-97229)
 // using a non-destructive two-probe regex compilation differential.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !netservice.IsWebService(service) {
+	if !service.IsWebService() {
 		return nil, nil
 	}
 
@@ -227,12 +226,12 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 	return nil, nil
 }
 
-func candidateWebRoots(service *nspb.NetworkService, opts *goohttp.ClientOptions) ([]string, error) {
-	roots, err := netservice.BuildAllWebRoots(service)
+func candidateWebRoots(service *netservice.NetworkService, opts *goohttp.ClientOptions) ([]string, error) {
+	roots, err := service.BuildAllWebRoots()
 	if err != nil {
 		return nil, err
 	}
-	rawAppRoot := strings.TrimSpace(service.GetServiceContext().GetWebServiceContext().GetApplicationRoot())
+	rawAppRoot := strings.TrimSpace(service.ApplicationRoot())
 	appRoot := strings.Trim(rawAppRoot, "/")
 	hasSubpath := false
 	if appRoot != "" && isValidRelativePath(appRoot) {
@@ -1074,7 +1073,7 @@ func sanitizeErrorDetail(raw string) string {
 	return truncateWithEllipsis(strings.TrimSpace(b.String()), maxErrorDetailLength)
 }
 
-func (m *Module) buildDetectionReport(service *nspb.NetworkService, baseURL string, evidence *detectionEvidence) *dpb.DetectionReportList {
+func (m *Module) buildDetectionReport(service *netservice.NetworkService, baseURL string, evidence *detectionEvidence) *dpb.DetectionReportList {
 	vuln := baseVulnerability()
 	detail := fmt.Sprintf(
 		"Verified GitLab CVE-2026-97229 Onigmo 32-bit quantifier length overflow on %s/%s/-/ci/lint (mode=%s): %s",
@@ -1094,9 +1093,9 @@ func (m *Module) buildDetectionReport(service *nspb.NetworkService, baseURL stri
 
 	report := dpb.DetectionReport_builder{
 		TargetInfo: rpb.TargetInfo_builder{
-			NetworkEndpoints: []*npb.NetworkEndpoint{service.GetNetworkEndpoint()},
+			NetworkEndpoints: []*npb.NetworkEndpoint{service.Proto().GetNetworkEndpoint()},
 		}.Build(),
-		NetworkService:     service,
+		NetworkService:     service.Proto(),
 		DetectionTimestamp: tspb.New(m.nowFn()),
 		DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 		Vulnerability:      vuln,

@@ -19,7 +19,8 @@ package bruteforce
 import (
 	"context"
 
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	"github.com/google/goonami-scanner/core/net/netservice"
+
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -34,7 +35,7 @@ type Handler interface {
 	// protocol or application before attempting credential brute-forcing.
 	// Returning (false, nil) indicates the service does not match and brute-forcing
 	// should be skipped without error.
-	Fingerprint(ctx context.Context, service *nspb.NetworkService) (bool, error)
+	Fingerprint(ctx context.Context, service *netservice.NetworkService) (bool, error)
 
 	// NewWorker returns a Worker for testing credentials in a single goroutine.
 	// Stateless handlers may return themselves if they implement Worker.
@@ -63,5 +64,5 @@ type BatchHandler interface {
 	// Returning an error wrapping ErrStopBruteForce stops cleanly and returns
 	// any valid credentials returned alongside the error without failing the
 	// detector module.
-	TestCredentials(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error)
+	TestCredentials(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error)
 }

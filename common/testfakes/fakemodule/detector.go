@@ -23,17 +23,17 @@ import (
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netservice"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 // FakeDetectFn is the function that overrides the Detect() of the fake detector.
-type FakeDetectFn func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error)
+type FakeDetectFn func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error)
 
 // FakeDetectFnNoFindings is a fake Detect function that does nothing.
-func FakeDetectFnNoFindings(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func FakeDetectFnNoFindings(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	return nil, nil
 }
 
@@ -41,7 +41,7 @@ func FakeDetectFnNoFindings(ctx context.Context, svc *nspb.NetworkService) (*dpb
 var ErrFakeDetectGeneric = errors.New("generic fake detection error")
 
 // FakeDetectFnErrors is a fake fingerprinting function that errors out.
-func FakeDetectFnErrors(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func FakeDetectFnErrors(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	return nil, ErrFakeDetectGeneric
 }
 
@@ -60,7 +60,7 @@ func (m *FakeVulnDetector) Advisories() []*vulnpb.Vulnerability {
 }
 
 // Detect returns a detection report for the given network service.
-func (m *FakeVulnDetector) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *FakeVulnDetector) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	m.mut.Lock()
 	m.scanCalls++
 	m.mut.Unlock()

@@ -33,6 +33,7 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakecallbackserver"
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -148,13 +149,13 @@ func TestTemplatedDetector_Detect(t *testing.T) {
 		}
 	})
 
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
 			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name          string
@@ -353,18 +354,18 @@ func TestLoadPluginsFromFS_InvalidPluginReturnsError(t *testing.T) {
 func TestTemplatedDetector_Detect_NonWebService(t *testing.T) {
 	tests := []struct {
 		name    string
-		service *nspb.NetworkService
+		service *netservice.NetworkService
 		proto   *tpb.TemplatedPlugin
 	}{
 		{
 			name: "when_non_web_service_returns_no_findings",
-			service: nspb.NetworkService_builder{
+			service: netservice.FromProto(nspb.NetworkService_builder{
 				NetworkEndpoint: npb.NetworkEndpoint_builder{
 					Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
 					Port:     npb.Port_builder{PortNumber: 1234}.Build(),
 				}.Build(),
 				// No SupportedHttpMethods makes it a non-web service
-			}.Build(),
+			}.Build()),
 			proto: loadProto(t, "testdata/non_web_service.textproto"),
 		},
 	}
@@ -416,13 +417,13 @@ func TestTemplatedDetector_DetectForPhase(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
 			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name            string

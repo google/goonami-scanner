@@ -27,6 +27,7 @@ import (
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/engine"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
 	"google.golang.org/protobuf/proto"
@@ -64,7 +65,7 @@ func newTestServer(pages map[string]string) *httptest.Server {
 	return newHostAwareTestServer(pages, pages)
 }
 
-func serverInfo(t *testing.T, server *httptest.Server) (string, uint32, *nspb.NetworkService) {
+func serverInfo(t *testing.T, server *httptest.Server) (string, uint32, *netservice.NetworkService) {
 	t.Helper()
 
 	hostname, portStr, err := net.SplitHostPort(server.Listener.Addr().String())
@@ -78,10 +79,10 @@ func serverInfo(t *testing.T, server *httptest.Server) (string, uint32, *nspb.Ne
 	}
 
 	port := uint32(p)
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint:      buildTestEndpoint(npb.NetworkEndpoint_IP_PORT, hostname, port),
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 
 	return hostname, port, service
 }

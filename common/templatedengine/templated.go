@@ -38,7 +38,6 @@ import (
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -149,7 +148,7 @@ func (d *TemplatedDetector) Advisories() []*vulnpb.Vulnerability {
 }
 
 // Detect performs the vulnerability detection.
-func (d *TemplatedDetector) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (d *TemplatedDetector) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	reports, err := d.DetectWithVariables(ctx, service, nil)
 	if err != nil {
 		// Note: action failures are ignored as they generally indicate no vulnerability.
@@ -175,7 +174,7 @@ func (d *TemplatedDetector) Detect(ctx context.Context, service *nspb.NetworkSer
 // extraVars are injected into the environment before evaluating the workflow variables.
 //
 // Caller is responsible for handling errors.
-func (d *TemplatedDetector) DetectWithVariables(ctx context.Context, service *nspb.NetworkService, extraVars map[string]string) (*dpb.DetectionReportList, error) {
+func (d *TemplatedDetector) DetectWithVariables(ctx context.Context, service *netservice.NetworkService, extraVars map[string]string) (*dpb.DetectionReportList, error) {
 	return d.DetectForPhase(ctx, service, tpb.PluginAction_ACTION_PHASE_UNDEFINED, extraVars)
 }
 
@@ -186,7 +185,7 @@ func (d *TemplatedDetector) DetectWithVariables(ctx context.Context, service *ns
 // extraVars are injected into the environment before evaluating the workflow variables.
 //
 // Caller is responsible for handling errors.
-func (d *TemplatedDetector) DetectForPhase(ctx context.Context, service *nspb.NetworkService, targetPhase tpb.PluginAction_ActionPhase, extraVars map[string]string) (*dpb.DetectionReportList, error) {
+func (d *TemplatedDetector) DetectForPhase(ctx context.Context, service *netservice.NetworkService, targetPhase tpb.PluginAction_ActionPhase, extraVars map[string]string) (*dpb.DetectionReportList, error) {
 	for _, workflow := range d.proto.GetWorkflows() {
 		if !d.workflowMeetsConditions(ctx, workflow) {
 			continue
@@ -223,8 +222,8 @@ func (d *TemplatedDetector) getRunnerForAction(action *tpb.PluginAction) actions
 	return nil
 }
 
-func (d *TemplatedDetector) dispatchAction(ctx context.Context, service *nspb.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
-	if action.GetHttpRequest() != nil && !netservice.IsWebService(service) {
+func (d *TemplatedDetector) dispatchAction(ctx context.Context, service *netservice.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
+	if action.GetHttpRequest() != nil && !service.IsWebService() {
 		return fmt.Errorf("%w: action %q requires an HTTP service", actions.ErrActionFailed, action.GetName())
 	}
 
@@ -236,7 +235,7 @@ func (d *TemplatedDetector) dispatchAction(ctx context.Context, service *nspb.Ne
 	return runner.Run(ctx, service, action, env)
 }
 
-func (d *TemplatedDetector) runWorkflowForService(ctx context.Context, service *nspb.NetworkService, workflow *tpb.PluginWorkflow, targetPhase tpb.PluginAction_ActionPhase, extraVars map[string]string) (*dpb.DetectionReportList, error) {
+func (d *TemplatedDetector) runWorkflowForService(ctx context.Context, service *netservice.NetworkService, workflow *tpb.PluginWorkflow, targetPhase tpb.PluginAction_ActionPhase, extraVars map[string]string) (*dpb.DetectionReportList, error) {
 	env := environment.New(d.cfg)
 	if err := env.InitializeFor(ctx, service); err != nil {
 		return nil, err
@@ -286,7 +285,7 @@ func (d *TemplatedDetector) runWorkflowForService(ctx context.Context, service *
 	return dpb.DetectionReportList_builder{
 		DetectionReports: []*dpb.DetectionReport{
 			dpb.DetectionReport_builder{
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      d.proto.GetFinding(),
@@ -296,7 +295,7 @@ func (d *TemplatedDetector) runWorkflowForService(ctx context.Context, service *
 }
 
 // runActionFromName executes an action by name and returns its associated cleanup actions and any error encountered.
-func (d *TemplatedDetector) runActionFromName(ctx context.Context, service *nspb.NetworkService, actionName string, env *environment.Environment) ([]string, error) {
+func (d *TemplatedDetector) runActionFromName(ctx context.Context, service *netservice.NetworkService, actionName string, env *environment.Environment) ([]string, error) {
 	action, ok := d.knownActions[actionName]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", actions.ErrActionNotFound, actionName)

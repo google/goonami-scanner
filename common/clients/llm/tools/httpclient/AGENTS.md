@@ -55,14 +55,13 @@ import (
   "google.golang.org/adk/v2/tool"
   "github.com/google/goonami-scanner/common/clients/llm/tools/httpclient"
   "github.com/google/goonami-scanner/core/config"
-
-  nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+  "github.com/google/goonami-scanner/core/net/netservice"
 )
 
 func newProbeAgent(
     cfg *config.Config,
     mdl model.LLM,
-    service *nspb.NetworkService,
+    service *netservice.NetworkService,
 ) (agent.Agent, error) {
   httpTool, err := httpclient.New(cfg, service)
   if err != nil {

@@ -31,8 +31,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 
-	networkpb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	networkservicepb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vulnerabilitypb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -112,18 +110,21 @@ func (h *Handler) Vulnerability() *vulnerabilitypb.Vulnerability {
 
 // Fingerprint verifies whether the target network service is a MySQL server that
 // supports password authentication before attempting credential brute-forcing.
-func (h *Handler) Fingerprint(ctx context.Context, service *networkservicepb.NetworkService) (bool, error) {
+func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkService) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if netservice.IsWebService(service) {
+	if service.IsWebService() {
 		return false, nil
 	}
-	if proto := service.GetTransportProtocol(); proto != networkpb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != networkpb.TransportProtocol_TCP {
+	if service == nil {
+		return false, netendpoint.ErrEndpointMissingAddress
+	}
+	if !service.IsTCP() {
 		return false, nil
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint())
+	addr, err := service.URIAuthority()
 	if err != nil {
 		return false, err
 	}
@@ -145,12 +146,12 @@ func (h *Handler) Fingerprint(ctx context.Context, service *networkservicepb.Net
 
 // TestCredential attempts to authenticate against the MySQL service using the
 // provided credential.
-func (h *Handler) TestCredential(ctx context.Context, service *networkservicepb.NetworkService, cred bruteforce.Credential) (bool, error) {
+func (h *Handler) TestCredential(ctx context.Context, service *netservice.NetworkService, cred bruteforce.Credential) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint())
+	addr, err := service.URIAuthority()
 	if err != nil {
 		return false, err
 	}

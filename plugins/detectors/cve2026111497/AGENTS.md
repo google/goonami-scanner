@@ -14,7 +14,8 @@ execution).
 -   **`(*Module).Advisories`**: Returns the static base vulnerability advisory
     (`GOOGLE` / `CVE-2026-111497`, related `CVE` / `CVE-2026-111497`,
     `Severity_CRITICAL`) supported by the detector.
--   **`(*Module).Detect(ctx context.Context, service *nspb.NetworkService)`**:
+-   **`(*Module).Detect(ctx context.Context, service
+    *netservice.NetworkService)`**:
     Verifies whether the target web service automatically decompresses
     `Content-Encoding: br` request bodies using an unpatched Google Brotli
     decoder (versions `1.0.3` through `1.0.9`, `1.1.0`, or `1.2.0`) via a

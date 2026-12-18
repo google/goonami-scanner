@@ -39,7 +39,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
@@ -177,28 +176,27 @@ func baseVulnerability() *vpb.Vulnerability {
 }
 
 // Detect probes the target network service for CVE-2022-41137.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	if netservice.IsWebService(service) {
+	if service == nil {
+		return nil, netendpoint.ErrEndpointMissingAddress
+	}
+	if service.IsWebService() || !service.IsTCP() {
 		return nil, nil
 	}
 
-	if proto := service.GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
-		return nil, nil
-	}
-
-	addr, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint())
+	addr, err := service.URIAuthority()
 	if err != nil {
 		return nil, err
 	}
 
 	client := &thriftClient{
 		addr:    addr,
-		useTLS:  netservice.HasTLS(service),
+		useTLS:  service.HasTLS(),
 		timeout: m.timeout,
 	}
 	metaMsg, vulnerable, err := client.probeTarget(ctx)
@@ -540,7 +538,7 @@ func readStringListReply(r io.Reader, wantMethod string, wantSeqID uint32) ([]st
 	return items, nil
 }
 
-func buildDetectionReport(service *nspb.NetworkService, metaExceptionMsg string) *dpb.DetectionReportList {
+func buildDetectionReport(service *netservice.NetworkService, metaExceptionMsg string) *dpb.DetectionReportList {
 	vuln := baseVulnerability()
 	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
 		vpb.AdditionalDetail_builder{
@@ -556,10 +554,10 @@ func buildDetectionReport(service *nspb.NetworkService, metaExceptionMsg string)
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

@@ -13,7 +13,8 @@ OAuth2 token proxy authentication bypass).
 -   **`(*Module).Advisories`**: Returns the static base vulnerability advisory
     (`GOOGLE` / `GHSA-cfvg-5q96-8mhm`, related `GHSA` / `GHSA-cfvg-5q96-8mhm`,
     `Severity_CRITICAL`) supported by the detector.
--   **`(*Module).Detect(ctx context.Context, service *nspb.NetworkService)`**:
+-   **`(*Module).Detect(ctx context.Context, service
+    *netservice.NetworkService)`**:
     Probes web services (`netservice.IsWebService(service)`) port-agnostically
     by reading `/js/oidc-oauth/bootstrap.js`, testing `client_credentials`
     token minting at `/js/oidc-oauth/token-endpoint/:id`, validating JWS

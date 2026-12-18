@@ -38,6 +38,7 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
@@ -629,7 +630,7 @@ func newFakeGitLabServer(t *testing.T, useTLS bool, opts fakeGitLabOptions) (*ht
 	return srv, state
 }
 
-func newWebServiceForServer(t *testing.T, srv *httptest.Server, serviceName string, httpMethods, sslVersions []string, appRoot string) *nspb.NetworkService {
+func newWebServiceForServer(t *testing.T, srv *httptest.Server, serviceName string, httpMethods, sslVersions []string, appRoot string) *netservice.NetworkService {
 	t.Helper()
 	host, portStr, err := net.SplitHostPort(srv.Listener.Addr().String())
 	if err != nil {
@@ -662,10 +663,10 @@ func newWebServiceForServer(t *testing.T, srv *httptest.Server, serviceName stri
 			}.Build(),
 		}.Build()
 	}
-	return builder.Build()
+	return netservice.FromProto(builder.Build())
 }
 
-func wantVerifiedReport(service *nspb.NetworkService, fixedTime time.Time, baseURL, projectPath, authMode string) *dpb.DetectionReportList {
+func wantVerifiedReport(service *netservice.NetworkService, fixedTime time.Time, baseURL, projectPath, authMode string) *dpb.DetectionReportList {
 	vuln := baseVulnerability()
 	detail := fmt.Sprintf(
 		"Verified GitLab CVE-2026-97229 Onigmo 32-bit quantifier length overflow on %s/%s/-/ci/lint (mode=%s): %s",
@@ -686,9 +687,9 @@ func wantVerifiedReport(service *nspb.NetworkService, fixedTime time.Time, baseU
 		DetectionReports: []*dpb.DetectionReport{
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{service.GetNetworkEndpoint()},
+					NetworkEndpoints: []*npb.NetworkEndpoint{service.Proto().GetNetworkEndpoint()},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.New(fixedTime),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,
@@ -947,15 +948,16 @@ func TestDetect_ServiceFilteringAndRootSelection(t *testing.T) {
 				},
 			})
 
-			var svc *nspb.NetworkService
+			var svc *netservice.NetworkService
 			if !tc.nilService {
 				svc = newWebServiceForServer(t, srv, tc.serviceName, tc.httpMethods, tc.sslVersions, tc.appRoot)
 				if tc.duplicateHostnameAndIP {
-					ep := svc.GetNetworkEndpoint()
+					ep := svc.Proto().GetNetworkEndpoint()
 					ep.SetType(npb.NetworkEndpoint_IP_HOSTNAME_PORT)
 					ep.SetHostname(npb.Hostname_builder{
 						Name: ep.GetIpAddress().GetAddress(),
 					}.Build())
+					svc.SetEndpoint(ep)
 				}
 			}
 
@@ -1777,16 +1779,16 @@ func TestDetect_NegativesEdgeCasesAndTokenVariants(t *testing.T) {
 }
 
 func TestDetect_EndpointAndClientErrors(t *testing.T) {
-	missingAddrSvc := nspb.NetworkService_builder{
+	missingAddrSvc := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:          "http",
 		SupportedHttpMethods: []string{"GET"},
 		NetworkEndpoint:      &npb.NetworkEndpoint{},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name        string
 		cfg         *config.Config
-		svc         *nspb.NetworkService
+		svc         *netservice.NetworkService
 		wantMissing bool
 	}{
 		{
@@ -1890,9 +1892,10 @@ func TestDetect_IPHostnamePortEarlyStopAndFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, state := newFakeGitLabServer(t, false, tc.opts)
 			svc := newWebServiceForServer(t, srv, "http", []string{"GET", "POST"}, nil, "")
-			ep := svc.GetNetworkEndpoint()
+			ep := svc.Proto().GetNetworkEndpoint()
 			ep.SetType(npb.NetworkEndpoint_IP_HOSTNAME_PORT)
 			ep.SetHostname(npb.Hostname_builder{Name: "localhost"}.Build())
+			svc.SetEndpoint(ep)
 
 			det, err := New(t.Context(), config.Default())
 			if err != nil {

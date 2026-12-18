@@ -32,7 +32,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
 
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -87,7 +86,7 @@ func Load(ctx context.Context, path string) *Index {
 }
 
 // Add a new entry to the index and immediately saves it and its strategy to disk.
-func (idx *Index) Add(ctx context.Context, cfg *config.Config, service *nspb.NetworkService, path string, strategy []byte) error {
+func (idx *Index) Add(ctx context.Context, cfg *config.Config, service *netservice.NetworkService, path string, strategy []byte) error {
 	if idx == nil || idx.indexpath == "" {
 		return nil
 	}
@@ -119,7 +118,7 @@ func (idx *Index) Add(ctx context.Context, cfg *config.Config, service *nspb.Net
 }
 
 // FindForService attempts to find a cached strategy for the service.
-func (idx *Index) FindForService(ctx context.Context, cfg *config.Config, service *nspb.NetworkService) ([]byte, bool) {
+func (idx *Index) FindForService(ctx context.Context, cfg *config.Config, service *netservice.NetworkService) ([]byte, bool) {
 	log.DebugContextf(ctx, log.DebugLevelRequest, "checking cache for service")
 	if idx == nil || idx.indexpath == "" {
 		return nil, false
@@ -142,8 +141,8 @@ func (idx *Index) FindForService(ctx context.Context, cfg *config.Config, servic
 		// First, we try to reuse the crawl results as much as possible.
 		// There are two possible cases here: either the result exists and has the same hash (this is
 		// cache hit) or it exists but has a different hash (then we do not want to process it further).
-		if netservice.WasCrawled(service, path) {
-			content, contentType, ok := netservice.GetCrawlContent(service, path)
+		if service.WasCrawled(path) {
+			content, contentType, ok := service.GetCrawlContent(path)
 
 			if !ok || contentType != wcpb.CrawlContentType_CONTENT_TYPE_HASH {
 				continue
@@ -207,12 +206,12 @@ func (idx *Index) saveStrategy(hash string, strategy []byte) error {
 	return os.WriteFile(path, strategy, 0644)
 }
 
-func fetchAndHashPage(ctx context.Context, cfg *config.Config, client goohttp.Client, service *nspb.NetworkService, path string) (string, error) {
+func fetchAndHashPage(ctx context.Context, cfg *config.Config, client goohttp.Client, service *netservice.NetworkService, path string) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
 
-	webroot, err := netservice.BuildWebRoot(service)
+	webroot, err := service.BuildWebRoot()
 	if err != nil {
 		return "", err
 	}

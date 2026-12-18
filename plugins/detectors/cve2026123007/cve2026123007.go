@@ -40,7 +40,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
@@ -130,7 +129,7 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect checks whether service terminates HTTP/2 with an unpatched NGINX
 // ngx_http_v2 flow-control window validator vulnerable to CVE-2026-123007.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -147,18 +146,17 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 		return nil, nil
 	}
 
-	endpoint := service.GetNetworkEndpoint()
-	port := endpoint.GetPort().GetPortNumber()
+	port := service.Port()
 	if port == 0 || port > 65535 {
 		return nil, nil
 	}
 
-	// Rely on fp/sslsupport (netservice.HasTLS) to pick TLS h2 vs cleartext h2c.
+	// Rely on fp/sslsupport (service.HasTLS) to pick TLS h2 vs cleartext h2c.
 	mode := transportH2C
-	if netservice.HasTLS(service) {
+	if service.HasTLS() {
 		mode = transportH2TLS
 	}
-	target, ok := buildProbeTarget(mode, opts.AllowedAuthorities, endpoint, port)
+	target, ok := buildProbeTarget(mode, opts.AllowedAuthorities, service.Hostname(), port)
 	if !ok {
 		return nil, nil
 	}
@@ -179,19 +177,15 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 	return m.buildDetectionReport(service, ev), nil
 }
 
-func isSupportedService(service *nspb.NetworkService) bool {
+func isSupportedService(service *netservice.NetworkService) bool {
 	// Allow UNSPECIFIED because ps/noop and ps/httpscan leave TransportProtocol unset.
-	tp := service.GetTransportProtocol()
-	if tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && tp != npb.TransportProtocol_TCP {
-		return false
-	}
-	return netservice.IsWebService(service)
+	return service.IsTCP() && service.IsWebService()
 }
 
-func crawledCandidatePaths(service *nspb.NetworkService, baseURL *url.URL, opts *goohttp.ClientOptions, limit int) []string {
+func crawledCandidatePaths(service *netservice.NetworkService, baseURL *url.URL, opts *goohttp.ClientOptions, limit int) []string {
 	var paths []string
 	seen := map[string]bool{"/": true}
-	for _, cr := range service.GetServiceContext().GetWebServiceContext().GetCrawlResults() {
+	for _, cr := range service.CrawlResults() {
 		p, ok := extractSafeLocalPath(cr.GetCrawlTarget().GetUrl(), baseURL, opts)
 		if !ok || seen[p] || !hasStaticAssetExtension(p) {
 			continue
@@ -215,7 +209,7 @@ func hasStaticAssetExtension(p string) bool {
 	return false
 }
 
-func (m *Module) buildDetectionReport(service *nspb.NetworkService, ev *probeMatch) *dpb.DetectionReportList {
+func (m *Module) buildDetectionReport(service *netservice.NetworkService, ev *probeMatch) *dpb.DetectionReportList {
 	detailText := fmt.Sprintf(
 		"Verified unpatched NGINX ngx_http_v2 flow-control window validation over HTTP/2 (%s) at %s://%s%s "+
 			"(settings_len=%d, max_concurrent_streams=%d, static_body_bytes=%d, burst_streams=%d, tail_refused_streams=%d, "+
@@ -246,9 +240,9 @@ func (m *Module) buildDetectionReport(service *nspb.NetworkService, ev *probeMat
 		DetectionReports: []*dpb.DetectionReport{
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{service.GetNetworkEndpoint()},
+					NetworkEndpoints: []*npb.NetworkEndpoint{service.Proto().GetNetworkEndpoint()},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.New(m.nowFn()),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

@@ -30,6 +30,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 
 	drpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
@@ -604,7 +605,7 @@ func TestFingerprint(t *testing.T) {
 				cancel()
 			}
 
-			got, err := h.Fingerprint(ctx, svc)
+			got, err := h.Fingerprint(ctx, netservice.FromProto(svc))
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("Fingerprint() error = %v, wantErr %v", err, tc.wantErr)
 			}
@@ -613,6 +614,21 @@ func TestFingerprint(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("when_service_is_nil_returns_false", func(t *testing.T) {
+		fakeClient := fakencrack.New(&ncrackclient.OutputNormal{}, nil)
+		h, err := NewHandlerWithClient(fakeClient, "ftp")
+		if err != nil {
+			t.Fatalf("NewHandlerWithClient(\"ftp\") unexpected error: %v", err)
+		}
+		got, err := h.Fingerprint(t.Context(), nil)
+		if err != nil {
+			t.Fatalf("Fingerprint(nil) unexpected error: %v", err)
+		}
+		if got {
+			t.Errorf("Fingerprint(nil) = true, want false")
+		}
+	})
 }
 
 func TestTestCredential(t *testing.T) {
@@ -715,7 +731,7 @@ func TestTestCredential(t *testing.T) {
 				cancel()
 			}
 
-			gotOK, err := worker.TestCredential(ctx, svc, tc.cred)
+			gotOK, err := worker.TestCredential(ctx, netservice.FromProto(svc), tc.cred)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("TestCredential() error = %v, want errors.Is(_, %v)", err, tc.wantErr)
@@ -863,7 +879,7 @@ func TestDetectorDetect(t *testing.T) {
 			}
 
 			svc := makeTestService(t, tc.serviceName, 6379, npb.TransportProtocol_TCP)
-			reports, err := det.Detect(t.Context(), svc)
+			reports, err := det.Detect(t.Context(), netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}

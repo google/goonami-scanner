@@ -16,7 +16,7 @@ between actions.
 -   **`Environment.InitializeFor`**: `InitializeFor(ctx, service)` populates the
     workflow start timestamp (`VarUtilTimestamp`), target endpoint metadata
     (`VarNetService*`), and—when configured and enabled—per-run callback server
-    parameters (`VarCallback*`) from a `*nspb.NetworkService`.
+    parameters (`VarCallback*`) from a `*netservice.NetworkService`.
 -   **`Environment.Set` and `Environment.Get`**: `Set(key, value)` writes or
     overwrites a variable in the environment, and `Get(key)` returns its value
     along with a boolean presence indicator.
@@ -55,13 +55,13 @@ import (
 
   "github.com/google/goonami-scanner/common/templatedengine/environment"
   "github.com/google/goonami-scanner/core/config"
-  nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+  "github.com/google/goonami-scanner/core/net/netservice"
 )
 
 func prepareTargetURL(
     ctx context.Context,
     cfg *config.Config,
-    service *nspb.NetworkService,
+    service *netservice.NetworkService,
     respBody string,
 ) (string, error) {
   env := environment.New(cfg)

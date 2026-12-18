@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
@@ -71,9 +72,10 @@ func TestFakeFingerprinterFingerprint(t *testing.T) {
 	}{
 		{
 			name: "when_fingerprinting_succeeds_returns_modified_service",
-			scanFn: func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-				svc.SetServiceName("modified")
-				return []*nspb.NetworkService{svc}, nil
+			scanFn: func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+				pb := svc.Proto()
+				pb.SetServiceName("modified")
+				return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
 			},
 			wantSvc: nspb.NetworkService_builder{
 				ServiceName: "modified",
@@ -81,7 +83,7 @@ func TestFakeFingerprinterFingerprint(t *testing.T) {
 		},
 		{
 			name: "when_fingerprinting_errors_it_propagates_error",
-			scanFn: func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+			scanFn: func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 				return nil, ErrFakeFingerprintGeneric
 			},
 			wantErr: ErrFakeFingerprintGeneric,
@@ -94,7 +96,7 @@ func TestFakeFingerprinterFingerprint(t *testing.T) {
 			svc := nspb.NetworkService_builder{
 				ServiceName: "original",
 			}.Build()
-			gotServices, err := fake.Fingerprint(t.Context(), svc)
+			gotServices, err := fake.Fingerprint(t.Context(), netservice.FromProto(svc))
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Fingerprint() error = %v, want %v", err, tc.wantErr)
 			}
@@ -111,7 +113,7 @@ func TestFakeFingerprinterFingerprint(t *testing.T) {
 				t.Errorf("Fingerprint() call count = %d, want 1", fake.CountCalls())
 			}
 
-			got := gotServices[0]
+			got := gotServices[0].Proto()
 			if diff := cmp.Diff(tc.wantSvc, got, protocmp.Transform()); diff != "" {
 				t.Errorf("Fingerprint() service diff (-want +got):\n%s", diff)
 			}
