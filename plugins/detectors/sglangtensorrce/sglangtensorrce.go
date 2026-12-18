@@ -46,7 +46,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
@@ -124,13 +123,13 @@ func baseVulnerability() *vpb.Vulnerability {
 // Note: This detector intentionally does not open a weight-update session via
 // POST /begin_weight_update because begin_weight_update mutates in-place
 // quantized model weights and engine session state on live serving workers.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	if proto := service.GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
+	if proto := service.Proto().GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
 		return nil, nil
 	}
 	if !netservice.IsWebService(service) {
@@ -219,7 +218,7 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 	return buildDetectionReport(service, endpointURL, modelPath, tpSize), nil
 }
 
-func buildWebRootURL(service *nspb.NetworkService, opts *goohttp.ClientOptions) (string, error) {
+func buildWebRootURL(service *netservice.NetworkService, opts *goohttp.ClientOptions) (string, error) {
 	webRoot, err := netservice.BuildWebRoot(service)
 	if err != nil {
 		return "", err
@@ -230,7 +229,7 @@ func buildWebRootURL(service *nspb.NetworkService, opts *goohttp.ClientOptions) 
 		return "", err
 	}
 
-	appRoot := strings.TrimSpace(service.GetServiceContext().GetWebServiceContext().GetApplicationRoot())
+	appRoot := strings.TrimSpace(service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot())
 	if appRoot == "" { // NOMUTANTS -- fast-path avoids reparsing empty ApplicationRoot
 		return fallback, nil
 	}
@@ -473,7 +472,7 @@ func generateSecret() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func buildDetectionReport(service *nspb.NetworkService, endpointURL, modelPath string, tpSize int) *dpb.DetectionReportList {
+func buildDetectionReport(service *netservice.NetworkService, endpointURL, modelPath string, tpSize int) *dpb.DetectionReportList {
 	evidence := fmt.Sprintf(
 		"Verified unauthenticated SGLang deserialization RCE at %s (model_path=%q, tp_size=%d) via out-of-band HTTP callback.",
 		endpointURL, modelPath, tpSize,
@@ -494,10 +493,10 @@ func buildDetectionReport(service *nspb.NetworkService, endpointURL, modelPath s
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

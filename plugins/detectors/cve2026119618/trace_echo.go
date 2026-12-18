@@ -23,8 +23,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/goonami-scanner/core/net/netservice"
+
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 type headerPair struct {
@@ -179,18 +180,18 @@ func normalizeEndpointHost(raw string) string {
 	return strings.ToLower(strings.TrimRight(h, "."))
 }
 
-func extractCandidatePaths(service *nspb.NetworkService, maxCrawled int) []string {
+func extractCandidatePaths(service *netservice.NetworkService, maxCrawled int) []string {
 	paths := []string{"/"}
 	seen := map[string]bool{"/": true, "": true}
 
-	wsc := service.GetServiceContext().GetWebServiceContext()
+	wsc := service.Proto().GetServiceContext().GetWebServiceContext()
 	if root := sanitizeRequestPath(wsc.GetApplicationRoot()); !seen[root] {
 		seen[root] = true
 		paths = append(paths, root)
 	}
 
 	servicePort := resolvedServicePort(service)
-	ep := service.GetNetworkEndpoint()
+	ep := service.Proto().GetNetworkEndpoint()
 	epHostname := normalizeEndpointHost(ep.GetHostname().GetName())
 	epIP := stripHostBrackets(strings.TrimSpace(ep.GetIpAddress().GetAddress()))
 
@@ -226,8 +227,8 @@ func extractCandidatePaths(service *nspb.NetworkService, maxCrawled int) []strin
 	return paths
 }
 
-func resolvedServicePort(service *nspb.NetworkService) uint32 {
-	if port := service.GetNetworkEndpoint().GetPort().GetPortNumber(); port > 0 {
+func resolvedServicePort(service *netservice.NetworkService) uint32 {
+	if port := service.Proto().GetNetworkEndpoint().GetPort().GetPortNumber(); port > 0 {
 		return port
 	}
 	if selectTransport(service) == transportH2TLS {

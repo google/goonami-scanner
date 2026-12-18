@@ -14,7 +14,8 @@ remote code execution).
 -   **`(*Module).Advisories`**: Returns the static base vulnerability advisory
     (`GOOGLE` / `CVE-2026-110264`, related `CVE` / `CVE-2026-110264`,
     `Severity_CRITICAL`) supported by the detector.
--   **`(*Module).Detect(ctx context.Context, service *nspb.NetworkService)`**:
+-   **`(*Module).Detect(ctx context.Context, service
+    *netservice.NetworkService)`**:
     Verifies whether the target GitLab instance renders `.org` previews through
     an unescaped `Orgmode::Headline#parse_keywords` regex compiled by an
     unpatched Onigmo engine that overflows the signed 16-bit `MemNumType`

@@ -31,7 +31,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -112,18 +111,18 @@ func (h *Handler) Vulnerability() *vpb.Vulnerability {
 }
 
 // Fingerprint determines whether the service is a PostgreSQL server that accepts password authentication.
-func (h *Handler) Fingerprint(ctx context.Context, service *nspb.NetworkService) (bool, error) {
+func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkService) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	if netservice.IsWebService(service) {
 		return false, nil
 	}
-	if tp := service.GetTransportProtocol(); tp != npb.TransportProtocol_TCP && tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
+	if tp := service.Proto().GetTransportProtocol(); tp != npb.TransportProtocol_TCP && tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
 		return false, nil
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint())
+	addr, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint())
 	if err != nil {
 		return false, err
 	}
@@ -150,12 +149,12 @@ func (h *Handler) NewWorker() bruteforce.Worker {
 }
 
 // TestCredential tests a single username/password pair against the PostgreSQL service.
-func (h *Handler) TestCredential(ctx context.Context, service *nspb.NetworkService, cred bruteforce.Credential) (bool, error) {
+func (h *Handler) TestCredential(ctx context.Context, service *netservice.NetworkService, cred bruteforce.Credential) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint())
+	addr, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint())
 	if err != nil {
 		return false, err
 	}

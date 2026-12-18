@@ -89,8 +89,7 @@ import (
 
     "github.com/google/goonami-scanner/core/config"
     goohttp "github.com/google/goonami-scanner/core/net/http"
-
-    nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+    "github.com/google/goonami-scanner/core/net/netservice"
 )
 
 func fetchBounded(
@@ -115,7 +114,7 @@ func fetchBounded(
 }
 
 func newScopedClient(
-    cfg *config.Config, service *nspb.NetworkService,
+    cfg *config.Config, service *netservice.NetworkService,
 ) (goohttp.Client, error) {
     opts := goohttp.DefaultClientOptions()
     opts.StoreCookies = true

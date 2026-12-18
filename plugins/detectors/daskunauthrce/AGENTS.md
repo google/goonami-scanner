@@ -15,9 +15,9 @@ execution.
     (`GOOGLE` / `DASK_DISTRIBUTED_UNAUTHENTICATED_RCE`, `Severity_CRITICAL`)
     supported by the detector.
 -   **`Module` / `(*Module).Detect(ctx context.Context, service
-    *nspb.NetworkService)`**: Probes TCP services for Dask Comm endpoints over
-    raw TCP/TLS (`!netservice.IsWebService(service)`) and WebSocket (`ws://` /
-    `wss://` when `netservice.IsWebService(service)`), using
+    *netservice.NetworkService)`**: Probes TCP services for Dask Comm endpoints
+    over raw TCP/TLS (`!netservice.IsWebService(service)`) and WebSocket
+    (`ws://` / `wss://` when `netservice.IsWebService(service)`), using
     `netservice.HasTLS(service)`, `netendpoint.ToURIAuthority`, and
     `cfg.TimeoutPerRequest()`. Performs a 3-step binary MsgPack/Pickle Comm
     verification (handshake, `identity` daemon check across `Scheduler`,

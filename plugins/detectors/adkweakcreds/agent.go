@@ -24,13 +24,12 @@ import (
 	httptool "github.com/google/goonami-scanner/common/clients/llm/tools/httpclient"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/model/gemini"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -165,7 +164,7 @@ func clientConfig(config *config.Config) *genai.ClientConfig {
 }
 
 // buildAgent initializes and returns the LLM agent used for authentication strategy discovery.
-func buildAgent(ctx context.Context, config *config.Config, service *nspb.NetworkService) (agent.Agent, error) {
+func buildAgent(ctx context.Context, config *config.Config, service *netservice.NetworkService) (agent.Agent, error) {
 	modelName := llm.GetModel(config, llmModelTier)
 	model, err := gemini.NewModel(ctx, modelName, clientConfig(config))
 	if err != nil {

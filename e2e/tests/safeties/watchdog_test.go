@@ -36,16 +36,15 @@ import (
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 type rogueFuncDetector struct {
 	*module.BaseModule
-	detect func(context.Context, *nspb.NetworkService) (*dpb.DetectionReportList, error)
+	detect func(context.Context, *netservice.NetworkService) (*dpb.DetectionReportList, error)
 }
 
-func newRogueFuncDetector(name string, detect func(context.Context, *nspb.NetworkService) (*dpb.DetectionReportList, error)) *rogueFuncDetector {
+func newRogueFuncDetector(name string, detect func(context.Context, *netservice.NetworkService) (*dpb.DetectionReportList, error)) *rogueFuncDetector {
 	return &rogueFuncDetector{
 		BaseModule: module.NewBaseModule(name),
 		detect:     detect,
@@ -54,7 +53,7 @@ func newRogueFuncDetector(name string, detect func(context.Context, *nspb.Networ
 
 func (d *rogueFuncDetector) Advisories() []*vulnpb.Vulnerability { return nil }
 
-func (d *rogueFuncDetector) Detect(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (d *rogueFuncDetector) Detect(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	return d.detect(ctx, svc)
 }
 
@@ -73,7 +72,7 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				fleet := servers.NewFleet(t)
 				port := fleet.AddHTTPBodyTarpit()
 
-				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 					if !netservice.IsWebService(svc) {
 						return nil, nil
 					}
@@ -123,8 +122,8 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				fleet := servers.NewFleet(t)
 				port := fleet.AddTCPTarpit()
 
-				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
-					addr, err := netendpoint.ToURIAuthority(svc.GetNetworkEndpoint())
+				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+					addr, err := netendpoint.ToURIAuthority(svc.Proto().GetNetworkEndpoint())
 					if err != nil {
 						return nil, err
 					}
@@ -166,7 +165,7 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				fleet := servers.NewFleet(t)
 				port := fleet.AddHTTPInfiniteStream()
 
-				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 					if !netservice.IsWebService(svc) {
 						return nil, nil
 					}
@@ -216,8 +215,8 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				fleet := servers.NewFleet(t)
 				port := fleet.AddTCPInfiniteStream()
 
-				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
-					addr, err := netendpoint.ToURIAuthority(svc.GetNetworkEndpoint())
+				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+					addr, err := netendpoint.ToURIAuthority(svc.Proto().GetNetworkEndpoint())
 					if err != nil {
 						return nil, err
 					}

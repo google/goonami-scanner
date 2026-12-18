@@ -35,6 +35,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/metrics"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/engine"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -429,7 +430,7 @@ func TestFingerprint(t *testing.T) {
 
 			var gotContexts []*nspb.ServiceContext
 			for _, s := range gotServices {
-				gotContexts = append(gotContexts, s.GetServiceContext())
+				gotContexts = append(gotContexts, s.Proto().GetServiceContext())
 			}
 
 			wantContexts := replaceURIPlaceholders(tc.want, uri)
@@ -764,7 +765,7 @@ func TestFingerprintReconciliation(t *testing.T) {
 
 			mod := newTestModuleWithFingerprints(t, fingerprints, nil, "")
 
-			gotServices, err := mod.Fingerprint(ctx, service)
+			gotServices, err := mod.Fingerprint(ctx, netservice.FromProto(service))
 			if err != nil {
 				t.Fatalf("Fingerprint() returned unexpected error: %v", err)
 			}
@@ -797,7 +798,7 @@ func TestFingerprintReconciliation(t *testing.T) {
 			})
 			sortCrawlResults := protocmp.SortRepeatedFields((*nspb.WebServiceContext)(nil), "crawl_results")
 
-			if diff := cmp.Diff(tc.want, gotServices, sortServices, protocmp.Transform(), sortCrawlResults); diff != "" {
+			if diff := cmp.Diff(tc.want, netservice.ToProtos(gotServices), sortServices, protocmp.Transform(), sortCrawlResults); diff != "" {
 				t.Errorf("Fingerprint() returned unexpected diff (-want +got):\n%s", diff)
 			}
 		})
@@ -970,8 +971,8 @@ func TestSplitServiceByEndpoint(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := splitServiceByEndpoint(tc.service)
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			got := splitServiceByEndpoint(netservice.FromProto(tc.service))
+			if diff := cmp.Diff(tc.want, netservice.ToProtos(got), protocmp.Transform()); diff != "" {
 				t.Errorf("splitServiceByEndpoint() returned unexpected diff (-want +got):\n%s", diff)
 			}
 		})
@@ -1052,7 +1053,7 @@ func TestFingerprintPerServiceRequestBudget(t *testing.T) {
 				t.Fatalf("newWithEngine() failed: %v", err)
 			}
 
-			for idx, svc := range []*nspb.NetworkService{svc1, svc2} {
+			for idx, svc := range []*netservice.NetworkService{svc1, svc2} {
 				got, err := mod.Fingerprint(t.Context(), svc)
 				if err != nil {
 					t.Fatalf("Fingerprint(service %d) returned unexpected error: %v", idx, err)
@@ -1060,7 +1061,7 @@ func TestFingerprintPerServiceRequestBudget(t *testing.T) {
 
 				var identified []string
 				for _, s := range got {
-					if sw := s.GetServiceContext().GetWebServiceContext().GetSoftware().GetName(); sw != "" {
+					if sw := s.Proto().GetServiceContext().GetWebServiceContext().GetSoftware().GetName(); sw != "" {
 						identified = append(identified, sw)
 					}
 				}
@@ -1148,7 +1149,7 @@ func TestFingerprintRelativeApplicationRoot(t *testing.T) {
 
 			var identifiedRoots []string
 			for _, svc := range gotServices {
-				wsc := svc.GetServiceContext().GetWebServiceContext()
+				wsc := svc.Proto().GetServiceContext().GetWebServiceContext()
 				if wsc.GetSoftware().GetName() == "grafana" {
 					identifiedRoots = append(identifiedRoots, wsc.GetApplicationRoot())
 				}
@@ -1351,7 +1352,7 @@ func TestFingerprintRecordsIdentificationMetrics(t *testing.T) {
 			}.Build()
 
 			mod := newTestModuleWithFingerprints(t, fingerprints, nil, "")
-			if _, err := mod.Fingerprint(t.Context(), service); err != nil {
+			if _, err := mod.Fingerprint(t.Context(), netservice.FromProto(service)); err != nil {
 				t.Fatalf("Fingerprint() returned unexpected error: %v", err)
 			}
 
@@ -1565,7 +1566,7 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 			}.Build()
 
 			mod := newTestModuleWithFingerprints(t, fingerprints, nil, "")
-			gotServices, err := mod.Fingerprint(t.Context(), service)
+			gotServices, err := mod.Fingerprint(t.Context(), netservice.FromProto(service))
 			if err != nil {
 				t.Fatalf("Fingerprint() returned unexpected error: %v", err)
 			}
@@ -1601,7 +1602,7 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 			})
 			sortCrawlResults := protocmp.SortRepeatedFields((*nspb.WebServiceContext)(nil), "crawl_results")
 
-			if diff := cmp.Diff(wantServices, gotServices, sortServices, protocmp.Transform(), sortCrawlResults); diff != "" {
+			if diff := cmp.Diff(wantServices, netservice.ToProtos(gotServices), sortServices, protocmp.Transform(), sortCrawlResults); diff != "" {
 				t.Errorf("Fingerprint() returned unexpected diff (-want +got):\n%s", diff)
 			}
 		})
@@ -1706,7 +1707,7 @@ func TestFingerprintActiveProbeBodyCap(t *testing.T) {
 
 			identified := false
 			for _, svc := range gotServices {
-				if svc.GetServiceContext().GetWebServiceContext().GetSoftware().GetName() == "probe-app" {
+				if svc.Proto().GetServiceContext().GetWebServiceContext().GetSoftware().GetName() == "probe-app" {
 					identified = true
 					break
 				}
@@ -1746,7 +1747,7 @@ func TestFingerprint_PluginTimeout(t *testing.T) {
 		t.Fatalf("newWithEngine() unexpected error: %v", err)
 	}
 	err = cfg.RunPlugin(t.Context(), mod.Name(), func(pluginCtx context.Context) error {
-		_, fpErr := mod.Fingerprint(pluginCtx, service)
+		_, fpErr := mod.Fingerprint(pluginCtx, netservice.FromProto(service))
 		return fpErr
 	})
 	if !errors.Is(err, config.ErrPluginTimeout) || !errors.Is(err, context.DeadlineExceeded) {
@@ -1820,7 +1821,7 @@ func TestFingerprintConcurrentCrawl(t *testing.T) {
 			if len(gotServices) != 1 {
 				t.Fatalf("len(Fingerprint()) = %d, want 1", len(gotServices))
 			}
-			if got := len(gotServices[0].GetServiceContext().GetWebServiceContext().GetCrawlResults()); got != len(pages) {
+			if got := len(gotServices[0].Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults()); got != len(pages) {
 				t.Errorf("Fingerprint() crawled %d pages, want %d", got, len(pages))
 			}
 
@@ -2168,14 +2169,14 @@ func TestFingerprintEndpointDeduplication(t *testing.T) {
 						SupportedHttpMethods: []string{"GET"},
 					}.Build()
 
-					got, err := mod.Fingerprint(t.Context(), service)
+					got, err := mod.Fingerprint(t.Context(), netservice.FromProto(service))
 					if err != nil {
 						t.Fatalf("iter %d: Fingerprint() unexpected error: %v", iter, err)
 					}
 
 					var gotTypes []npb.NetworkEndpoint_Type
 					for _, svc := range got {
-						gotTypes = append(gotTypes, svc.GetNetworkEndpoint().GetType())
+						gotTypes = append(gotTypes, svc.Proto().GetNetworkEndpoint().GetType())
 					}
 					slices.Sort(gotTypes)
 					wantTypes := slices.Clone(tc.wantTypes)
@@ -2224,7 +2225,7 @@ func TestAreServicesIdenticalDoubleSlashPaths(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := areServicesIdentical(tc.s1, tc.s2); got != tc.want {
+			if got := areServicesIdentical(netservice.FromProto(tc.s1), netservice.FromProto(tc.s2)); got != tc.want {
 				t.Errorf("areServicesIdentical() = %v, want %v", got, tc.want)
 			}
 		})

@@ -20,10 +20,10 @@ import (
 	"context"
 	"testing"
 
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
-func buildTestContext(ctx context.Context, host string, module string, service *nspb.NetworkService) context.Context {
+func buildTestContext(ctx context.Context, host string, module string, service *netservice.NetworkService) context.Context {
 	switch {
 	case service != nil && module != "":
 		return ContextForModuleAndService(ctx, module, service)
@@ -46,7 +46,7 @@ func TestHostFromContext(t *testing.T) {
 		parentHost string
 		host       string
 		module     string
-		service    *nspb.NetworkService
+		service    *netservice.NetworkService
 		want       string
 	}{
 		{

@@ -29,12 +29,12 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
@@ -125,7 +125,7 @@ func (d *Detector) Advisories() []*vpb.Vulnerability {
 
 // Detect fingerprints the target service and brute-forces credentials up to the
 // configured budget, reporting discovered weak credentials.
-func (d *Detector) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (d *Detector) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, d.Name(), service)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -197,7 +197,7 @@ func (d *Detector) candidates() []Credential {
 	return creds
 }
 
-func (d *Detector) buildDetectionReportList(service *nspb.NetworkService, validCreds []Credential) *dpb.DetectionReportList {
+func (d *Detector) buildDetectionReportList(service *netservice.NetworkService, validCreds []Credential) *dpb.DetectionReportList {
 	vuln := proto.CloneOf(d.handler.Vulnerability())
 
 	details := vuln.GetAdditionalDetails()
@@ -215,9 +215,9 @@ func (d *Detector) buildDetectionReportList(service *nspb.NetworkService, validC
 		DetectionReports: []*dpb.DetectionReport{
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{service.GetNetworkEndpoint()},
+					NetworkEndpoints: []*npb.NetworkEndpoint{service.Proto().GetNetworkEndpoint()},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

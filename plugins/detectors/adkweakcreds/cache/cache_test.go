@@ -41,7 +41,7 @@ import (
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
-func createNetworkService(host string, port int, tls bool) *nspb.NetworkService {
+func createNetworkService(host string, port int, tls bool) *netservice.NetworkService {
 	endpointBuilder := npb.NetworkEndpoint_builder{
 		Type: npb.NetworkEndpoint_IP_PORT,
 		IpAddress: npb.IpAddress_builder{
@@ -62,7 +62,7 @@ func createNetworkService(host string, port int, tls bool) *nspb.NetworkService 
 		svcBuilder.SupportedSslVersions = []string{"TLSv1_3"}
 	}
 
-	return svcBuilder.Build()
+	return netservice.FromProto(svcBuilder.Build())
 }
 
 func createTestConfig() *config.Config {
@@ -182,7 +182,7 @@ func TestAdd(t *testing.T) {
 	tests := []struct {
 		name     string
 		setupIdx func(t *testing.T, dir string) *Index
-		setupSvc func(t *testing.T) (*nspb.NetworkService, string, func())
+		setupSvc func(t *testing.T) (*netservice.NetworkService, string, func())
 		wantErr  bool
 	}{
 		{
@@ -190,8 +190,8 @@ func TestAdd(t *testing.T) {
 			setupIdx: func(t *testing.T, dir string) *Index {
 				return Load(t.Context(), "")
 			},
-			setupSvc: func(t *testing.T) (*nspb.NetworkService, string, func()) {
-				return nspb.NetworkService_builder{}.Build(), "/uri", func() {}
+			setupSvc: func(t *testing.T) (*netservice.NetworkService, string, func()) {
+				return netservice.FromProto(nspb.NetworkService_builder{}.Build()), "/uri", func() {}
 			},
 			wantErr: false,
 		},
@@ -200,8 +200,8 @@ func TestAdd(t *testing.T) {
 			setupIdx: func(t *testing.T, dir string) *Index {
 				return Load(t.Context(), dir)
 			},
-			setupSvc: func(t *testing.T) (*nspb.NetworkService, string, func()) {
-				return nspb.NetworkService_builder{}.Build(), "/uri", func() {}
+			setupSvc: func(t *testing.T) (*netservice.NetworkService, string, func()) {
+				return netservice.FromProto(nspb.NetworkService_builder{}.Build()), "/uri", func() {}
 			},
 			wantErr: true,
 		},
@@ -210,7 +210,7 @@ func TestAdd(t *testing.T) {
 			setupIdx: func(t *testing.T, dir string) *Index {
 				return Load(t.Context(), dir)
 			},
-			setupSvc: func(t *testing.T) (*nspb.NetworkService, string, func()) {
+			setupSvc: func(t *testing.T) (*netservice.NetworkService, string, func()) {
 				return createNetworkService("localhost", 8080, false), "/auth", func() {}
 			},
 			wantErr: true,
@@ -220,7 +220,7 @@ func TestAdd(t *testing.T) {
 			setupIdx: func(t *testing.T, dir string) *Index {
 				return Load(t.Context(), dir)
 			},
-			setupSvc: func(t *testing.T) (*nspb.NetworkService, string, func()) {
+			setupSvc: func(t *testing.T) (*netservice.NetworkService, string, func()) {
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "text/html")
 					w.WriteHeader(http.StatusOK)
@@ -238,7 +238,7 @@ func TestAdd(t *testing.T) {
 			setupIdx: func(t *testing.T, dir string) *Index {
 				return Load(t.Context(), dir)
 			},
-			setupSvc: func(t *testing.T) (*nspb.NetworkService, string, func()) {
+			setupSvc: func(t *testing.T) (*netservice.NetworkService, string, func()) {
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusTooManyRequests)
 				}))
@@ -340,7 +340,7 @@ func TestFindForService(t *testing.T) {
 	tests := []struct {
 		name         string
 		setupCache   func(t *testing.T, dir string) (*Index, string)
-		setupSvc     func(t *testing.T, expectedHash string) (*nspb.NetworkService, func())
+		setupSvc     func(t *testing.T, expectedHash string) (*netservice.NetworkService, func())
 		wantStrategy []byte
 		wantFound    bool
 	}{
@@ -349,8 +349,8 @@ func TestFindForService(t *testing.T) {
 			setupCache: func(t *testing.T, dir string) (*Index, string) {
 				return Load(t.Context(), ""), "anyhash"
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
-				return nspb.NetworkService_builder{}.Build(), func() {}
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
+				return netservice.FromProto(nspb.NetworkService_builder{}.Build()), func() {}
 			},
 			wantStrategy: nil,
 			wantFound:    false,
@@ -370,7 +370,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, h
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				svc := createNetworkService("localhost", 8080, false)
 				crawlResult := wcpb.CrawlResult_builder{
 					CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://localhost:8080/login"}.Build(),
@@ -396,7 +396,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, h
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				serverHit := false
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					serverHit = true
@@ -434,7 +434,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, h
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				serverHit := false
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					serverHit = true
@@ -472,7 +472,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, h
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "text/html")
 					w.WriteHeader(http.StatusOK)
@@ -498,7 +498,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, "expected_hash"
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "text/html")
 					w.WriteHeader(http.StatusOK)
@@ -524,7 +524,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, "expected_hash"
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				svc := createNetworkService("127.0.0.1", 1, false)
 				return svc, func() {}
 			},
@@ -543,7 +543,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, "expected_hash"
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "text/html")
 					w.WriteHeader(http.StatusOK)
@@ -569,7 +569,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, "expected_hash"
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusTooManyRequests)
 				}))
@@ -596,7 +596,7 @@ func TestFindForService(t *testing.T) {
 				}
 				return idx, hMatch
 			},
-			setupSvc: func(t *testing.T, expectedHash string) (*nspb.NetworkService, func()) {
+			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				reqCount := 0
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					reqCount++

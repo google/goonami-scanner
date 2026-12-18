@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
@@ -105,7 +106,7 @@ func TestFakeVulnDetectorDetect(t *testing.T) {
 	}{
 		{
 			name: "when_detection_succeeds_returns_report",
-			detectFn: func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+			detectFn: func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 				return dpb.DetectionReportList_builder{
 					DetectionReports: []*dpb.DetectionReport{
 						dpb.DetectionReport_builder{
@@ -128,7 +129,7 @@ func TestFakeVulnDetectorDetect(t *testing.T) {
 		},
 		{
 			name: "when_detection_errors_it_propagates_error",
-			detectFn: func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+			detectFn: func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 				return nil, ErrFakeDetectGeneric
 			},
 			wantErr: ErrFakeDetectGeneric,
@@ -141,7 +142,7 @@ func TestFakeVulnDetectorDetect(t *testing.T) {
 			svc := nspb.NetworkService_builder{
 				ServiceName: "original",
 			}.Build()
-			got, err := fake.Detect(t.Context(), svc)
+			got, err := fake.Detect(t.Context(), netservice.FromProto(svc))
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Detect() error = %v, want %v", err, tc.wantErr)
 			}

@@ -30,6 +30,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -111,7 +112,7 @@ func TestFingerprint_Connection(t *testing.T) {
 			defer cancel()
 
 			start := time.Now()
-			gotServices, err := mod.Fingerprint(ctx, service)
+			gotServices, err := mod.Fingerprint(ctx, netservice.FromProto(service))
 			if elapsed := time.Since(start); elapsed > 3*time.Second {
 				t.Errorf("Fingerprint() took %v, want less than 3s (per-request timeout not enforced)", elapsed)
 			}
@@ -124,7 +125,7 @@ func TestFingerprint_Connection(t *testing.T) {
 				t.Fatalf("Fingerprint() returned an unexpected number of services: %v, want 1", len(gotServices))
 			}
 
-			got := gotServices[0].GetSupportedSslVersions()
+			got := gotServices[0].Proto().GetSupportedSslVersions()
 			if diff := cmp.Diff(tt.wantSSLVersions, got); diff != "" {
 				t.Errorf("Fingerprint() returned diff (-want +got):\n%s", diff)
 			}
@@ -173,7 +174,7 @@ func TestFingerprint_Validation(t *testing.T) {
 				t.Fatalf("New failed: %v", err)
 			}
 
-			gotServices, err := mod.Fingerprint(t.Context(), tt.service)
+			gotServices, err := mod.Fingerprint(t.Context(), netservice.FromProto(tt.service))
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("Fingerprint() error = %v, want %v", err, tt.wantErr)
 				return
@@ -187,7 +188,7 @@ func TestFingerprint_Validation(t *testing.T) {
 				t.Fatalf("Fingerprint() returned an unexpected number of services: %v, want 1", len(gotServices))
 			}
 
-			got := gotServices[0]
+			got := gotServices[0].Proto()
 			if diff := cmp.Diff(tt.want, got, protocmp.Transform()); diff != "" {
 				t.Errorf("Fingerprint() returned diff (-want +got):\n%s", diff)
 			}
@@ -213,7 +214,7 @@ func TestFingerprint_ContextCancelled(t *testing.T) {
 		}.Build(),
 	}.Build()
 
-	_, err := mod.Fingerprint(ctx, service)
+	_, err := mod.Fingerprint(ctx, netservice.FromProto(service))
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Fingerprint() error = %v, want %v", err, context.Canceled)
 	}

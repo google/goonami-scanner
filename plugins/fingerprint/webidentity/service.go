@@ -36,7 +36,7 @@ import (
 )
 
 type endpointResult struct {
-	services       []*nspb.NetworkService
+	services       []*netservice.NetworkService
 	apps           []*identifiedApp
 	hasAnyResponse bool
 }
@@ -89,14 +89,14 @@ func sameIdentification(a, b *engine.IdentificationResult) bool {
 		slices.Equal(a.Versions, b.Versions)
 }
 
-func buildIdentifiedServices(ctx context.Context, service *nspb.NetworkService, identifications []*rootResult, crawlResults []*wcpb.CrawlResult) []*nspb.NetworkService {
+func buildIdentifiedServices(ctx context.Context, service *netservice.NetworkService, identifications []*rootResult, crawlResults []*wcpb.CrawlResult) []*netservice.NetworkService {
 	if len(identifications) == 0 {
 		log.DebugContextf(ctx, log.DebugLevelService, "no matches found for service")
 		netservice.AddCrawlResults(service, crawlResults)
-		return []*nspb.NetworkService{service}
+		return []*netservice.NetworkService{service}
 	}
 
-	var networkServices []*nspb.NetworkService
+	var networkServices []*netservice.NetworkService
 	var knownRoots []string
 	for _, ir := range identifications {
 		primaryRoot := ir.fullRoots[0]
@@ -112,7 +112,7 @@ func buildIdentifiedServices(ctx context.Context, service *nspb.NetworkService, 
 	return networkServices
 }
 
-func serviceFromUnidentifiedCrawls(service *nspb.NetworkService, knownRoots []string, crawls []*wcpb.CrawlResult) *nspb.NetworkService {
+func serviceFromUnidentifiedCrawls(service *netservice.NetworkService, knownRoots []string, crawls []*wcpb.CrawlResult) *netservice.NetworkService {
 	var unidentifiedCrawls []*wcpb.CrawlResult
 	for _, result := range crawls {
 		targetURL := result.GetCrawlTarget().GetUrl()
@@ -126,14 +126,14 @@ func serviceFromUnidentifiedCrawls(service *nspb.NetworkService, knownRoots []st
 		return nil
 	}
 
-	newService := proto.CloneOf(service)
+	newService := netservice.FromProto(proto.CloneOf(service.Proto()))
 	netservice.AddCrawlResults(newService, unidentifiedCrawls)
 	return newService
 }
 
 // identityToNewService returns a copy of service populated with identification and crawl results.
-func identityToNewService(service *nspb.NetworkService, crawls []*wcpb.CrawlResult, idResult *engine.IdentificationResult, fullRoots []string) *nspb.NetworkService {
-	newService := proto.CloneOf(service)
+func identityToNewService(service *netservice.NetworkService, crawls []*wcpb.CrawlResult, idResult *engine.IdentificationResult, fullRoots []string) *netservice.NetworkService {
+	newService := netservice.FromProto(proto.CloneOf(service.Proto()))
 
 	var results []*wcpb.CrawlResult
 	for _, r := range crawls {
@@ -152,7 +152,7 @@ func identityToNewService(service *nspb.NetworkService, crawls []*wcpb.CrawlResu
 		}.Build())
 	}
 
-	wsc := newService.GetServiceContext().GetWebServiceContext()
+	wsc := newService.Proto().GetServiceContext().GetWebServiceContext()
 	wsc.SetSoftware(spb.Software_builder{Name: idResult.Software}.Build())
 	if len(versions) > 0 {
 		wsc.SetVersionSet(spb.VersionSet_builder{Versions: versions}.Build())
@@ -166,10 +166,10 @@ func identityToNewService(service *nspb.NetworkService, crawls []*wcpb.CrawlResu
 
 // If a network service is identified by distinct hostname and IP address, split it into two
 // services, one for each endpoint, then reconcile results afterwards.
-func splitServiceByEndpoint(service *nspb.NetworkService) []*nspb.NetworkService {
-	endpoint := service.GetNetworkEndpoint()
+func splitServiceByEndpoint(service *netservice.NetworkService) []*netservice.NetworkService {
+	endpoint := service.Proto().GetNetworkEndpoint()
 	if !endpoint.HasHostname() || !endpoint.HasIpAddress() {
-		return []*nspb.NetworkService{service}
+		return []*netservice.NetworkService{service}
 	}
 
 	hostEpType := npb.NetworkEndpoint_HOSTNAME
@@ -182,33 +182,33 @@ func splitServiceByEndpoint(service *nspb.NetworkService) []*nspb.NetworkService
 	hostname := strings.TrimSpace(endpoint.GetHostname().GetName())
 	ip := strings.TrimSpace(endpoint.GetIpAddress().GetAddress())
 	if hostname == "" && ip == "" {
-		return []*nspb.NetworkService{service}
+		return []*netservice.NetworkService{service}
 	}
 
 	// Narrow to the IP-only endpoint when Hostname is blank or repeats the IP so
 	// URI construction does not pick whitespace or an unbracketed IPv6 literal.
 	if ip != "" && (hostname == "" || sameHostAndIP(hostname, ip)) {
-		return []*nspb.NetworkService{narrowEndpointService(service, ipEpType, nil, endpoint.GetIpAddress(), endpoint.GetPort())}
+		return []*netservice.NetworkService{narrowEndpointService(service, ipEpType, nil, endpoint.GetIpAddress(), endpoint.GetPort())}
 	}
 	if ip == "" {
-		return []*nspb.NetworkService{narrowEndpointService(service, hostEpType, endpoint.GetHostname(), nil, endpoint.GetPort())}
+		return []*netservice.NetworkService{narrowEndpointService(service, hostEpType, endpoint.GetHostname(), nil, endpoint.GetPort())}
 	}
 
-	return []*nspb.NetworkService{
+	return []*netservice.NetworkService{
 		narrowEndpointService(service, hostEpType, endpoint.GetHostname(), nil, endpoint.GetPort()),
 		narrowEndpointService(service, ipEpType, nil, endpoint.GetIpAddress(), endpoint.GetPort()),
 	}
 }
 
-func narrowEndpointService(service *nspb.NetworkService, epType npb.NetworkEndpoint_Type, hostname *npb.Hostname, ip *npb.IpAddress, port *npb.Port) *nspb.NetworkService {
-	narrowed := proto.CloneOf(service)
+func narrowEndpointService(service *netservice.NetworkService, epType npb.NetworkEndpoint_Type, hostname *npb.Hostname, ip *npb.IpAddress, port *npb.Port) *netservice.NetworkService {
+	narrowed := proto.CloneOf(service.Proto())
 	narrowed.SetNetworkEndpoint(npb.NetworkEndpoint_builder{
 		Type:      epType,
 		Hostname:  proto.CloneOf(hostname),
 		IpAddress: proto.CloneOf(ip),
 		Port:      proto.CloneOf(port),
 	}.Build())
-	return narrowed
+	return netservice.FromProto(narrowed)
 }
 
 func sameHostAndIP(hostname, ip string) bool {
@@ -222,7 +222,7 @@ func sameHostAndIP(hostname, ip string) bool {
 	return err1 == nil && err2 == nil && hAddr.Unmap() == aAddr.Unmap()
 }
 
-func reconcileEndpointResults(baseService *nspb.NetworkService, results []*endpointResult) ([]*nspb.NetworkService, []*identifiedApp) {
+func reconcileEndpointResults(baseService *netservice.NetworkService, results []*endpointResult) ([]*netservice.NetworkService, []*identifiedApp) {
 	switch len(results) {
 	case 0:
 		return nil, nil
@@ -240,7 +240,7 @@ func reconcileEndpointResults(baseService *nspb.NetworkService, results []*endpo
 		}
 	}
 
-	var allServices []*nspb.NetworkService
+	var allServices []*netservice.NetworkService
 	var allApps []*identifiedApp
 	for _, res := range results {
 		allServices = append(allServices, res.services...)
@@ -249,25 +249,25 @@ func reconcileEndpointResults(baseService *nspb.NetworkService, results []*endpo
 	return reconcileServices(baseService, allServices), allApps
 }
 
-func reconcileServices(baseService *nspb.NetworkService, services []*nspb.NetworkService) []*nspb.NetworkService {
-	var reconciled []*nspb.NetworkService
+func reconcileServices(baseService *netservice.NetworkService, services []*netservice.NetworkService) []*netservice.NetworkService {
+	var reconciled []*netservice.NetworkService
 	for _, s := range services {
-		i := slices.IndexFunc(reconciled, func(r *nspb.NetworkService) bool {
+		i := slices.IndexFunc(reconciled, func(r *netservice.NetworkService) bool {
 			return areServicesIdentical(r, s)
 		})
 		if i == -1 {
 			reconciled = append(reconciled, s)
 			continue
 		}
-		reconciled[i].SetNetworkEndpoint(proto.CloneOf(baseService.GetNetworkEndpoint()))
-		netservice.AddCrawlResults(reconciled[i], s.GetServiceContext().GetWebServiceContext().GetCrawlResults())
+		reconciled[i].Proto().SetNetworkEndpoint(proto.CloneOf(baseService.Proto().GetNetworkEndpoint()))
+		netservice.AddCrawlResults(reconciled[i], s.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults())
 	}
 	return reconciled
 }
 
-func areServicesIdentical(s1, s2 *nspb.NetworkService) bool {
-	wsc1 := s1.GetServiceContext().GetWebServiceContext()
-	wsc2 := s2.GetServiceContext().GetWebServiceContext()
+func areServicesIdentical(s1, s2 *netservice.NetworkService) bool {
+	wsc1 := s1.Proto().GetServiceContext().GetWebServiceContext()
+	wsc2 := s2.Proto().GetServiceContext().GetWebServiceContext()
 
 	if wsc1.HasSoftware() && wsc2.HasSoftware() {
 		return wsc1.GetSoftware().GetName() == wsc2.GetSoftware().GetName() &&

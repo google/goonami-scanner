@@ -20,8 +20,7 @@ import (
 	"context"
 
 	"github.com/google/goonami-scanner/core/config"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
 // Fingerprinter is a module that can fingerprint a target based on the port scanning results.
@@ -34,7 +33,7 @@ type Fingerprinter interface {
 	// information. Note: You might be wondering: why a list when only one service come as input?
 	// For historical reasons, Tsunami fingerprinters can "split" a single service if it contains
 	// several identified software (e.g. wordpress on one root and drupal on another).
-	Fingerprint(ctx context.Context, service *nspb.NetworkService) ([]*nspb.NetworkService, error)
+	Fingerprint(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error)
 }
 
 // InitFingerprinterFn is the function signature for initializing a fingerprinter module.

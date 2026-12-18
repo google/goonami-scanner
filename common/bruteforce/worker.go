@@ -24,11 +24,11 @@ import (
 	"sync"
 
 	"github.com/google/goonami-scanner/core/log"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/time/rate"
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 // Worker executes credential attempts sequentially within a single brute-force
@@ -47,7 +47,7 @@ type Worker interface {
 	// Returning an error wrapping ErrStopBruteForce stops remaining credential attempts
 	// cleanly without failing the detector module.
 	// Returning any other (false, err) indicates an unexpected error that aborts brute-forcing.
-	TestCredential(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error)
+	TestCredential(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error)
 }
 
 type poolResult struct {
@@ -58,7 +58,7 @@ type poolResult struct {
 
 type workerPool struct {
 	cfg     *bfpb.BruteForceConfig
-	service *nspb.NetworkService
+	service *netservice.NetworkService
 	creds   []Credential
 	workCh  <-chan int
 	limiter *rate.Limiter
@@ -70,7 +70,7 @@ type workerPool struct {
 	matched         []int
 }
 
-func testCredentialsBatch(ctx context.Context, cfg *bfpb.BruteForceConfig, handler BatchHandler, service *nspb.NetworkService, creds []Credential) (poolResult, error) {
+func testCredentialsBatch(ctx context.Context, cfg *bfpb.BruteForceConfig, handler BatchHandler, service *netservice.NetworkService, creds []Credential) (poolResult, error) {
 	if len(creds) == 0 {
 		return poolResult{}, nil
 	}
@@ -100,7 +100,7 @@ func testCredentialsBatch(ctx context.Context, cfg *bfpb.BruteForceConfig, handl
 	}, nil
 }
 
-func testCredentials(ctx context.Context, cfg *bfpb.BruteForceConfig, newWorker func() Worker, service *nspb.NetworkService, creds []Credential) (poolResult, error) {
+func testCredentials(ctx context.Context, cfg *bfpb.BruteForceConfig, newWorker func() Worker, service *netservice.NetworkService, creds []Credential) (poolResult, error) {
 	workCh := make(chan int, len(creds))
 	for i := range creds {
 		workCh <- i

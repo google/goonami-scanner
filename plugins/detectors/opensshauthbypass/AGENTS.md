@@ -17,10 +17,11 @@ passwords exceeding 256 bytes.
     (`GOOGLE` / `OPENSSH_MUSL_PASSWORD_AUTH_BYPASS`, `CVE-2026-123158`,
     `Severity_CRITICAL`) supported by the detector.
 -   **`Module` / `(*Module).Detect(ctx context.Context, service
-    *nspb.NetworkService)`**: Skips web, TLS, and non-TCP services, verifies an
-    `SSH-2.0-OpenSSH` server banner on any port with bounded cooldown retries
-    when OpenSSH 9.8+ `PerSourcePenalties` drops subsequent connections after
-    initial banner confirmation, aborts early when password authentication is
+    *netservice.NetworkService)`**: Skips web, TLS, and non-TCP services,
+    verifies an `SSH-2.0-OpenSSH` server banner on any port with bounded
+    cooldown retries when OpenSSH 9.8+ `PerSourcePenalties` drops subsequent
+    connections after initial banner confirmation, aborts early when password
+    authentication is
     disabled, and tests candidate accounts (`root`, `alpine`, `sshuser`,
     `admin`, `user`, `guest`) using two distinct 300-byte passwords paired with
     a `<= 256`-byte negative control. When verified, returns a

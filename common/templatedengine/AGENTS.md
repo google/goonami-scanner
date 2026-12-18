@@ -27,7 +27,7 @@ helpers to register and run full or phase-targeted detection workflows against
     `actions.ErrActionNotFound` when validation fails.
 -   **`(*TemplatedDetector).Detect`**: Selects the first workflow whose runtime
     condition (such as `REQUIRES_CALLBACK_SERVER`) is satisfied, runs all
-    workflow actions against the target `*nspb.NetworkService` (scheduling
+    workflow actions against the target `*netservice.NetworkService` (scheduling
     registered cleanup actions via `defer`), and returns a
     `VULNERABILITY_VERIFIED` `DetectionReportList` on success. Suppresses
     non-fatal `actions.ErrActionFailed` and `ErrNoCompatibleWorkflow` outcomes
@@ -97,14 +97,14 @@ import (
 
     "github.com/google/goonami-scanner/common/templatedengine/actions"
     "github.com/google/goonami-scanner/common/templatedengine"
+    "github.com/google/goonami-scanner/core/net/netservice"
     dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-    nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func runWithCredentials(
     ctx context.Context,
     detector *templatedengine.TemplatedDetector,
-    service *nspb.NetworkService,
+    service *netservice.NetworkService,
     user, pass string,
 ) (*dpb.DetectionReportList, error) {
     vars := map[string]string{

@@ -32,6 +32,7 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakessh"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"golang.org/x/crypto/ssh"
 	"google.golang.org/protobuf/proto"
 
@@ -306,7 +307,7 @@ func TestDetect_WeakCredentialsFound(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, svc)
+			reports, err := detector.Detect(ctx, netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -374,7 +375,7 @@ func TestDetect_KeyboardInteractiveAndEmptyPassword(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, svc)
+			reports, err := detector.Detect(ctx, netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -428,7 +429,7 @@ func TestDetect_NoWeakCredentials(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, svc)
+			reports, err := detector.Detect(ctx, netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -491,7 +492,7 @@ func TestDetect_PublicKeyOnlyAndNonSSHService(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, tc.svc)
+			reports, err := detector.Detect(ctx, netservice.FromProto(tc.svc))
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", tc.svc, err)
 			}
@@ -544,7 +545,7 @@ func TestHandler_FingerprintErrors(t *testing.T) {
 				cancel()
 			}
 
-			_, err := h.Fingerprint(ctx, svc)
+			_, err := h.Fingerprint(ctx, netservice.FromProto(svc))
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Fingerprint(%v) error = %v, want %v", svc, err, tc.wantErr)
 			}
@@ -595,7 +596,7 @@ func TestHandler_TestCredentialErrors(t *testing.T) {
 				cancel()
 			}
 
-			_, err := h.TestCredential(ctx, svc, cred)
+			_, err := h.TestCredential(ctx, netservice.FromProto(svc), cred)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("TestCredential(%v, %v) error = %v, want %v", svc, cred, err, tc.wantErr)
 			}
@@ -671,7 +672,7 @@ func TestDetect_StopsCleanlyOnMidRunTransportFailure(t *testing.T) {
 		t.Fatalf("NewWithOptions() unexpected error: %v", err)
 	}
 
-	reports, err := detector.Detect(t.Context(), svc)
+	reports, err := detector.Detect(t.Context(), netservice.FromProto(svc))
 	if err != nil {
 		t.Fatalf("Detect() unexpected error: %v", err)
 	}
