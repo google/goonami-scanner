@@ -19,6 +19,7 @@ package webidentity
 import (
 	"context"
 	"maps"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -33,6 +34,12 @@ import (
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
+
+type endpointResult struct {
+	services       []*nspb.NetworkService
+	apps           []*identifiedApp
+	hasAnyResponse bool
+}
 
 type rootResult struct {
 	fullRoots []string
@@ -157,7 +164,7 @@ func identityToNewService(service *nspb.NetworkService, crawls []*wcpb.CrawlResu
 	return newService
 }
 
-// If a network service is identified by both a hostname and an IP address, split it into two
+// If a network service is identified by distinct hostname and IP address, split it into two
 // services, one for each endpoint, then reconcile results afterwards.
 func splitServiceByEndpoint(service *nspb.NetworkService) []*nspb.NetworkService {
 	endpoint := service.GetNetworkEndpoint()
@@ -172,21 +179,74 @@ func splitServiceByEndpoint(service *nspb.NetworkService) []*nspb.NetworkService
 		ipEpType = npb.NetworkEndpoint_IP_PORT
 	}
 
-	hostService := proto.CloneOf(service)
-	hostService.SetNetworkEndpoint(npb.NetworkEndpoint_builder{
-		Type:     hostEpType,
-		Hostname: endpoint.GetHostname(),
-		Port:     endpoint.GetPort(),
-	}.Build())
+	hostname := strings.TrimSpace(endpoint.GetHostname().GetName())
+	ip := strings.TrimSpace(endpoint.GetIpAddress().GetAddress())
+	if hostname == "" && ip == "" {
+		return []*nspb.NetworkService{service}
+	}
 
-	ipService := proto.CloneOf(service)
-	ipService.SetNetworkEndpoint(npb.NetworkEndpoint_builder{
-		Type:      ipEpType,
-		IpAddress: endpoint.GetIpAddress(),
-		Port:      endpoint.GetPort(),
-	}.Build())
+	// Narrow to the IP-only endpoint when Hostname is blank or repeats the IP so
+	// URI construction does not pick whitespace or an unbracketed IPv6 literal.
+	if ip != "" && (hostname == "" || sameHostAndIP(hostname, ip)) {
+		return []*nspb.NetworkService{narrowEndpointService(service, ipEpType, nil, endpoint.GetIpAddress(), endpoint.GetPort())}
+	}
+	if ip == "" {
+		return []*nspb.NetworkService{narrowEndpointService(service, hostEpType, endpoint.GetHostname(), nil, endpoint.GetPort())}
+	}
 
-	return []*nspb.NetworkService{hostService, ipService}
+	return []*nspb.NetworkService{
+		narrowEndpointService(service, hostEpType, endpoint.GetHostname(), nil, endpoint.GetPort()),
+		narrowEndpointService(service, ipEpType, nil, endpoint.GetIpAddress(), endpoint.GetPort()),
+	}
+}
+
+func narrowEndpointService(service *nspb.NetworkService, epType npb.NetworkEndpoint_Type, hostname *npb.Hostname, ip *npb.IpAddress, port *npb.Port) *nspb.NetworkService {
+	narrowed := proto.CloneOf(service)
+	narrowed.SetNetworkEndpoint(npb.NetworkEndpoint_builder{
+		Type:      epType,
+		Hostname:  proto.CloneOf(hostname),
+		IpAddress: proto.CloneOf(ip),
+		Port:      proto.CloneOf(port),
+	}.Build())
+	return narrowed
+}
+
+func sameHostAndIP(hostname, ip string) bool {
+	h := strings.TrimSuffix(strings.TrimPrefix(hostname, "["), "]")
+	a := strings.TrimSuffix(strings.TrimPrefix(ip, "["), "]")
+	if strings.EqualFold(h, a) {
+		return true
+	}
+	hAddr, err1 := netip.ParseAddr(h)
+	aAddr, err2 := netip.ParseAddr(a)
+	return err1 == nil && err2 == nil && hAddr.Unmap() == aAddr.Unmap()
+}
+
+func reconcileEndpointResults(baseService *nspb.NetworkService, results []*endpointResult) ([]*nspb.NetworkService, []*identifiedApp) {
+	switch len(results) {
+	case 0:
+		return nil, nil
+	case 1:
+		return results[0].services, results[0].apps
+	case 2:
+		host, ip := results[0], results[1]
+		// If only one split endpoint responded (e.g., an SNI-required server closing
+		// bare-IP connections with EOF), drop the unresponsive sibling.
+		if host.hasAnyResponse && !ip.hasAnyResponse && len(ip.apps) == 0 {
+			return host.services, host.apps
+		}
+		if ip.hasAnyResponse && !host.hasAnyResponse && len(host.apps) == 0 {
+			return ip.services, ip.apps
+		}
+	}
+
+	var allServices []*nspb.NetworkService
+	var allApps []*identifiedApp
+	for _, res := range results {
+		allServices = append(allServices, res.services...)
+		allApps = append(allApps, res.apps...)
+	}
+	return reconcileServices(baseService, allServices), allApps
 }
 
 func reconcileServices(baseService *nspb.NetworkService, services []*nspb.NetworkService) []*nspb.NetworkService {
@@ -199,7 +259,7 @@ func reconcileServices(baseService *nspb.NetworkService, services []*nspb.Networ
 			reconciled = append(reconciled, s)
 			continue
 		}
-		reconciled[i].SetNetworkEndpoint(baseService.GetNetworkEndpoint())
+		reconciled[i].SetNetworkEndpoint(proto.CloneOf(baseService.GetNetworkEndpoint()))
 		netservice.AddCrawlResults(reconciled[i], s.GetServiceContext().GetWebServiceContext().GetCrawlResults())
 	}
 	return reconciled
@@ -219,15 +279,46 @@ func areServicesIdentical(s1, s2 *nspb.NetworkService) bool {
 		return false
 	}
 
-	return maps.Equal(crawlHashes(wsc1), crawlHashes(wsc2))
+	statuses1 := crawlStatuses(wsc1)
+	statuses2 := crawlStatuses(wsc2)
+	if len(statuses1) != len(statuses2) {
+		return false
+	}
+	// Fall back to response hashes when at most one distinct path was observed,
+	// since root query-string probes can add multiple entries for one path.
+	paths := make(map[string]struct{}, len(statuses1))
+	for target := range statuses1 {
+		path, _, _ := strings.Cut(target, "?")
+		paths[path] = struct{}{}
+	}
+	if len(paths) <= 1 {
+		return maps.Equal(crawlHashes(wsc1), crawlHashes(wsc2))
+	}
+	return maps.Equal(statuses1, statuses2)
+}
+
+func crawlStatuses(wsc *nspb.WebServiceContext) map[string]int32 {
+	statuses := make(map[string]int32, len(wsc.GetCrawlResults()))
+	for _, r := range wsc.GetCrawlResults() {
+		statuses[extractRequestTarget(r.GetCrawlTarget().GetUrl())] = r.GetResponseCode()
+	}
+	return statuses
 }
 
 func crawlHashes(wsc *nspb.WebServiceContext) map[string]string {
 	hashes := make(map[string]string, len(wsc.GetCrawlResults()))
 	for _, r := range wsc.GetCrawlResults() {
-		hashes[extractPath(r.GetCrawlTarget().GetUrl())] = string(r.GetContent())
+		hashes[extractRequestTarget(r.GetCrawlTarget().GetUrl())] = string(r.GetContent())
 	}
 	return hashes
+}
+
+func extractRequestTarget(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	return u.RequestURI()
 }
 
 func extractPath(rawURL string) string {

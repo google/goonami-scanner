@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -846,6 +847,125 @@ func TestSplitServiceByEndpoint(t *testing.T) {
 				}.Build(),
 			},
 		},
+		{
+			name: "when_endpoint_has_empty_hostname_narrows_to_ip",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV4,
+						Address:       "127.0.0.1",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "   "}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type: npb.NetworkEndpoint_IP,
+						IpAddress: npb.IpAddress_builder{
+							AddressFamily: npb.AddressFamily_IPV4,
+							Address:       "127.0.0.1",
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
+		{
+			name: "when_endpoint_has_empty_ip_narrows_to_hostname",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV4,
+						Address:       "",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type:     npb.NetworkEndpoint_HOSTNAME,
+						Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
+		{
+			name: "when_hostname_equals_ip_narrows_to_ip",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV4,
+						Address:       "127.0.0.1",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "127.0.0.1"}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type: npb.NetworkEndpoint_IP,
+						IpAddress: npb.IpAddress_builder{
+							AddressFamily: npb.AddressFamily_IPV4,
+							Address:       "127.0.0.1",
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
+		{
+			name: "when_hostname_equals_ipv6_narrows_to_ip_port",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME_PORT,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV6,
+						Address:       "2001:db8::1",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "2001:0DB8::1"}.Build(),
+					Port:     npb.Port_builder{PortNumber: 443}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type: npb.NetworkEndpoint_IP_PORT,
+						IpAddress: npb.IpAddress_builder{
+							AddressFamily: npb.AddressFamily_IPV6,
+							Address:       "2001:db8::1",
+						}.Build(),
+						Port: npb.Port_builder{PortNumber: 443}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
+		{
+			name: "when_hostname_equals_bracketed_ipv6_narrows_to_ip",
+			service: nspb.NetworkService_builder{
+				NetworkEndpoint: npb.NetworkEndpoint_builder{
+					Type: npb.NetworkEndpoint_IP_HOSTNAME,
+					IpAddress: npb.IpAddress_builder{
+						AddressFamily: npb.AddressFamily_IPV6,
+						Address:       "2001:db8::1",
+					}.Build(),
+					Hostname: npb.Hostname_builder{Name: "[2001:0DB8::1]"}.Build(),
+				}.Build(),
+			}.Build(),
+			want: []*nspb.NetworkService{
+				nspb.NetworkService_builder{
+					NetworkEndpoint: npb.NetworkEndpoint_builder{
+						Type: npb.NetworkEndpoint_IP,
+						IpAddress: npb.IpAddress_builder{
+							AddressFamily: npb.AddressFamily_IPV6,
+							Address:       "2001:db8::1",
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -1343,6 +1463,7 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 		epType    npb.NetworkEndpoint_Type
 		hostPages map[string]string
 		ipPages   map[string]string
+		eofHost   bool
 		eofIP     bool
 		eofPaths  []string
 		want      []*nspb.NetworkService
@@ -1373,7 +1494,7 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 			},
 		},
 		{
-			name:      "when_ip_endpoint_returns_eof_identifies_hostname_endpoint",
+			name:      "when_ip_endpoint_returns_eof_identifies_hostname_endpoint_and_drops_unresponsive_ip",
 			epType:    npb.NetworkEndpoint_IP_HOSTNAME_PORT,
 			hostPages: map[string]string{"/": grafanaPage},
 			eofIP:     true,
@@ -1381,7 +1502,26 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 				buildTestService(npb.NetworkEndpoint_HOSTNAME_PORT, "/", "grafana",
 					buildTestCrawl("{host_uri}/", 0, grafanaHash),
 				),
-				buildTestService(npb.NetworkEndpoint_IP_PORT, "", ""),
+			},
+		},
+		{
+			name:    "when_hostname_endpoint_returns_eof_identifies_ip_endpoint_and_drops_unresponsive_hostname",
+			epType:  npb.NetworkEndpoint_IP_HOSTNAME_PORT,
+			ipPages: map[string]string{"/": grafanaPage},
+			eofHost: true,
+			want: []*nspb.NetworkService{
+				buildTestService(npb.NetworkEndpoint_IP_PORT, "/", "grafana",
+					buildTestCrawl("{ip_uri}/", 0, grafanaHash),
+				),
+			},
+		},
+		{
+			name:    "when_both_endpoints_return_eof_returns_single_base_service",
+			epType:  npb.NetworkEndpoint_IP_HOSTNAME_PORT,
+			eofHost: true,
+			eofIP:   true,
+			want: []*nspb.NetworkService{
+				buildTestService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "", ""),
 			},
 		},
 	}
@@ -1390,7 +1530,7 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				isHost := strings.HasPrefix(r.Host, "localhost")
-				if (!isHost && tc.eofIP) || slices.Contains(tc.eofPaths, r.URL.Path) {
+				if (isHost && tc.eofHost) || (!isHost && tc.eofIP) || slices.Contains(tc.eofPaths, r.URL.Path) {
 					hj, ok := w.(http.Hijacker)
 					if !ok {
 						http.Error(w, "hijacking not supported", http.StatusInternalServerError)
@@ -1691,6 +1831,401 @@ func TestFingerprintConcurrentCrawl(t *testing.T) {
 			}
 			if len(entries) != tc.wantArtifactsCount {
 				t.Errorf("Fingerprint() artifact count in %q = %d, want %d", artifactsDir, len(entries), tc.wantArtifactsCount)
+			}
+		})
+	}
+}
+
+func TestFingerprintEndpointDeduplication(t *testing.T) {
+	queryProbeFingerprints := []*fpb.WebFingerprint{
+		fpb.WebFingerprint_builder{
+			Info: fpb.FingerprintInfo_builder{Name: "probe-q", Software: "probe-q"}.Build(),
+			Steps: []*fpb.Step{
+				fpb.Step_builder{
+					Name: "q1",
+					Path: proto.String("/?manifest="),
+					Response: fpb.HttpResponse_builder{
+						StatusCodes: []int32{http.StatusOK},
+						ExpectAll: fpb.HttpResponse_ExpectAll_builder{
+							Conditions: []*fpb.HttpResponse_Expectation{
+								fpb.HttpResponse_Expectation_builder{Body: &fpb.HttpResponse_Body{}, Contains: "never-matches"}.Build(),
+							},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+				fpb.Step_builder{
+					Name: "q2",
+					Path: proto.String("/?feed=rss2"),
+					Response: fpb.HttpResponse_builder{
+						StatusCodes: []int32{http.StatusOK},
+						ExpectAll: fpb.HttpResponse_ExpectAll_builder{
+							Conditions: []*fpb.HttpResponse_Expectation{
+								fpb.HttpResponse_Expectation_builder{Body: &fpb.HttpResponse_Body{}, Contains: "never-matches"}.Build(),
+							},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+			Workflows: []*fpb.Workflow{
+				fpb.Workflow_builder{Steps: []string{"q1"}}.Build(),
+				fpb.Workflow_builder{Steps: []string{"q2"}}.Build(),
+			},
+		}.Build(),
+	}
+
+	secretProbeFingerprints := []*fpb.WebFingerprint{
+		fpb.WebFingerprint_builder{
+			Info: fpb.FingerprintInfo_builder{Name: "probe-secret", Software: "probe-secret"}.Build(),
+			Steps: []*fpb.Step{
+				fpb.Step_builder{
+					Name: "secret",
+					Path: proto.String("/secret"),
+					Response: fpb.HttpResponse_builder{
+						StatusCodes: []int32{http.StatusOK},
+						ExpectAll: fpb.HttpResponse_ExpectAll_builder{
+							Conditions: []*fpb.HttpResponse_Expectation{
+								fpb.HttpResponse_Expectation_builder{Body: &fpb.HttpResponse_Body{}, Contains: "never-matches"}.Build(),
+							},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			},
+			Workflows: []*fpb.Workflow{
+				fpb.Workflow_builder{Steps: []string{"secret"}}.Build(),
+			},
+		}.Build(),
+	}
+
+	tests := []struct {
+		name         string
+		maxRequests  int32
+		fingerprints []*fpb.WebFingerprint
+		handler      func(counter *atomic.Int64) http.HandlerFunc
+		wantTypes    []npb.NetworkEndpoint_Type
+		iterations   int
+	}{
+		{
+			name:        "when_first_endpoint_hits_max_requests_crawls_second_endpoint_separately",
+			maxRequests: 2,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					if r.URL.Path == "/" {
+						fmt.Fprintln(w, `<a href="/p1">1</a>`)
+						return
+					}
+					fmt.Fprintf(w, "page %s\n", r.URL.Path)
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_HOSTNAME_PORT},
+		},
+		{
+			name:         "when_query_string_active_probes_return_distinct_200_responses_reconciles_deterministically",
+			maxRequests:  10,
+			fingerprints: queryProbeFingerprints,
+			iterations:   10,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					switch r.URL.RawQuery {
+					case "manifest=":
+						fmt.Fprintln(w, `{"name":"manifest"}`)
+					case "feed=rss2":
+						fmt.Fprintln(w, `<rss><channel></channel></rss>`)
+					default:
+						fmt.Fprintln(w, `<html><body>home</body></html>`)
+					}
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_HOSTNAME_PORT},
+		},
+		{
+			name:         "when_single_page_endpoints_ignore_root_query_probes_keeps_narrowed_services",
+			maxRequests:  10,
+			fingerprints: queryProbeFingerprints,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					if strings.HasPrefix(r.Host, "localhost") {
+						fmt.Fprintln(w, `<html><body>host-app</body></html>`)
+						return
+					}
+					fmt.Fprintln(w, `<html><body>ip-app</body></html>`)
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_PORT, npb.NetworkEndpoint_HOSTNAME_PORT},
+		},
+		{
+			name:         "when_endpoints_differ_on_earlier_query_string_probe_keeps_narrowed_services",
+			maxRequests:  10,
+			fingerprints: queryProbeFingerprints,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					switch r.URL.RawQuery {
+					case "feed=rss2":
+						if strings.HasPrefix(r.Host, "localhost") {
+							fmt.Fprintln(w, `<rss>host</rss>`)
+							return
+						}
+						fmt.Fprintln(w, `<rss>ip</rss>`)
+					case "manifest=":
+						fmt.Fprintln(w, `{"name":"manifest"}`)
+					default:
+						fmt.Fprintln(w, `<html><body>home</body></html>`)
+					}
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_PORT, npb.NetworkEndpoint_HOSTNAME_PORT},
+		},
+		{
+			name:         "when_multi_page_endpoints_differ_on_earlier_query_string_probe_keeps_narrowed_services",
+			maxRequests:  10,
+			fingerprints: queryProbeFingerprints,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					if r.URL.Path == "/p1" {
+						fmt.Fprintln(w, "page 1")
+						return
+					}
+					switch r.URL.RawQuery {
+					case "feed=rss2":
+						if !strings.HasPrefix(r.Host, "localhost") {
+							http.NotFound(w, r)
+							return
+						}
+						fmt.Fprintln(w, `<rss>ok</rss>`)
+					case "manifest=":
+						fmt.Fprintln(w, `{"name":"manifest"}`)
+					default:
+						fmt.Fprintln(w, `<html><a href="/p1">1</a></html>`)
+					}
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_PORT, npb.NetworkEndpoint_HOSTNAME_PORT},
+		},
+		{
+			name:         "when_single_result_endpoints_have_different_query_strings_and_identical_bodies_keeps_narrowed_services",
+			maxRequests:  10,
+			fingerprints: queryProbeFingerprints,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					isHost := strings.HasPrefix(r.Host, "localhost")
+					switch r.URL.RawQuery {
+					case "feed=rss2":
+						if isHost {
+							w.Header().Set("Content-Type", "text/plain")
+							fmt.Fprintln(w, "same body")
+							return
+						}
+						http.NotFound(w, r)
+					case "manifest=":
+						if !isHost {
+							w.Header().Set("Content-Type", "text/plain")
+							fmt.Fprintln(w, "same body")
+							return
+						}
+						http.NotFound(w, r)
+					default:
+						w.WriteHeader(http.StatusNoContent)
+					}
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_PORT, npb.NetworkEndpoint_HOSTNAME_PORT},
+		},
+		{
+			name:        "when_multi_page_endpoints_share_paths_and_statuses_with_different_bodies_reconciles",
+			maxRequests: 10,
+			handler: func(counter *atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					n := counter.Add(1)
+					if strings.HasPrefix(r.Host, "localhost") {
+						w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					} else {
+						w.Header().Set("Content-Type", "TEXT/HTML; charset=UTF-8")
+					}
+					if r.URL.Path == "/" {
+						fmt.Fprintf(w, `<html><a href="/p1">1</a><span nonce="n%d">host=%s</span></html>`, n, r.Host)
+						return
+					}
+					fmt.Fprintf(w, `<html><body>page %s nonce=%d host=%s</body></html>`, r.URL.Path, n, r.Host)
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_HOSTNAME_PORT},
+		},
+		{
+			name:        "when_multi_page_endpoints_differ_in_status_code_keeps_narrowed_services",
+			maxRequests: 10,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					if r.URL.Path == "/" {
+						fmt.Fprintln(w, `<html><a href="/admin">admin</a></html>`)
+						return
+					}
+					if strings.HasPrefix(r.Host, "localhost") {
+						http.Error(w, "forbidden", http.StatusForbidden)
+						return
+					}
+					fmt.Fprintln(w, "<html><body>admin panel</body></html>")
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_PORT, npb.NetworkEndpoint_HOSTNAME_PORT},
+		},
+		{
+			name:        "when_single_page_endpoints_reflect_host_keeps_narrowed_services",
+			maxRequests: 10,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprintf(w, `<html><body>host=%s</body></html>`, r.Host)
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_PORT, npb.NetworkEndpoint_HOSTNAME_PORT},
+		},
+		{
+			name:         "when_ip_has_extra_200_active_probe_keeps_narrowed_services",
+			maxRequests:  10,
+			fingerprints: secretProbeFingerprints,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/secret" {
+						if strings.HasPrefix(r.Host, "localhost") {
+							http.NotFound(w, r)
+							return
+						}
+						w.Header().Set("Content-Type", "text/plain")
+						fmt.Fprintln(w, "only on ip")
+						return
+					}
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprintln(w, "<html><body>same root</body></html>")
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_PORT, npb.NetworkEndpoint_HOSTNAME_PORT},
+		},
+		{
+			name:        "when_unidentified_host_responds_and_ip_returns_eof_drops_unresponsive_ip",
+			maxRequests: 10,
+			handler: func(*atomic.Int64) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					if !strings.HasPrefix(r.Host, "localhost") {
+						if hj, ok := w.(http.Hijacker); ok {
+							if conn, _, err := hj.Hijack(); err == nil {
+								_ = conn.Close()
+								return
+							}
+						}
+					}
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprintln(w, "<html><body>home</body></html>")
+				}
+			},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_HOSTNAME_PORT},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			iters := max(tc.iterations, 1)
+			var compiled []*engine.CompiledFingerprint
+			for _, fp := range tc.fingerprints {
+				c, err := engine.CompileFingerprint(fp)
+				if err != nil {
+					t.Fatalf("engine.CompileFingerprint() failed: %v", err)
+				}
+				compiled = append(compiled, c)
+			}
+
+			for iter := range iters {
+				func() {
+					server := httptest.NewServer(tc.handler(&atomic.Int64{}))
+					defer server.Close()
+
+					ip, port, _ := serverInfo(t, server)
+					modConfig := wfpb.WebIdentityFpConfig_builder{WriteHtmlToFile: proto.Bool(false)}.Build()
+					cfg := config.FromProto(cpb.Config_builder{
+						Clients: cpb.ClientsConfig_builder{
+							HttpCrawler: hcpb.HttpCrawlerClientConfig_builder{
+								MaxConcurrency: proto.Int32(3),
+								MaxDepth:       proto.Int32(1),
+								MaxRequests:    proto.Int32(tc.maxRequests),
+							}.Build(),
+						}.Build(),
+						Plugins: cpb.PluginsConfig_builder{
+							Webidentity: modConfig,
+						}.Build(),
+					}.Build())
+
+					mod, err := newWithEngine(t.Context(), modConfig, cfg, engine.New(compiled))
+					if err != nil {
+						t.Fatalf("newWithEngine() failed: %v", err)
+					}
+
+					service := nspb.NetworkService_builder{
+						NetworkEndpoint:      buildTestEndpoint(npb.NetworkEndpoint_IP_HOSTNAME_PORT, ip, port),
+						SupportedHttpMethods: []string{"GET"},
+					}.Build()
+
+					got, err := mod.Fingerprint(t.Context(), service)
+					if err != nil {
+						t.Fatalf("iter %d: Fingerprint() unexpected error: %v", iter, err)
+					}
+
+					var gotTypes []npb.NetworkEndpoint_Type
+					for _, svc := range got {
+						gotTypes = append(gotTypes, svc.GetNetworkEndpoint().GetType())
+					}
+					slices.Sort(gotTypes)
+					wantTypes := slices.Clone(tc.wantTypes)
+					slices.Sort(wantTypes)
+					if diff := cmp.Diff(wantTypes, gotTypes); diff != "" {
+						t.Errorf("iter %d: Fingerprint() endpoint types diff (-want +got):\n%s", iter, diff)
+					}
+				}()
+			}
+		})
+	}
+}
+
+func TestAreServicesIdenticalDoubleSlashPaths(t *testing.T) {
+	tests := []struct {
+		name string
+		s1   *nspb.NetworkService
+		s2   *nspb.NetworkService
+		want bool
+	}{
+		{
+			name: "when_distinct_double_slash_paths_match_status_returns_true",
+			s1: buildTestService(npb.NetworkEndpoint_HOSTNAME_PORT, "", "",
+				buildTestCrawl("http://localhost:8080//foo", 0, "h1"),
+				buildTestCrawl("http://localhost:8080//bar", 0, "h2"),
+			),
+			s2: buildTestService(npb.NetworkEndpoint_IP_PORT, "", "",
+				buildTestCrawl("http://127.0.0.1:8080//foo", 0, "h3"),
+				buildTestCrawl("http://127.0.0.1:8080//bar", 0, "h4"),
+			),
+			want: true,
+		},
+		{
+			name: "when_same_double_slash_path_differs_only_in_query_uses_hash_fallback",
+			s1: buildTestService(npb.NetworkEndpoint_HOSTNAME_PORT, "", "",
+				buildTestCrawl("http://localhost:8080//foo?a=1", 0, "h1"),
+				buildTestCrawl("http://localhost:8080//foo?b=2", 0, "h2"),
+			),
+			s2: buildTestService(npb.NetworkEndpoint_IP_PORT, "", "",
+				buildTestCrawl("http://127.0.0.1:8080//foo?a=1", 0, "h3"),
+				buildTestCrawl("http://127.0.0.1:8080//foo?b=2", 0, "h4"),
+			),
+			want: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := areServicesIdentical(tc.s1, tc.s2); got != tc.want {
+				t.Errorf("areServicesIdentical() = %v, want %v", got, tc.want)
 			}
 		})
 	}

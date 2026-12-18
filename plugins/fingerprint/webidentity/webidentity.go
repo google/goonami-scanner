@@ -101,22 +101,20 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 	}
 
 	ctx = log.ContextForModuleAndService(ctx, moduleName, service)
-	crawler := httpcrawler.NewSimpleCrawler(ctx, m.coreConfig)
-	var allServices []*nspb.NetworkService
-	var allIdentifications []*identifiedApp
-	for _, epService := range splitServiceByEndpoint(service) {
+	endpoints := splitServiceByEndpoint(service)
+	results := make([]*endpointResult, 0, len(endpoints))
+	for _, epService := range endpoints {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		services, apps, err := m.fingerprintEndpoint(ctx, crawler, epService)
+		res, err := m.fingerprintEndpoint(ctx, epService)
 		if err != nil {
 			return nil, err
 		}
-		allServices = append(allServices, services...)
-		allIdentifications = append(allIdentifications, apps...)
+		results = append(results, res)
 	}
 
-	reconciled := reconcileServices(service, allServices)
+	reconciled, allIdentifications := reconcileEndpointResults(service, results)
 	for _, app := range reconcileIdentifiedApps(allIdentifications) {
 		metrics.FingerprintApplications.Add(ctx, 1, metrics.Fingerprint(app.software))
 		for _, step := range app.steps {
@@ -126,12 +124,15 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 	return reconciled, nil
 }
 
-func (m *Module) fingerprintEndpoint(ctx context.Context, crawler *httpcrawler.SimpleCrawler, service *nspb.NetworkService) ([]*nspb.NetworkService, []*identifiedApp, error) {
+func (m *Module) fingerprintEndpoint(ctx context.Context, service *nspb.NetworkService) (*endpointResult, error) {
 	webroot, err := netservice.BuildWebRoot(service)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
+	// Scope the crawler per split endpoint so the first endpoint cannot exhaust
+	// max_requests before the second endpoint is crawled and reconciled.
+	crawler := httpcrawler.NewSimpleCrawler(ctx, m.coreConfig)
 	run := &runInfo{
 		crawlResults: make(map[string]*wcpb.CrawlResult),
 	}
@@ -141,10 +142,18 @@ func (m *Module) fingerprintEndpoint(ctx context.Context, crawler *httpcrawler.S
 	)
 
 	if err := m.crawl(ctx, crawler, run, webroot, httpCache); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return m.matching(ctx, run, service, httpCache, webroot)
+	services, apps, err := m.matching(ctx, run, service, httpCache, webroot)
+	if err != nil {
+		return nil, err
+	}
+	return &endpointResult{
+		services:       services,
+		apps:           apps,
+		hasAnyResponse: len(httpCache.All()) > 0,
+	}, nil
 }
 
 func (m *Module) probeCacheMaxBodyBytes() int64 {

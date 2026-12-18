@@ -17,7 +17,9 @@
 package webidentity
 
 import (
+	"cmp"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/google/goonami-scanner/common/clients/httpcrawler"
@@ -56,15 +58,18 @@ func (r *runInfo) HasCrawlResult(url string) bool {
 	return ok
 }
 
-// CrawlResults returns all recorded crawl results.
+// CrawlResults returns all recorded crawl results sorted by target URL.
 func (r *runInfo) CrawlResults() []*wcpb.CrawlResult {
 	r.mut.Lock()
 	defer r.mut.Unlock()
 
-	var crawlResults []*wcpb.CrawlResult
+	crawlResults := make([]*wcpb.CrawlResult, 0, len(r.crawlResults))
 	for _, result := range r.crawlResults {
 		crawlResults = append(crawlResults, result)
 	}
+	slices.SortFunc(crawlResults, func(a, b *wcpb.CrawlResult) int {
+		return cmp.Compare(a.GetCrawlTarget().GetUrl(), b.GetCrawlTarget().GetUrl())
+	})
 
 	return crawlResults
 }

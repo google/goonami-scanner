@@ -21,7 +21,6 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/google/goonami-scanner/common/clients/httpcrawler"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -46,8 +45,13 @@ func TestRunInfoAddVisitedAndCrawlResults(t *testing.T) {
 		want  []*wcpb.CrawlResult
 	}{
 		{
-			name: "when_multiple_pages_visited_returns_all_crawl_results",
+			name: "when_multiple_pages_visited_returns_crawl_results_sorted_by_url",
 			pages: []visitedPage{
+				{
+					info:    &httpcrawler.PageInfo{URL: "http://localhost/3", Depth: 1},
+					resp:    &http.Response{StatusCode: 200},
+					content: []byte("content3"),
+				},
 				{
 					info:    &httpcrawler.PageInfo{URL: "http://localhost/1", Depth: 1},
 					resp:    &http.Response{StatusCode: 200},
@@ -74,11 +78,17 @@ func TestRunInfoAddVisitedAndCrawlResults(t *testing.T) {
 					Content:          []byte("content2"),
 					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
 				}.Build(),
+				wcpb.CrawlResult_builder{
+					CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://localhost/3"}.Build(),
+					CrawlDepth:       1,
+					ResponseCode:     200,
+					Content:          []byte("content3"),
+					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
+				}.Build(),
 			},
 		},
 	}
 
-	sortProtos := cmpopts.SortSlices(func(m1, m2 *wcpb.CrawlResult) bool { return m1.String() < m2.String() })
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			ri := createRunInfo()
@@ -87,7 +97,7 @@ func TestRunInfoAddVisitedAndCrawlResults(t *testing.T) {
 			}
 
 			got := ri.CrawlResults()
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform(), sortProtos); diff != "" {
+			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
 				t.Errorf("CrawlResults() returned diff (-want +got):\n%s", diff)
 			}
 		})

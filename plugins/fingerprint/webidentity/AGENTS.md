@@ -19,8 +19,8 @@ application roots, and `CONTENT_TYPE_HASH` crawl results.
     catalog when `signatures_directory` is empty), and initializes an
     `engine.Engine`.
 -   **`(*Module).Fingerprint(ctx, service)`**: Returns non-web services
-    unchanged, splits endpoints that carry both hostname and IP addresses,
-    creates a per-service `SimpleCrawler` and `cache.Cache`, runs passive and
+    unchanged, splits endpoints that carry distinct hostname and IP addresses,
+    creates a per-endpoint `SimpleCrawler` and `cache.Cache`, runs passive and
     active declarative workflows, records crawl hashes and optional HTML
     artifacts, reconciles identical endpoint results, and records
     `metrics.FingerprintApplications` per reconciled fingerprint and
