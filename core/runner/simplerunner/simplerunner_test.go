@@ -29,6 +29,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
@@ -313,21 +314,22 @@ func TestFingerprintStep(t *testing.T) {
 		},
 	}.Build()
 	fpAppendNameFn := func(val string) fakemodule.FakeFingerprintFn {
-		return func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-			name := svc.GetServiceName() + val
-			svc.SetServiceName(name)
-			return []*nspb.NetworkService{svc}, nil
+		return func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+			pb := svc.Proto()
+			pb.SetServiceName(pb.GetServiceName() + val)
+			return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
 		}
 	}
 	// fpFailForFn fails for one service only, and enriches every other one.
 	fpFailForFn := func(failFor string, val string) fakemodule.FakeFingerprintFn {
-		return func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-			if svc.GetServiceName() == failFor {
+		return func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+			if svc.ServiceName() == failFor {
 				return nil, fakemodule.ErrFakeFingerprintGeneric
 			}
 
-			svc.SetServiceName(svc.GetServiceName() + val)
-			return []*nspb.NetworkService{svc}, nil
+			pb := svc.Proto()
+			pb.SetServiceName(pb.GetServiceName() + val)
+			return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
 		}
 	}
 
@@ -388,7 +390,7 @@ func TestFingerprintStep(t *testing.T) {
 		{
 			name: "when_service_has_no_usable_address_it_is_dropped",
 			fingerprinters: []module.Fingerprinter{
-				fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+				fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 					return nil, netendpoint.ErrEndpointMissingAddress
 				}),
 				fakemodule.NewFakeFingerprinter("fp2", fpAppendNameFn("_fp2")),
@@ -398,10 +400,10 @@ func TestFingerprintStep(t *testing.T) {
 		{
 			name: "when_fingerprinter_returns_multiple_services_they_are_accumulated",
 			fingerprinters: []module.Fingerprinter{
-				fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-					return []*nspb.NetworkService{
-						nspb.NetworkService_builder{ServiceName: fmt.Sprintf("%s_fp1_1", svc.GetServiceName())}.Build(),
-						nspb.NetworkService_builder{ServiceName: fmt.Sprintf("%s_fp1_2", svc.GetServiceName())}.Build(),
+				fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+					return []*netservice.NetworkService{
+						netservice.FromProto(nspb.NetworkService_builder{ServiceName: fmt.Sprintf("%s_fp1_1", svc.Proto().GetServiceName())}.Build()),
+						netservice.FromProto(nspb.NetworkService_builder{ServiceName: fmt.Sprintf("%s_fp1_2", svc.Proto().GetServiceName())}.Build()),
 					}, nil
 				}),
 				fakemodule.NewFakeFingerprinter("fp2", fpAppendNameFn("_fp2")),
@@ -448,20 +450,20 @@ func TestDetectStep(t *testing.T) {
 			nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
 		},
 	}.Build()
-	fakeDetectFnWithFinding := func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+	fakeDetectFnWithFinding := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 		return dpb.DetectionReportList_builder{
 			DetectionReports: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
-					NetworkService: svc,
+					NetworkService: svc.Proto(),
 				}.Build(),
 			},
 		}.Build(), nil
 	}
-	fakeDetectFnPartialOnError := func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+	fakeDetectFnPartialOnError := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 		return dpb.DetectionReportList_builder{
 			DetectionReports: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
-					NetworkService: svc,
+					NetworkService: svc.Proto(),
 				}.Build(),
 			},
 		}.Build(), fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
@@ -664,7 +666,7 @@ func TestFingerprintStepStopsWhenAModuleCancelsTheScan(t *testing.T) {
 	// The first fingerprinter both fails and ends the scan. These are two
 	// separate things: the failure alone would let the pipeline carry on, and
 	// the cancellation alone would stop it just the same.
-	canceling := fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+	canceling := fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 		cancel()
 		return nil, fakemodule.ErrFakeFingerprintGeneric
 	})
@@ -746,30 +748,30 @@ func TestRun(t *testing.T) {
 		return granularTestReport, nil
 	}
 
-	fakeDetectFnWithGranularFindings := func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+	fakeDetectFnWithGranularFindings := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 		var reports []*dpb.DetectionReport
-		if svc.GetServiceName() == "svc1" {
+		if svc.Proto().GetServiceName() == "svc1" {
 			reports = append(reports, dpb.DetectionReport_builder{
 				DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				NetworkService:  svc,
+				NetworkService:  svc.Proto(),
 				Vulnerability: vpb.Vulnerability_builder{
 					MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
 					Title:  "Fake Vulnerability 1",
 				}.Build(),
 			}.Build())
-		} else if svc.GetServiceName() == "svc2" {
+		} else if svc.Proto().GetServiceName() == "svc2" {
 			reports = append(reports, dpb.DetectionReport_builder{
 				DetectionStatus: dpb.DetectionStatus_VULNERABILITY_PRESENT,
-				NetworkService:  svc,
+				NetworkService:  svc.Proto(),
 				Vulnerability: vpb.Vulnerability_builder{
 					MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
 					Title:  "Fake Vulnerability 2",
 				}.Build(),
 			}.Build())
-		} else if svc.GetServiceName() == "svc3" {
+		} else if svc.Proto().GetServiceName() == "svc3" {
 			reports = append(reports, dpb.DetectionReport_builder{
 				DetectionStatus: dpb.DetectionStatus_SAFE,
-				NetworkService:  svc,
+				NetworkService:  svc.Proto(),
 				Vulnerability: vpb.Vulnerability_builder{
 					MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln3"}.Build(),
 					Title:  "Fake Vulnerability 3",
@@ -781,15 +783,15 @@ func TestRun(t *testing.T) {
 		}.Build(), nil
 	}
 
-	fakeDetectFnPartialTimeout := func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
-		if svc.GetServiceName() != "svc1" {
+	fakeDetectFnPartialTimeout := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+		if svc.Proto().GetServiceName() != "svc1" {
 			return nil, nil
 		}
 		return dpb.DetectionReportList_builder{
 			DetectionReports: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
 					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-					NetworkService:  svc,
+					NetworkService:  svc.Proto(),
 					Vulnerability: vpb.Vulnerability_builder{
 						MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
 						Title:  "Fake Vulnerability 1",
@@ -799,15 +801,15 @@ func TestRun(t *testing.T) {
 		}.Build(), fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
 	}
 
-	fakeDetectFnSecondDetector := func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
-		if svc.GetServiceName() != "svc2" {
+	fakeDetectFnSecondDetector := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+		if svc.Proto().GetServiceName() != "svc2" {
 			return nil, nil
 		}
 		return dpb.DetectionReportList_builder{
 			DetectionReports: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
 					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_PRESENT,
-					NetworkService:  svc,
+					NetworkService:  svc.Proto(),
 					Vulnerability: vpb.Vulnerability_builder{
 						MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
 						Title:  "Fake Vulnerability 2",
@@ -1257,13 +1259,14 @@ func TestRun_PluginTimeout(t *testing.T) {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 
-		fp1 := fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+		fp1 := fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		})
-		fp2 := fakemodule.NewFakeFingerprinter("fp2", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-			svc.SetServiceName(svc.GetServiceName() + "_fp2")
-			return []*nspb.NetworkService{svc}, nil
+		fp2 := fakemodule.NewFakeFingerprinter("fp2", func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+			pb := svc.Proto()
+			pb.SetServiceName(pb.GetServiceName() + "_fp2")
+			return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
 		})
 		r.portScanner = fakemodule.NewFakePortScanner("ps1", portScanReportFn)
 		r.fingerprinters = []module.Fingerprinter{fp1, fp2}
@@ -1308,13 +1311,13 @@ func TestRun_PluginTimeout(t *testing.T) {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 
-		d1 := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+		d1 := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 			<-ctx.Done()
 			return dpb.DetectionReportList_builder{
 				DetectionReports: []*dpb.DetectionReport{
 					dpb.DetectionReport_builder{
 						DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-						NetworkService:  svc,
+						NetworkService:  svc.Proto(),
 						Vulnerability: vpb.Vulnerability_builder{
 							MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
 							Title:  "Partial Vulnerability",
@@ -1323,15 +1326,15 @@ func TestRun_PluginTimeout(t *testing.T) {
 				},
 			}.Build(), ctx.Err()
 		})
-		d2 := fakemodule.NewFakeVulnDetector("d2", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
-			if svc.GetServiceName() != "svc2" {
+		d2 := fakemodule.NewFakeVulnDetector("d2", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+			if svc.Proto().GetServiceName() != "svc2" {
 				return nil, nil
 			}
 			return dpb.DetectionReportList_builder{
 				DetectionReports: []*dpb.DetectionReport{
 					dpb.DetectionReport_builder{
 						DetectionStatus: dpb.DetectionStatus_VULNERABILITY_PRESENT,
-						NetworkService:  svc,
+						NetworkService:  svc.Proto(),
 						Vulnerability: vpb.Vulnerability_builder{
 							MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
 							Title:  "Second Detector Vulnerability",
@@ -1385,12 +1388,12 @@ func TestRun_PluginTimeout(t *testing.T) {
 			return singlePortScan, nil
 		})
 		r.fingerprinters = []module.Fingerprinter{
-			fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+			fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 				timer := time.NewTimer(1100 * time.Millisecond)
 				defer timer.Stop()
 				select {
 				case <-timer.C:
-					return []*nspb.NetworkService{svc}, nil
+					return []*netservice.NetworkService{svc}, nil
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				}
@@ -1485,7 +1488,7 @@ func TestRun_ModuleTimeoutProvider(t *testing.T) {
 			r.portScanner = fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
 				return singlePortScan, nil
 			})
-			base := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+			base := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 				if tc.wantStatus == srpb.ScanStatus_PARTIALLY_SUCCEEDED {
 					<-ctx.Done()
 					return nil, ctx.Err()

@@ -1,44 +1,65 @@
 # Package `netservice`
 
-Package `netservice` provides helper functions for inspecting, addressing, and
-managing web crawl state on Tsunami `*nspb.NetworkService` protobuf messages in
-Goonami. It determines whether a target service supports SSL/TLS or HTTP, and
-builds `http://` or `https://` base URLs from the service's `NetworkEndpoint`
-for HTTP clients, LLM tools, and templated detectors. It also appends and
-queries `*wcpb.CrawlResult` entries stored in the service's `WebServiceContext`,
-resolving relative or absolute URIs against the primary web root.
+Package `netservice` wraps Tsunami `*nspb.NetworkService` protobuf messages in
+Goonami's concurrency-safe `*netservice.NetworkService` type and provides
+methods for inspecting, addressing, cloning, and updating target service
+metadata and web crawl state. Each `NetworkService` guards reads and writes with
+an internal `sync.RWMutex`. It determines whether a target service supports
+SSL/TLS, TCP, or HTTP, and builds `http://` or `https://` base URLs from the
+service's `NetworkEndpoint` for HTTP clients, LLM tools, and templated
+detectors. It also appends and queries `*wcpb.CrawlResult` entries stored in the
+service's `WebServiceContext`, resolving relative or absolute URIs against the
+primary web root.
 
 ## Services
 
--   **`HasTLS` and `IsWebService`**: `HasTLS(service *nspb.NetworkService) bool`
-    reports whether `service` lists any `SupportedSslVersions`, and
-    `IsWebService(service *nspb.NetworkService) bool` reports whether `service`
-    lists any `SupportedHttpMethods`.
+-   **`NetworkService`, `FromProto`, `FromProtos`, `ToProtos`, `Proto`, and
+    `Clone`**: `NetworkService` wraps `*nspb.NetworkService` with a
+    `sync.RWMutex`. `FromProto(service)` wraps a proto (returning `nil` if
+    `service == nil`), `FromProtos` and `ToProtos` convert slices,
+    `(*NetworkService).Proto()` returns a deep copy of the underlying
+    `*nspb.NetworkService` (or `nil` on a `nil` receiver), and
+    `(*NetworkService).Clone()` returns a deep copy with an independent mutex.
+-   **`Endpoint`, `HasEndpoint`, `Hostname`, `IPAddress`, `Port`, `Host`,
+    `URIAuthority`, `URIAuthorities`, `ServiceName`, `SoftwareName`,
+    `WebSoftwareName`, `TransportProtocol`, `IsTCP`, `ApplicationRoot`, and
+    `CrawlResults`**: Nil-safe, read-locked accessors for a deep copy of the
+    service's `NetworkEndpoint` (`nil` when unset), endpoint presence, scalar
+    endpoint fields (`Hostname`, `IPAddress`, `Port`), formatted host and URI
+    authority strings (`Host`, `URIAuthority`, `URIAuthorities`), service name,
+    software name, web software name, transport protocol, TCP/unspecified
+    transport check (`IsTCP`), web application root, and a shallow-cloned
+    `*wcpb.CrawlResult` slice (`CrawlResults`).
+-   **`SetEndpoint`, `AddSupportedSSLVersion`, `AddSupportedHTTPMethod`, and
+    `SetWebIdentity`**: Nil-safe, write-locked mutators for replacing the
+    endpoint (`SetEndpoint`), appending deduplicated TLS versions or HTTP
+    methods (`AddSupportedSSLVersion`, `AddSupportedHTTPMethod`), and recording
+    identified software, versions, and application root (`SetWebIdentity`).
+-   **`HasTLS` and `IsWebService`**: `(*NetworkService).HasTLS() bool` reports
+    whether the service lists any `SupportedSslVersions`, and
+    `(*NetworkService).IsWebService() bool` reports whether it lists any
+    `SupportedHttpMethods`.
 -   **`BuildWebRoot` and `BuildAllWebRoots`**:
-    `BuildAllWebRoots(service *nspb.NetworkService) ([]string, error)` formats
-    `http://` or `https://` base URLs (chosen via `HasTLS`) from
-    `netendpoint.ToURIAuthorities(service.GetNetworkEndpoint())`, ordering
-    hostname-based URLs ahead of IP-based URLs and propagating errors such as
+    `(*NetworkService).BuildAllWebRoots() ([]string, error)` formats `http://`
+    or `https://` base URLs (chosen via `HasTLS`) from
+    `netendpoint.ToURIAuthorities(s.Endpoint())`, ordering hostname-based URLs
+    ahead of IP-based URLs and propagating errors such as
     `netendpoint.ErrEndpointMissingAddress`.
-    `BuildWebRoot(service *nspb.NetworkService) (string, error)` returns the
-    first URL from `BuildAllWebRoots` without a trailing slash, prioritizing the
-    hostname so HTTP virtual-host matching succeeds.
--   **`AddCrawlResults`**: `AddCrawlResults(service *nspb.NetworkService,
-    crawlResults []*wcpb.CrawlResult)` appends `crawlResults` to `service`'s
-    `WebServiceContext.CrawlResults` in place, initializing `ServiceContext` and
-    `WebServiceContext` when missing. When `WebServiceContext` is unset, it
-    replaces `ServiceContext` with a newly built message containing
-    `WebServiceContext`.
--   **`GetCrawlContent` and `WasCrawled`**: `GetCrawlContent(service
-    *nspb.NetworkService, uri string) ([]byte, wcpb.CrawlContentType, bool)`
-    resolves relative or absolute `uri` values against `BuildWebRoot(service)`
-    and returns the first matching `CrawlResult` content, `CrawlContentType`,
-    and `true`, or
+    `(*NetworkService).BuildWebRoot() (string, error)` returns the first URL
+    from `BuildAllWebRoots` without a trailing slash, prioritizing the hostname
+    so HTTP virtual-host matching succeeds.
+-   **`AddCrawlResults`**: `(*NetworkService).AddCrawlResults(crawlResults
+    []*wcpb.CrawlResult)` appends `crawlResults` to
+    `WebServiceContext.CrawlResults` under the write lock, initializing
+    `ServiceContext` and `WebServiceContext` when missing.
+-   **`GetCrawlContent` and `WasCrawled`**: `(*NetworkService).GetCrawlContent(
+    uri string) ([]byte, wcpb.CrawlContentType, bool)` resolves relative or
+    absolute `uri` values against `BuildWebRoot()` and returns the first
+    matching `CrawlResult` content, `CrawlContentType`, and `true`, or
     `(nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false)` when
     unresolved or absent.
-    `WasCrawled(service *nspb.NetworkService, uri string) bool` wraps
-    `GetCrawlContent` to report whether the resolved `uri` appears in
-    `service`'s crawl results.
+    `(*NetworkService).WasCrawled(uri string) bool` wraps `GetCrawlContent` to
+    report whether the resolved `uri` appears in the service's crawl results.
 
 ## Usage
 
@@ -47,19 +68,18 @@ import (
   "fmt"
 
   "github.com/google/goonami-scanner/core/net/netservice"
-  nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
   wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 func recordAndReadPage(
-    service *nspb.NetworkService,
+    service *netservice.NetworkService,
     payload []byte,
 ) ([]byte, error) {
-  if !netservice.IsWebService(service) {
+  if !service.IsWebService() {
     return nil, fmt.Errorf("target is not an HTTP web service")
   }
 
-  webRoot, err := netservice.BuildWebRoot(service)
+  webRoot, err := service.BuildWebRoot()
   if err != nil {
     return nil, err
   }
@@ -70,9 +90,9 @@ func recordAndReadPage(
     Content:          payload,
     CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
   }.Build()
-  netservice.AddCrawlResults(service, []*wcpb.CrawlResult{result})
+  service.AddCrawlResults([]*wcpb.CrawlResult{result})
 
-  if body, _, ok := netservice.GetCrawlContent(service, "/login"); ok {
+  if body, _, ok := service.GetCrawlContent("/login"); ok {
     return body, nil
   }
   return nil, nil

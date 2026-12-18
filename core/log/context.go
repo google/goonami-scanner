@@ -19,9 +19,7 @@ package log
 import (
 	"context"
 
-	"github.com/google/goonami-scanner/core/net/netendpoint"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
 type (
@@ -53,15 +51,14 @@ func ContextForModuleAndHost(ctx context.Context, name string, host string) cont
 
 // ContextForService returns a new context with the service information (host
 // and port) attached, clearing any prior host if the endpoint has no address.
-func ContextForService(ctx context.Context, service *nspb.NetworkService) context.Context {
-	host, _ := netendpoint.ToHost(service.GetNetworkEndpoint())
+func ContextForService(ctx context.Context, service *netservice.NetworkService) context.Context {
+	host, _ := service.Host()
 	ctx = ContextForHost(ctx, host)
-	port := int(service.GetNetworkEndpoint().GetPort().GetPortNumber())
-	return context.WithValue(ctx, serviceKey{}, port)
+	return context.WithValue(ctx, serviceKey{}, int(service.Port()))
 }
 
 // ContextForModuleAndService returns a new context with both the module name and the service
 // information (host and port) attached.
-func ContextForModuleAndService(ctx context.Context, name string, service *nspb.NetworkService) context.Context {
+func ContextForModuleAndService(ctx context.Context, name string, service *netservice.NetworkService) context.Context {
 	return ContextForModule(ContextForService(ctx, service), name)
 }

@@ -23,23 +23,22 @@ import (
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
 // FakeFingerprintFn is the function that overrides the Fingerprint() of the fake fingerprinter.
-type FakeFingerprintFn func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error)
+type FakeFingerprintFn func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error)
 
 // FakeFingerprintFnDoNothing is a fake fingerprinting function that does nothing.
-func FakeFingerprintFnDoNothing(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-	return []*nspb.NetworkService{svc}, nil
+func FakeFingerprintFnDoNothing(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+	return []*netservice.NetworkService{svc}, nil
 }
 
 // ErrFakeFingerprintGeneric is a generic fake fingerprinting error.
 var ErrFakeFingerprintGeneric = errors.New("generic fake fingerprinting error")
 
 // FakeFingerprintFnErrors is a fake fingerprinting function that errors out.
-func FakeFingerprintFnErrors(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+func FakeFingerprintFnErrors(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 	return nil, ErrFakeFingerprintGeneric
 }
 
@@ -67,7 +66,7 @@ func (m *FakeFingerprinter) CountCalls() int {
 }
 
 // Fingerprint the service using the registered override function.
-func (m *FakeFingerprinter) Fingerprint(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+func (m *FakeFingerprinter) Fingerprint(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 	m.mut.Lock()
 	m.scanCalls++
 	m.mut.Unlock()

@@ -32,7 +32,6 @@ import (
 
 	"github.com/google/goonami-scanner/core/log"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	"golang.org/x/net/html"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
@@ -187,7 +186,7 @@ func (t probeTarget) baseURL() *url.URL {
 	return &url.URL{Scheme: t.scheme, Host: t.authority}
 }
 
-func buildProbeTarget(mode transportMode, authorities []string, endpoint *npb.NetworkEndpoint, port uint32) (probeTarget, bool) {
+func buildProbeTarget(mode transportMode, authorities []string, hostname string, port uint32) (probeTarget, bool) {
 	if len(authorities) == 0 {
 		return probeTarget{}, false
 	}
@@ -214,7 +213,7 @@ func buildProbeTarget(mode transportMode, authorities []string, endpoint *npb.Ne
 		}
 	}
 	var sni string
-	if endpoint.GetHostname().GetName() != "" && net.ParseIP(hostPart) == nil {
+	if hostname != "" && net.ParseIP(hostPart) == nil {
 		sni = hostPart
 	}
 	return probeTarget{

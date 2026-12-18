@@ -35,6 +35,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -720,7 +721,7 @@ func TestDetectServiceFiltering(t *testing.T) {
 func TestDetectInvalidInputErrors(t *testing.T) {
 	testCases := []struct {
 		name      string
-		svc       *nspb.NetworkService
+		svc       *netservice.NetworkService
 		cancelCtx bool
 		wantErr   error
 	}{
@@ -731,17 +732,17 @@ func TestDetectInvalidInputErrors(t *testing.T) {
 		},
 		{
 			name: "when_invalid_network_endpoint_returns_error",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:     "thrift",
 				NetworkEndpoint: npb.NetworkEndpoint_builder{}.Build(),
-			}.Build(),
+			}.Build()),
 			wantErr: netendpoint.ErrEndpointMissingAddress,
 		},
 		{
 			name: "when_context_canceled_before_start_returns_error",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName: "thrift",
-			}.Build(),
+			}.Build()),
 			cancelCtx: true,
 			wantErr:   context.Canceled,
 		},
@@ -1238,7 +1239,7 @@ type fakeServerOptions struct {
 	onAccept    func()
 }
 
-func startFakeThriftServerWithOptions(t *testing.T, opts fakeServerOptions, handler func(conn net.Conn, callNum int32)) *nspb.NetworkService {
+func startFakeThriftServerWithOptions(t *testing.T, opts fakeServerOptions, handler func(conn net.Conn, callNum int32)) *netservice.NetworkService {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -1278,7 +1279,7 @@ func startFakeThriftServerWithOptions(t *testing.T, opts fakeServerOptions, hand
 	}()
 
 	port := listener.Addr().(*net.TCPAddr).Port
-	return nspb.NetworkService_builder{
+	return netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:          opts.serviceName,
 		TransportProtocol:    opts.transport,
 		SupportedHttpMethods: opts.httpMethods,
@@ -1293,7 +1294,7 @@ func startFakeThriftServerWithOptions(t *testing.T, opts fakeServerOptions, hand
 				PortNumber: uint32(port),
 			}.Build(),
 		}.Build(),
-	}.Build()
+	}.Build())
 }
 
 func generateSelfSignedCert(t *testing.T) tls.Certificate {

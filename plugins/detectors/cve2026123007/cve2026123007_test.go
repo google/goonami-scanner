@@ -42,6 +42,7 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 	"google.golang.org/protobuf/proto"
@@ -691,7 +692,7 @@ func newTestModule(t *testing.T, srv *fakeNginxServer) *Module {
 	return mod
 }
 
-func buildWebService(host, ip string, family npb.AddressFamily, port uint32, tlsEnabled bool, crawlURLs ...string) *nspb.NetworkService {
+func buildWebService(host, ip string, family npb.AddressFamily, port uint32, tlsEnabled bool, crawlURLs ...string) *netservice.NetworkService {
 	epBuilder := npb.NetworkEndpoint_builder{}
 	switch {
 	case host != "" && ip != "":
@@ -737,46 +738,48 @@ func buildWebService(host, ip string, family npb.AddressFamily, port uint32, tls
 			WebServiceContext: nspb.WebServiceContext_builder{CrawlResults: results}.Build(),
 		}.Build()
 	}
-	return svcBuilder.Build()
+	return netservice.FromProto(svcBuilder.Build())
 }
 
 func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
-	udpSvc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true)
-	udpSvc.SetTransportProtocol(npb.TransportProtocol_UDP)
+	udpPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true).Proto()
+	udpPB.SetTransportProtocol(npb.TransportProtocol_UDP)
+	udpSvc := netservice.FromProto(udpPB)
 
-	nonWebSvc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, false)
-	nonWebSvc.SetSupportedHttpMethods(nil)
+	nonWebPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, false).Proto()
+	nonWebPB.SetSupportedHttpMethods(nil)
+	nonWebSvc := netservice.FromProto(nonWebPB)
 
 	testCases := []struct {
 		name    string
-		service *nspb.NetworkService
+		service *netservice.NetworkService
 		wantErr error
 	}{
 		{name: "when_service_is_not_web_service_skips_without_dialing", service: nonWebSvc},
 		{name: "when_transport_protocol_is_udp_skips_without_dialing", service: udpSvc},
 		{
 			name: "when_network_endpoint_is_absent_skips_without_dialing",
-			service: nspb.NetworkService_builder{
+			service: netservice.FromProto(nspb.NetworkService_builder{
 				TransportProtocol:    npb.TransportProtocol_TCP,
 				SupportedHttpMethods: []string{"GET"},
-			}.Build(),
+			}.Build()),
 		},
 		{
 			name: "when_endpoint_missing_address_returns_error",
-			service: nspb.NetworkService_builder{
+			service: netservice.FromProto(nspb.NetworkService_builder{
 				NetworkEndpoint:      npb.NetworkEndpoint_builder{Port: npb.Port_builder{PortNumber: 443}.Build()}.Build(),
 				TransportProtocol:    npb.TransportProtocol_TCP,
 				SupportedHttpMethods: []string{"GET"},
-			}.Build(),
+			}.Build()),
 			wantErr: netendpoint.ErrEndpointMissingAddress,
 		},
 		{name: "when_endpoint_missing_port_skips_without_dialing", service: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 0, false)},
 		{
 			name: "when_endpoint_port_number_is_zero_skips_without_dialing",
-			service: func() *nspb.NetworkService {
-				svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 0, false)
-				svc.GetNetworkEndpoint().SetPort(npb.Port_builder{PortNumber: 0}.Build())
-				return svc
+			service: func() *netservice.NetworkService {
+				pb := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 0, false).Proto()
+				pb.GetNetworkEndpoint().SetPort(npb.Port_builder{PortNumber: 0}.Build())
+				return netservice.FromProto(pb)
 			}(),
 		},
 		{name: "when_port_exceeds_65535_skips_without_dialing", service: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 70000, false)},
@@ -812,12 +815,13 @@ func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
 }
 
 func TestDetect_EndpointTargeting(t *testing.T) {
-	unspecifiedTCP := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true)
-	unspecifiedTCP.SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
+	unspecifiedPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true).Proto()
+	unspecifiedPB.SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
+	unspecifiedTCP := netservice.FromProto(unspecifiedPB)
 
 	testCases := []struct {
 		name           string
-		service        *nspb.NetworkService
+		service        *netservice.NetworkService
 		wantDialAddr   string
 		wantSNI        string
 		wantAuthority  string
@@ -1731,8 +1735,8 @@ func TestDetect_FlowControlOracleAndRetry(t *testing.T) {
 				}.Build(),
 			})
 			wantReport := dpb.DetectionReport_builder{
-				TargetInfo:         rpb.TargetInfo_builder{NetworkEndpoints: []*npb.NetworkEndpoint{svc.GetNetworkEndpoint()}}.Build(),
-				NetworkService:     svc,
+				TargetInfo:         rpb.TargetInfo_builder{NetworkEndpoints: []*npb.NetworkEndpoint{svc.Proto().GetNetworkEndpoint()}}.Build(),
+				NetworkService:     svc.Proto(),
 				DetectionTimestamp: tspb.New(fixedTestTime),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      wantVuln,
@@ -2465,7 +2469,7 @@ func TestBuildProbeTarget(t *testing.T) {
 		name        string
 		mode        transportMode
 		authorities []string
-		endpoint    *npb.NetworkEndpoint
+		hostname    string
 		port        uint32
 		want        probeTarget
 		wantOK      bool
@@ -2473,21 +2477,21 @@ func TestBuildProbeTarget(t *testing.T) {
 		{
 			name:     "when_authorities_empty_returns_false",
 			mode:     transportH2TLS,
-			endpoint: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true).GetNetworkEndpoint(),
+			hostname: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true).Hostname(),
 			port:     443,
 		},
 		{
 			name:        "when_primary_authority_missing_port_returns_false",
 			mode:        transportH2TLS,
 			authorities: []string{"edge.example.com"},
-			endpoint:    buildWebService("edge.example.com", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).GetNetworkEndpoint(),
+			hostname:    buildWebService("edge.example.com", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).Hostname(),
 			port:        443,
 		},
 		{
 			name:        "when_ip_only_endpoint_has_ipv6_zone_omits_sni",
 			mode:        transportH2TLS,
 			authorities: []string{"[fe80::1%eth0]:443"},
-			endpoint:    buildWebService("", "fe80::1%eth0", npb.AddressFamily_IPV6, 443, true).GetNetworkEndpoint(),
+			hostname:    buildWebService("", "fe80::1%eth0", npb.AddressFamily_IPV6, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,
@@ -2502,7 +2506,7 @@ func TestBuildProbeTarget(t *testing.T) {
 			name:        "when_hostname_is_ip_literal_omits_sni",
 			mode:        transportH2TLS,
 			authorities: []string{"10.0.0.5:443"},
-			endpoint:    buildWebService("10.0.0.5", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).GetNetworkEndpoint(),
+			hostname:    buildWebService("10.0.0.5", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,
@@ -2517,7 +2521,7 @@ func TestBuildProbeTarget(t *testing.T) {
 			name:        "when_hostname_and_ip_on_port_443_sets_sni_and_dials_ip",
 			mode:        transportH2TLS,
 			authorities: []string{"edge.example.com:443", "10.0.0.5:443"},
-			endpoint:    buildWebService("edge.example.com", "10.0.0.5", npb.AddressFamily_IPV4, 443, true).GetNetworkEndpoint(),
+			hostname:    buildWebService("edge.example.com", "10.0.0.5", npb.AddressFamily_IPV4, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,
@@ -2532,7 +2536,7 @@ func TestBuildProbeTarget(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, gotOK := buildProbeTarget(tc.mode, tc.authorities, tc.endpoint, tc.port)
+			got, gotOK := buildProbeTarget(tc.mode, tc.authorities, tc.hostname, tc.port)
 			if gotOK != tc.wantOK {
 				t.Fatalf("buildProbeTarget() ok = %t, want %t", gotOK, tc.wantOK)
 			}

@@ -30,7 +30,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -52,7 +51,7 @@ func NewHTTPActionRunner(cfg *config.Config) *HTTPActionRunner {
 }
 
 // Run executes the HTTP action and return whether it was successful.
-func (r *HTTPActionRunner) Run(ctx context.Context, service *nspb.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
+func (r *HTTPActionRunner) Run(ctx context.Context, service *netservice.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
 	httpAction := action.GetHttpRequest()
 	if httpAction == nil {
 		return fmt.Errorf("%w: %q: not an HTTP action", ErrInvalidAction, action.GetName())
@@ -87,11 +86,11 @@ func (r *HTTPActionRunner) Run(ctx context.Context, service *nspb.NetworkService
 	return resError
 }
 
-func (r *HTTPActionRunner) runWithURI(ctx context.Context, service *nspb.NetworkService, action *tpb.PluginAction, env *environment.Environment, uri string) error {
+func (r *HTTPActionRunner) runWithURI(ctx context.Context, service *netservice.NetworkService, action *tpb.PluginAction, env *environment.Environment, uri string) error {
 	name := action.GetName()
 	uri = env.Substitute(ctx, uri)
 	uri = strings.TrimPrefix(uri, "/")
-	webRoot, err := netservice.BuildWebRoot(service)
+	webRoot, err := service.BuildWebRoot()
 	if err != nil {
 		return fmt.Errorf("%w: %q: failed to build web root: %v", ErrActionFailed, name, err)
 	}

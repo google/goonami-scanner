@@ -35,14 +35,14 @@ import (
   "context"
 
   "github.com/google/goonami-scanner/core/config"
+  "github.com/google/goonami-scanner/core/net/netservice"
   "github.com/google/goonami-scanner/plugins/detectors/adkweakcreds/cache"
-  nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func getOrCacheStrategy(
     ctx context.Context,
     cfg *config.Config,
-    service *nspb.NetworkService,
+    service *netservice.NetworkService,
     discover func() (strategy []byte, loginPath string, err error),
 ) ([]byte, error) {
   cacheDir, err := cfg.GetCacheForModule("dt/adkweakcreds")

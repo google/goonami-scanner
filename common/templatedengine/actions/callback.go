@@ -24,9 +24,9 @@ import (
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
+	"github.com/google/goonami-scanner/core/net/netservice"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 // CallbackServerActionRunner runs callback server actions.
@@ -40,7 +40,7 @@ func NewCallbackServerActionRunner(cfg *config.Config) *CallbackServerActionRunn
 }
 
 // Run executes a callback server action.
-func (r *CallbackServerActionRunner) Run(ctx context.Context, service *nspb.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
+func (r *CallbackServerActionRunner) Run(ctx context.Context, service *netservice.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
 	name := action.GetName()
 	if r.cfg == nil || !r.cfg.ClientsConfig().HasCallbackServer() {
 		return fmt.Errorf("%w: %q: callback server is not enabled", ErrActionFailed, name)

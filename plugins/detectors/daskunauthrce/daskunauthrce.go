@@ -33,7 +33,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
@@ -93,17 +92,20 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes the target service for unauthenticated Dask Distributed RCE
 // across raw TCP/TLS Comm endpoints and WebSocket Comm endpoints.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	if proto := service.GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
+	if service == nil {
+		return nil, netendpoint.ErrEndpointMissingAddress
+	}
+	if !service.IsTCP() {
 		return nil, nil
 	}
 
-	authority, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint())
+	authority, err := service.URIAuthority()
 	if err != nil {
 		return nil, err
 	}
@@ -116,17 +118,17 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 	return buildDetectionReport(service, res), nil
 }
 
-func (m *Module) probeCommService(ctx context.Context, service *nspb.NetworkService, authority string) (*commResult, error) {
+func (m *Module) probeCommService(ctx context.Context, service *netservice.NetworkService, authority string) (*commResult, error) {
 	a, b, err := m.operandGenFn()
 	if err != nil {
 		return nil, err
 	}
 
-	useTLS := netservice.HasTLS(service)
+	useTLS := service.HasTLS()
 	timeout := m.config.TimeoutPerRequest()
 
 	var res *commResult
-	if netservice.IsWebService(service) {
+	if service.IsWebService() {
 		res, err = probeCommWebSocket(ctx, authority, useTLS, timeout, a, b)
 	} else {
 		res, err = probeCommTCP(ctx, authority, useTLS, timeout, a, b)
@@ -155,7 +157,7 @@ func randomOperandPairFrom(r io.Reader) (int32, int32, error) {
 	return a, b, nil
 }
 
-func buildDetectionReport(service *nspb.NetworkService, res *commResult) *dpb.DetectionReportList {
+func buildDetectionReport(service *netservice.NetworkService, res *commResult) *dpb.DetectionReportList {
 	evidence := fmt.Sprintf(
 		"Verified unauthenticated Dask %s (%s) code execution on %s via %s RPC handler: operator.add(%d, %d) returned %d.",
 		res.daemonType, res.daemonID, res.commAddr, res.handler, res.operandA, res.operandB, res.computedSum,
@@ -176,10 +178,10 @@ func buildDetectionReport(service *nspb.NetworkService, res *commResult) *dpb.De
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

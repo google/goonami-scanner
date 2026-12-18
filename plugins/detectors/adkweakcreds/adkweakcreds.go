@@ -36,7 +36,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tpb "google.golang.org/protobuf/types/known/timestamppb"
@@ -57,7 +56,7 @@ type finding struct {
 type Module struct {
 	*module.BaseModule
 	coreConfig   *config.Config
-	agentBuilder func(context.Context, *config.Config, *nspb.NetworkService) (agent.Agent, error)
+	agentBuilder func(context.Context, *config.Config, *netservice.NetworkService) (agent.Agent, error)
 	judgeBuilder func(context.Context, *config.Config) (agent.Agent, error)
 	index        *cache.Index
 }
@@ -109,8 +108,8 @@ func baseVulnerability() *vpb.Vulnerability {
 }
 
 // Detect performs the vulnerability detection process by interacting with the LLM agent and executing the brute-force strategy.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
-	if !netservice.IsWebService(service) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+	if !service.IsWebService() {
 		return nil, nil
 	}
 
@@ -139,7 +138,7 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 	return nil, nil
 }
 
-func (m *Module) getStrategy(ctx context.Context, service *nspb.NetworkService) (*authStrategy, error) {
+func (m *Module) getStrategy(ctx context.Context, service *netservice.NetworkService) (*authStrategy, error) {
 	if m.index != nil {
 		data, found := m.index.FindForService(ctx, m.coreConfig, service)
 		if found && data != nil {
@@ -159,7 +158,7 @@ func (m *Module) getStrategy(ctx context.Context, service *nspb.NetworkService) 
 	}
 
 	prompt := "Identify whether the web service supports authentication and determine the credential testing strategy"
-	if webRoot, err := netservice.BuildWebRoot(service); err == nil {
+	if webRoot, err := service.BuildWebRoot(); err == nil {
 		prompt = fmt.Sprintf("Identify whether the web service at %s supports authentication and determine the credential testing strategy", webRoot)
 	}
 
@@ -190,7 +189,7 @@ func (m *Module) getStrategy(ctx context.Context, service *nspb.NetworkService) 
 
 // assertStrategyQuality verifies the strategy produced by the LLM by testing it against invalid credentials
 // to confirm that the failure extraction regex matches the rejection response.
-func (m *Module) assertStrategyQuality(ctx context.Context, service *nspb.NetworkService, result string) error {
+func (m *Module) assertStrategyQuality(ctx context.Context, service *netservice.NetworkService, result string) error {
 	log.DebugContextf(ctx, log.DebugLevelRequest, "agent's unverified strategy: %v", result)
 	strategy, err := strategyFromJSON(result)
 	if err != nil {
@@ -222,7 +221,7 @@ func (m *Module) assertStrategyQuality(ctx context.Context, service *nspb.Networ
 }
 
 // buildDetectionReport constructs the final vulnerability detection report with the valid credentials.
-func (m *Module) buildDetectionReport(ctx context.Context, service *nspb.NetworkService, finding finding) (*dpb.DetectionReportList, error) {
+func (m *Module) buildDetectionReport(ctx context.Context, service *netservice.NetworkService, finding finding) (*dpb.DetectionReportList, error) {
 	extraDetails, err := json.Marshal(finding)
 	if err != nil {
 		return nil, err
@@ -242,10 +241,10 @@ func (m *Module) buildDetectionReport(ctx context.Context, service *nspb.Network
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tpb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

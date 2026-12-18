@@ -23,16 +23,16 @@ import (
 
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
 	"github.com/google/goonami-scanner/core/log"
+	"github.com/google/goonami-scanner/core/net/netservice"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 // UtilityActionRunner runs utility actions.
 type UtilityActionRunner struct{}
 
 // Run executes a utility action.
-func (r *UtilityActionRunner) Run(ctx context.Context, service *nspb.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
+func (r *UtilityActionRunner) Run(ctx context.Context, service *netservice.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
 	utility := action.GetUtility()
 	if utility == nil {
 		return fmt.Errorf("%w: %q: not an utility action", ErrInvalidAction, action.GetName())

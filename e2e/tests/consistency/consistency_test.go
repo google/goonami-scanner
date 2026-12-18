@@ -30,6 +30,7 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakemodule"
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"google.golang.org/protobuf/proto"
@@ -63,7 +64,7 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 		module.RegisterDetector(failingDetectorName, fakemodule.InitFakeVulnDetector(
 			failingDetectorName,
 			nil,
-			func(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+			func(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 				return nil, errors.New("synthetic detector failure")
 			},
 		))
@@ -71,21 +72,21 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 		module.RegisterFingerprinter(failingFPName, fakemodule.InitFakeFingerprinter(
 			failingFPName,
 			nil,
-			func(ctx context.Context, service *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-				if service.GetNetworkEndpoint().GetPort().GetPortNumber() == failPortNumber.Load() {
+			func(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+				if service.Proto().GetNetworkEndpoint().GetPort().GetPortNumber() == failPortNumber.Load() {
 					return nil, errors.New("synthetic fingerprinter failure on port")
 				}
-				return []*nspb.NetworkService{service}, nil
+				return []*netservice.NetworkService{service}, nil
 			},
 		))
 
 		module.RegisterDetector(mixedDetectorName, fakemodule.InitFakeVulnDetector(
 			mixedDetectorName,
 			nil,
-			func(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+			func(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 				makeReport := func(id string, status dpb.DetectionStatus) *dpb.DetectionReport {
 					return dpb.DetectionReport_builder{
-						NetworkService:  service,
+						NetworkService:  service.Proto(),
 						DetectionStatus: status,
 						Vulnerability: vpb.Vulnerability_builder{
 							MainId: vpb.VulnerabilityId_builder{

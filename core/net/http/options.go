@@ -23,9 +23,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/goonami-scanner/core/net/netendpoint"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
 // ClientOptions are the parameters that control the behavior of the HTTP client.
@@ -85,12 +83,12 @@ func DefaultClientOptions() *ClientOptions {
 }
 
 // LoadAuthorities loads the allowed authorities from the given network service.
-func (co *ClientOptions) LoadAuthorities(service *nspb.NetworkService) error {
-	if !service.HasNetworkEndpoint() {
+func (co *ClientOptions) LoadAuthorities(service *netservice.NetworkService) error {
+	if !service.HasEndpoint() {
 		return nil
 	}
 
-	auths, err := netendpoint.ToURIAuthorities(service.GetNetworkEndpoint())
+	auths, err := service.URIAuthorities()
 	if err != nil {
 		return err
 	}

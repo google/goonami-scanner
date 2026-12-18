@@ -38,7 +38,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	hccpb "github.com/google/goonami-scanner/common/clients/llm/llm_client_config_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 var (
@@ -61,7 +60,7 @@ var (
 type Tool struct {
 	config     *hccpb.HttpClientConfig
 	coreConfig *config.Config
-	service    *nspb.NetworkService
+	service    *netservice.NetworkService
 	badPaths   []*regexp.Regexp
 
 	mut             sync.Mutex
@@ -102,7 +101,7 @@ func DefaultConfig() *hccpb.HttpClientConfig {
 }
 
 // New returns a new instance of the httpclient tool as a tool.Tool from the ADK.
-func New(config *config.Config, service *nspb.NetworkService) (tool.Tool, error) {
+func New(config *config.Config, service *netservice.NetworkService) (tool.Tool, error) {
 	t, err := newTool(config, service)
 	if err != nil {
 		return nil, err
@@ -116,7 +115,7 @@ func New(config *config.Config, service *nspb.NetworkService) (tool.Tool, error)
 	)
 }
 
-func newTool(config *config.Config, service *nspb.NetworkService) (*Tool, error) {
+func newTool(config *config.Config, service *netservice.NetworkService) (*Tool, error) {
 	cfg := DefaultConfig()
 	if config.ClientsConfig().GetLlm().GetTools().HasHttpClientConfig() {
 		userCfg := config.ClientsConfig().GetLlm().GetTools().GetHttpClientConfig()
@@ -270,7 +269,7 @@ func (h *Tool) prepareRequest(ctx context.Context, toolreq *Request) (*http.Requ
 		return nil, ErrTooManyRequests
 	}
 
-	webroot, err := netservice.BuildWebRoot(h.service)
+	webroot, err := h.service.BuildWebRoot()
 	if err != nil {
 		return nil, err
 	}

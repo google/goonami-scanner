@@ -22,9 +22,9 @@ import (
 	"errors"
 
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
+	"github.com/google/goonami-scanner/core/net/netservice"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 var (
@@ -43,5 +43,5 @@ var (
 type ActionRunner interface {
 	// Run executes the action. If it returns nil, the action was successful.
 	// Otherwise, it returns an error indicating the cause of the failure.
-	Run(ctx context.Context, service *nspb.NetworkService, action *tpb.PluginAction, env *environment.Environment) error
+	Run(ctx context.Context, service *netservice.NetworkService, action *tpb.PluginAction, env *environment.Environment) error
 }

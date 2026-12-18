@@ -29,10 +29,9 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/genai"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 var (
@@ -121,7 +120,7 @@ func (a *authStrategy) compileAndValidate() error {
 }
 
 // bruteforce iterates through the provided credentials to find a valid pair.
-func (a *authStrategy) bruteforce(ctx context.Context, cfg *config.Config, service *nspb.NetworkService) (*finding, error) {
+func (a *authStrategy) bruteforce(ctx context.Context, cfg *config.Config, service *netservice.NetworkService) (*finding, error) {
 	if !a.SupportsAuthentication {
 		return nil, nil
 	}
@@ -176,7 +175,7 @@ func isAuthFailure(resp *response) bool {
 }
 
 // validateCredential tests a single credential and confirms it via negative validation and the LLM judge.
-func (a *authStrategy) validateCredential(ctx context.Context, cfg *config.Config, service *nspb.NetworkService, cred *credential) (bool, error) {
+func (a *authStrategy) validateCredential(ctx context.Context, cfg *config.Config, service *netservice.NetworkService, cred *credential) (bool, error) {
 	resp, err := a.login(ctx, cfg, service, cred)
 	if err != nil {
 		return false, fmt.Errorf("failed to test credentials %v: %w", cred, err)
@@ -293,7 +292,7 @@ func shiftAlphaNumeric(s string) string {
 
 // fetchCSRFToken executes the CSRF request (if defined) to retrieve the token.
 // It returns an error if the request fails or if the extraction regex matches nothing.
-func (a *authStrategy) fetchCSRFToken(ctx context.Context, cfg *config.Config, service *nspb.NetworkService, client goohttp.Client) (string, error) {
+func (a *authStrategy) fetchCSRFToken(ctx context.Context, cfg *config.Config, service *netservice.NetworkService, client goohttp.Client) (string, error) {
 	if a.AuthDetails == nil || a.AuthDetails.CsrfRequest == nil {
 		return "", nil
 	}
@@ -312,7 +311,7 @@ func (a *authStrategy) fetchCSRFToken(ctx context.Context, cfg *config.Config, s
 // login performs the login request with credential substitutions and CSRF handling,
 // returning the server response. Note that compileAndValidate() is expected to have
 // been called before this method to ensure the strategy is in a valid state.
-func (a *authStrategy) login(ctx context.Context, cfg *config.Config, service *nspb.NetworkService, cred *credential) (*response, error) {
+func (a *authStrategy) login(ctx context.Context, cfg *config.Config, service *netservice.NetworkService, cred *credential) (*response, error) {
 	basicAuth := base64.StdEncoding.EncodeToString([]byte(cred.Username + ":" + cred.Password))
 	substitutions := map[string]string{
 		"username":   cred.Username,

@@ -25,7 +25,7 @@ before reporting `GENERIC_AGENTIC_WEAK_CREDENTIALS` findings.
 -   **`(*Module).Advisories`**: Returns the static base vulnerability advisory
     (`GOOGLE` / `GENERIC_AGENTIC_WEAK_CREDENTIALS`, `Severity: HIGH`) supported
     by the detector.
--   **`(*Module).Detect`**: Evaluates a `*nspb.NetworkService` within
+-   **`(*Module).Detect`**: Evaluates a `*netservice.NetworkService` within
     `config.RunBruteForce` (bounding combined strategy discovery and credential
     testing to the scan-wide brute-force time limit), returning `(nil, nil)`
     for non-web services without consuming budget or for services without
@@ -74,6 +74,7 @@ import (
 
   "github.com/google/goonami-scanner/core/config"
   _ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+  "github.com/google/goonami-scanner/core/net/netservice"
   "github.com/google/goonami-scanner/plugins/detectors/adkweakcreds"
 
   dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
@@ -89,7 +90,7 @@ func detectWeakCreds(
     return nil, err
   }
 
-  svc := nspb.NetworkService_builder{
+  svc := netservice.FromProto(nspb.NetworkService_builder{
       ServiceName:          "http",
       SupportedHttpMethods: []string{"GET", "POST"},
       NetworkEndpoint: npb.NetworkEndpoint_builder{
@@ -97,7 +98,7 @@ func detectWeakCreds(
           IpAddress: npb.IpAddress_builder{Address: "192.0.2.10"}.Build(),
           Port:      npb.Port_builder{PortNumber: 8080}.Build(),
       }.Build(),
-  }.Build()
+  }.Build())
 
   return detector.Detect(ctx, svc)
 }

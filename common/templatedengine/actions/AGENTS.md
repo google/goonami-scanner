@@ -52,15 +52,15 @@ import (
     "github.com/google/goonami-scanner/common/templatedengine/actions"
     "github.com/google/goonami-scanner/common/templatedengine/environment"
     "github.com/google/goonami-scanner/core/config"
+    "github.com/google/goonami-scanner/core/net/netservice"
 
-    nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
     tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
 )
 
 func runStep(
     ctx context.Context,
     cfg *config.Config,
-    service *nspb.NetworkService,
+    service *netservice.NetworkService,
     action *tpb.PluginAction,
     env *environment.Environment,
 ) (matched bool, err error) {

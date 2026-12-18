@@ -36,6 +36,7 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakellmagent"
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/detectors/adkweakcreds/cache"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/session"
@@ -304,7 +305,7 @@ func TestDetect(t *testing.T) {
 
 			m, _ := New(ctx, cfg)
 			module := m.(*Module)
-			module.agentBuilder = func(ctx context.Context, config *config.Config, service *nspb.NetworkService) (agent.Agent, error) {
+			module.agentBuilder = func(ctx context.Context, config *config.Config, service *netservice.NetworkService) (agent.Agent, error) {
 				if errors.Is(tc.wantErr, errBuilder) {
 					return nil, errBuilder
 				}
@@ -319,7 +320,7 @@ func TestDetect(t *testing.T) {
 				svc = tc.customService
 			}
 
-			reports, err := module.Detect(ctx, svc)
+			reports, err := module.Detect(ctx, netservice.FromProto(svc))
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
@@ -377,11 +378,11 @@ func TestDetect_AgentError(t *testing.T) {
 
 	m, _ := New(ctx, cfg)
 	module := m.(*Module)
-	module.agentBuilder = func(ctx context.Context, config *config.Config, service *nspb.NetworkService) (agent.Agent, error) {
+	module.agentBuilder = func(ctx context.Context, config *config.Config, service *netservice.NetworkService) (agent.Agent, error) {
 		return fakellmagent.NewWithError(errors.New("agent error")), nil
 	}
 
-	reports, err := module.Detect(ctx, service)
+	reports, err := module.Detect(ctx, netservice.FromProto(service))
 	if !errors.Is(err, llm.ErrMaxAttemptsReached) {
 		t.Errorf("Detect() returned error %v, want %v", err, llm.ErrMaxAttemptsReached)
 	}
@@ -454,13 +455,13 @@ func TestDetect_CacheHit(t *testing.T) {
 }`
 
 	idx := cache.Load(t.Context(), cacheDir)
-	if err := idx.Add(t.Context(), cfg, service, "/login", []byte(strategyJSON)); err != nil {
+	if err := idx.Add(t.Context(), cfg, netservice.FromProto(service), "/login", []byte(strategyJSON)); err != nil {
 		t.Fatalf("failed to populate cache: %v", err)
 	}
 
 	m, _ := New(t.Context(), cfg)
 	module := m.(*Module)
-	module.agentBuilder = func(ctx context.Context, config *config.Config, service *nspb.NetworkService) (agent.Agent, error) {
+	module.agentBuilder = func(ctx context.Context, config *config.Config, service *netservice.NetworkService) (agent.Agent, error) {
 		t.Fatal("agent builder should not be called when cache hits")
 		return nil, errors.New("should not be called")
 	}
@@ -468,7 +469,7 @@ func TestDetect_CacheHit(t *testing.T) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	reports, err := module.Detect(t.Context(), service)
+	reports, err := module.Detect(t.Context(), netservice.FromProto(service))
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -524,14 +525,14 @@ func TestDetect_CacheMiss_ThenWritesBack(t *testing.T) {
 
 	m, _ := New(t.Context(), cfg)
 	module := m.(*Module)
-	module.agentBuilder = func(ctx context.Context, config *config.Config, service *nspb.NetworkService) (agent.Agent, error) {
+	module.agentBuilder = func(ctx context.Context, config *config.Config, service *netservice.NetworkService) (agent.Agent, error) {
 		return fakellmagent.NewWithSimpleAnswer(string(strategyJSON)), nil
 	}
 	module.judgeBuilder = func(ctx context.Context, config *config.Config) (agent.Agent, error) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	reports, err := module.Detect(t.Context(), service)
+	reports, err := module.Detect(t.Context(), netservice.FromProto(service))
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -545,7 +546,7 @@ func TestDetect_CacheMiss_ThenWritesBack(t *testing.T) {
 		t.Error("expected cache index to be written, but it's empty")
 	}
 
-	cachedStrategy, ok := loadedIdx.FindForService(t.Context(), cfg, service)
+	cachedStrategy, ok := loadedIdx.FindForService(t.Context(), cfg, netservice.FromProto(service))
 	if !ok {
 		t.Error("expected cached strategy to be retrievable")
 	}
@@ -591,7 +592,7 @@ func TestDetect_NoCachePath_SkipsCache(t *testing.T) {
 	agentCalled := false
 	m, _ := New(t.Context(), cfg)
 	module := m.(*Module)
-	module.agentBuilder = func(ctx context.Context, config *config.Config, service *nspb.NetworkService) (agent.Agent, error) {
+	module.agentBuilder = func(ctx context.Context, config *config.Config, service *netservice.NetworkService) (agent.Agent, error) {
 		agentCalled = true
 		return fakellmagent.NewWithSimpleAnswer(string(strategyJSON)), nil
 	}
@@ -599,7 +600,7 @@ func TestDetect_NoCachePath_SkipsCache(t *testing.T) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	reports, err := module.Detect(t.Context(), service)
+	reports, err := module.Detect(t.Context(), netservice.FromProto(service))
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -671,13 +672,13 @@ func TestDetect_PromptEnrichment(t *testing.T) {
 			var capturedPrompt string
 			m, _ := New(ctx, cfg)
 			module := m.(*Module)
-			module.agentBuilder = func(ctx context.Context, config *config.Config, service *nspb.NetworkService) (agent.Agent, error) {
+			module.agentBuilder = func(ctx context.Context, config *config.Config, service *netservice.NetworkService) (agent.Agent, error) {
 				return fakellmagent.New(nil, nil).WithOnPrompt(func(prompt string) {
 					capturedPrompt = prompt
 				}), nil
 			}
 
-			_, _ = module.Detect(ctx, tc.service)
+			_, _ = module.Detect(ctx, netservice.FromProto(tc.service))
 			if capturedPrompt != tc.wantPrompt {
 				t.Errorf("prompt = %q, want %q", capturedPrompt, tc.wantPrompt)
 			}
@@ -799,7 +800,7 @@ func TestAssertStrategyQuality(t *testing.T) {
 			m, _ := New(ctx, cfg)
 			mod := m.(*Module)
 
-			err := mod.assertStrategyQuality(ctx, service, tc.strategy)
+			err := mod.assertStrategyQuality(ctx, netservice.FromProto(service), tc.strategy)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("assertStrategyQuality() error = %v, want %v", err, tc.wantErr)
 			}
@@ -1028,7 +1029,7 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 			}
 			mod := m.(*Module)
 			var agentCalls int
-			mod.agentBuilder = func(ctx context.Context, config *config.Config, service *nspb.NetworkService) (agent.Agent, error) {
+			mod.agentBuilder = func(ctx context.Context, config *config.Config, service *netservice.NetworkService) (agent.Agent, error) {
 				agentCalls++
 				if tc.blockInDiscovery {
 					return fakellmagent.NewWithFunc(func(ic agent.InvocationContext) (*session.Event, error) {
@@ -1042,7 +1043,7 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 				return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 			}
 
-			reports, err := mod.Detect(t.Context(), webService)
+			reports, err := mod.Detect(t.Context(), netservice.FromProto(webService))
 			if !errors.Is(err, config.ErrBruteForceTimeout) {
 				t.Fatalf("Detect(webService) error = %v, want errors.Is(_, config.ErrBruteForceTimeout) = true", err)
 			}
@@ -1075,7 +1076,7 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 			// Once exhausted, another web service fails immediately without calling the discovery agent,
 			// while a non-web service still returns (nil, nil).
 			callsBeforeSecond := agentCalls
-			secondReports, err := mod.Detect(t.Context(), webService)
+			secondReports, err := mod.Detect(t.Context(), netservice.FromProto(webService))
 			if !errors.Is(err, config.ErrBruteForceTimeout) || !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("second Detect(webService) error = %v, want ErrBruteForceTimeout + DeadlineExceeded", err)
 			}
@@ -1086,7 +1087,7 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 				t.Errorf("agentCalls after budget exhaustion = %d, want %d (no discovery call)", agentCalls, callsBeforeSecond)
 			}
 
-			nonWebReports, err := mod.Detect(t.Context(), nonWebService)
+			nonWebReports, err := mod.Detect(t.Context(), netservice.FromProto(nonWebService))
 			if err != nil || nonWebReports != nil {
 				t.Errorf("Detect(nonWebService) = (%v, %v), want (nil, nil)", nonWebReports, err)
 			}

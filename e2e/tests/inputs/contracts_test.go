@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/goonami-scanner/common/testfakes/fakemodule"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
@@ -51,9 +52,9 @@ func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
 		module.RegisterDetector(inspectorName, fakemodule.InitFakeVulnDetector(
 			inspectorName,
 			nil,
-			func(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+			func(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 				capturedMu.Lock()
-				capturedServices = append(capturedServices, proto.Clone(service).(*nspb.NetworkService))
+				capturedServices = append(capturedServices, proto.Clone(service.Proto()).(*nspb.NetworkService))
 				capturedMu.Unlock()
 				return &dpb.DetectionReportList{}, nil
 			},
