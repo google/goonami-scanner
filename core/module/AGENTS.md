@@ -28,16 +28,16 @@ detectors.
     constructor callback signature accepted by the registry.
 -   **`Fingerprinter` / `InitFingerprinterFn`**: Interface for
     service-enrichment modules exposing `Name()` and
-    `Fingerprint(ctx, service) ([]*nspb.NetworkService, error)`, returning a
-    slice so a single `*nspb.NetworkService` can split into multiple identified
-    software entries. `InitFingerprinterFn`
+    `Fingerprint(ctx, service) ([]*netservice.NetworkService, error)`, returning
+    a slice so a single `*netservice.NetworkService` can split into multiple
+    identified software entries. `InitFingerprinterFn`
     (`func(context.Context, *config.Config) (Fingerprinter, error)`) is the
     constructor callback signature accepted by the registry.
 -   **`VulnDetector` / `InitVulnDetectorFn`**: Interface for vulnerability
     detection modules exposing `Name()`,
     `Advisories() []*vulnpb.Vulnerability`, and
     `Detect(ctx, service) (*dpb.DetectionReportList, error)` against a target
-    `*nspb.NetworkService`. `InitVulnDetectorFn`
+    `*netservice.NetworkService`. `InitVulnDetectorFn`
     (`func(context.Context, *config.Config) (VulnDetector, error)`) is the
     constructor callback signature accepted by the registry.
 -   **`Registry` (`NewRegistry`, `Clear`), `DefaultRegistry`, `ClearRegistry`**:
@@ -78,9 +78,9 @@ import (
 
   "github.com/google/goonami-scanner/core/config"
   "github.com/google/goonami-scanner/core/module"
+  "github.com/google/goonami-scanner/core/net/netservice"
 
   dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-  nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
   vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -101,7 +101,7 @@ func (d *customDetector) Advisories() []*vulnpb.Vulnerability {
 }
 
 func (d *customDetector) Detect(
-    ctx context.Context, service *nspb.NetworkService,
+    ctx context.Context, service *netservice.NetworkService,
 ) (*dpb.DetectionReportList, error) {
   return dpb.DetectionReportList_builder{}.Build(), nil
 }

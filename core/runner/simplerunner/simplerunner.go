@@ -30,6 +30,7 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/proto"
 
@@ -270,27 +271,27 @@ func (r *SimpleRunner) Run(ctx context.Context, target string) (*srpb.ScanResult
 
 func (r *SimpleRunner) runFingerprinters(ctx context.Context, portscan *rpb.PortScanningReport) (*rpb.FingerprintingReport, error) {
 	concurrency := int(r.config.GlobalConfig().GetPerformance().GetMaxConcurrency())
-	services, err := runConcurrent(ctx, concurrency, portscan.GetNetworkServices(), r.fingerprintService)
+	services, err := runConcurrent(ctx, concurrency, netservice.FromProtos(portscan.GetNetworkServices()), r.fingerprintService)
 	if err != nil {
 		return nil, err
 	}
 
 	return rpb.FingerprintingReport_builder{
-		NetworkServices: services,
+		NetworkServices: netservice.ToProtos(services),
 	}.Build(), nil
 }
 
 func (r *SimpleRunner) runDetectors(ctx context.Context, fpreport *rpb.FingerprintingReport) ([]*dpb.DetectionReport, error) {
 	concurrency := int(r.config.GlobalConfig().GetPerformance().GetMaxConcurrency())
-	return runConcurrent(ctx, concurrency, fpreport.GetNetworkServices(), r.detectService)
+	return runConcurrent(ctx, concurrency, netservice.FromProtos(fpreport.GetNetworkServices()), r.detectService)
 }
 
 // processFn abstract a function that is run concurrently against a specific network service.
-type processFn[E any] func(context.Context, *nspb.NetworkService) ([]E, error)
+type processFn[E any] func(context.Context, *netservice.NetworkService) ([]E, error)
 
 // runConcurrent goes through the network services and apply processSvc to all of them concurrently.
 // Then, it accumulates the results and returns them all together.
-func runConcurrent[E any](ctx context.Context, concurrency int, services []*nspb.NetworkService, processSvc processFn[E]) ([]E, error) {
+func runConcurrent[E any](ctx context.Context, concurrency int, services []*netservice.NetworkService, processSvc processFn[E]) ([]E, error) {
 	var results []E
 	var mut sync.Mutex
 	group, grpctx := errgroup.WithContext(ctx)
@@ -302,7 +303,7 @@ func runConcurrent[E any](ctx context.Context, concurrency int, services []*nspb
 		}
 
 		group.Go(func() error {
-			serviceCpy := proto.Clone(service).(*nspb.NetworkService)
+			serviceCpy := netservice.FromProto(proto.Clone(service.Proto()).(*nspb.NetworkService))
 			res, err := processSvc(grpctx, serviceCpy)
 			if err != nil {
 				return err
@@ -325,14 +326,14 @@ func runConcurrent[E any](ctx context.Context, concurrency int, services []*nspb
 // Note fingerprintService fingerprints a specific service. It starts with only one network service
 // coming directly from the port scan. But each fingerprinter can technically "split" that network
 // service into several ones.
-func (r *SimpleRunner) fingerprintService(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-	var services []*nspb.NetworkService = []*nspb.NetworkService{svc}
+func (r *SimpleRunner) fingerprintService(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+	services := []*netservice.NetworkService{svc}
 	for _, fp := range r.fingerprinters {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 
-		var accumulator []*nspb.NetworkService
+		var accumulator []*netservice.NetworkService
 
 		for _, sv := range services {
 			if ctx.Err() != nil {
@@ -341,7 +342,7 @@ func (r *SimpleRunner) fingerprintService(ctx context.Context, svc *nspb.Network
 
 			ctx = log.ContextForModuleAndService(ctx, fp.Name(), sv)
 
-			var res []*nspb.NetworkService
+			var res []*netservice.NetworkService
 			err := r.runModule(ctx, fp, func(pluginCtx context.Context) error {
 				var fpErr error
 				res, fpErr = fp.Fingerprint(pluginCtx, sv)
@@ -371,7 +372,7 @@ func (r *SimpleRunner) fingerprintService(ctx context.Context, svc *nspb.Network
 	return services, nil
 }
 
-func (r *SimpleRunner) detectService(ctx context.Context, svc *nspb.NetworkService) ([]*dpb.DetectionReport, error) {
+func (r *SimpleRunner) detectService(ctx context.Context, svc *netservice.NetworkService) ([]*dpb.DetectionReport, error) {
 	var reports []*dpb.DetectionReport
 
 	for _, dt := range r.detectors {

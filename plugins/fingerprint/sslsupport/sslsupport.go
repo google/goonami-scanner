@@ -28,8 +28,6 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -59,8 +57,8 @@ func New(ctx context.Context, config *config.Config) (module.Fingerprinter, erro
 }
 
 // Fingerprint connects to the network service and checks if it supports SSL.
-func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-	result := []*nspb.NetworkService{service}
+func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+	result := []*netservice.NetworkService{service}
 
 	// The fingerprinting was already performed, probably by a port scanner.
 	if netservice.HasTLS(service) {
@@ -70,7 +68,8 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 	ctx, cancel := context.WithTimeout(ctx, m.config.TimeoutPerRequest())
 	defer cancel()
 
-	authority, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint())
+	pb := service.Proto()
+	authority, err := netendpoint.ToURIAuthority(pb.GetNetworkEndpoint())
 	if err != nil {
 		return nil, err
 	}
@@ -88,8 +87,8 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 
 	log.DebugContextf(ctx, log.DebugLevelService, "service supports SSL")
 	version := tls.VersionName(tlsConn.ConnectionState().Version)
-	tlsversions := append(service.GetSupportedSslVersions(), version)
-	service.SetSupportedSslVersions(tlsversions)
+	tlsversions := append(pb.GetSupportedSslVersions(), version)
+	pb.SetSupportedSslVersions(tlsversions)
 	return result, nil
 }
 

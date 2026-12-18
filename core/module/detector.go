@@ -20,9 +20,9 @@ import (
 	"context"
 
 	"github.com/google/goonami-scanner/core/config"
+	"github.com/google/goonami-scanner/core/net/netservice"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -35,7 +35,7 @@ type VulnDetector interface {
 	Advisories() []*vulnpb.Vulnerability
 
 	// Detect the presence of a vulnerability on the network service.
-	Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error)
+	Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error)
 }
 
 // InitVulnDetectorFn is the function signature for initializing a detector module.

@@ -27,10 +27,10 @@ import (
 
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/runner/simplerunner"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -379,7 +379,7 @@ type trackedFingerprinter struct {
 	tracker *inFlightTracker
 }
 
-func (f *trackedFingerprinter) Fingerprint(ctx context.Context, service *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+func (f *trackedFingerprinter) Fingerprint(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 	id := f.tracker.start(f.Name(), formatServiceTarget(service))
 	defer f.tracker.stop(id)
 	return f.Fingerprinter.Fingerprint(ctx, service)
@@ -394,17 +394,17 @@ func (d *trackedDetector) Advisories() []*vulnpb.Vulnerability {
 	return d.VulnDetector.Advisories()
 }
 
-func (d *trackedDetector) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (d *trackedDetector) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	id := d.tracker.start(d.Name(), formatServiceTarget(service))
 	defer d.tracker.stop(id)
 	return d.VulnDetector.Detect(ctx, service)
 }
 
-func formatServiceTarget(service *nspb.NetworkService) string {
+func formatServiceTarget(service *netservice.NetworkService) string {
 	if service == nil {
 		return "unknown"
 	}
-	if authority, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint()); err == nil && authority != "" {
+	if authority, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint()); err == nil && authority != "" {
 		return authority
 	}
 	return "unknown"

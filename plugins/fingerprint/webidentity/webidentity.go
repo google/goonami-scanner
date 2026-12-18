@@ -40,7 +40,6 @@ import (
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/storage"
 
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -95,9 +94,9 @@ func newWithEngine(ctx context.Context, modConfig *wfpb.WebIdentityFpConfig, con
 
 // Fingerprint identifies the web application running on a web server. Note that this fingerprinter
 // can potentially return **several** network services if it hosts several web applications.
-func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 	if !netservice.IsWebService(service) {
-		return []*nspb.NetworkService{service}, nil
+		return []*netservice.NetworkService{service}, nil
 	}
 
 	ctx = log.ContextForModuleAndService(ctx, moduleName, service)
@@ -124,7 +123,7 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 	return reconciled, nil
 }
 
-func (m *Module) fingerprintEndpoint(ctx context.Context, service *nspb.NetworkService) (*endpointResult, error) {
+func (m *Module) fingerprintEndpoint(ctx context.Context, service *netservice.NetworkService) (*endpointResult, error) {
 	webroot, err := netservice.BuildWebRoot(service)
 	if err != nil {
 		return nil, err
@@ -240,7 +239,7 @@ func (m *Module) writeToArtifacts(ctx context.Context, info *httpcrawler.PageInf
 	return contentSize, nil
 }
 
-func (m *Module) matching(ctx context.Context, run *runInfo, service *nspb.NetworkService, httpCache *cache.Cache, webroot string) ([]*nspb.NetworkService, []*identifiedApp, error) {
+func (m *Module) matching(ctx context.Context, run *runInfo, service *netservice.NetworkService, httpCache *cache.Cache, webroot string) ([]*netservice.NetworkService, []*identifiedApp, error) {
 	identifications, err := m.runEngineOnWebRoots(ctx, httpCache, []string{webroot})
 	if err != nil {
 		return nil, nil, err

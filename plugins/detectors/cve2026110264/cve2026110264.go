@@ -40,7 +40,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tpb "google.golang.org/protobuf/types/known/timestamppb"
@@ -174,7 +173,7 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes the target web service for CVE-2026-110264 by discovering a public GitLab project
 // and sending a zero-side-effect 32,768-quantifier Org-mode #+TODO: preview request.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if !netservice.IsWebService(service) {
 		return nil, nil
@@ -190,7 +189,7 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 		return nil, err // NOMUTANTS -- BuildWebRoot already validates the endpoint address.
 	}
 
-	rawAppRoot := service.GetServiceContext().GetWebServiceContext().GetApplicationRoot()
+	rawAppRoot := service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot()
 	root, ok := validateTargetRoot(webRoot, rawAppRoot, opts)
 	if !ok {
 		return nil, nil
@@ -620,7 +619,7 @@ func buildOrgProbePayload() string {
 	return form.Encode()
 }
 
-func buildDetectionReport(service *nspb.NetworkService, verifiedURL string) *dpb.DetectionReportList {
+func buildDetectionReport(service *netservice.NetworkService, verifiedURL string) *dpb.DetectionReportList {
 	vuln := baseVulnerability()
 	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
 		vpb.AdditionalDetail_builder{
@@ -638,10 +637,10 @@ func buildDetectionReport(service *nspb.NetworkService, verifiedURL string) *dpb
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tpb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

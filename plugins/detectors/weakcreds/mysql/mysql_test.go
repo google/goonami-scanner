@@ -33,6 +33,7 @@ import (
 	"github.com/google/goonami-scanner/common/credentialstore"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 
 	bruteforceconfigpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
@@ -406,7 +407,7 @@ func TestDetect_WeakCredentialsFound(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, svc)
+			reports, err := detector.Detect(ctx, netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -468,7 +469,7 @@ func TestDetect_NoWeakCredentials(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, svc)
+			reports, err := detector.Detect(ctx, netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -510,7 +511,7 @@ func TestDetect_HostBlockedAndNonMySQLService(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, tc.svc)
+			reports, err := detector.Detect(ctx, netservice.FromProto(tc.svc))
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", tc.svc, err)
 			}
@@ -549,7 +550,7 @@ func TestDetect_NonAuthErrorStopsBruteForcingEarly(t *testing.T) {
 		t.Fatalf("NewWithOptions() unexpected error: %v", err)
 	}
 
-	reports, err := detector.Detect(ctx, stopsEarlySvc)
+	reports, err := detector.Detect(ctx, netservice.FromProto(stopsEarlySvc))
 	if err != nil {
 		t.Fatalf("Detect(%v) unexpected error: %v", stopsEarlySvc, err)
 	}
@@ -567,7 +568,7 @@ func TestHandler_Fingerprint_ContextCanceledBeforeCall(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if _, err := h.Fingerprint(ctx, svc); !errors.Is(err, context.Canceled) {
+	if _, err := h.Fingerprint(ctx, netservice.FromProto(svc)); !errors.Is(err, context.Canceled) {
 		t.Errorf("Fingerprint(%v) error = %v, want %v", svc, err, context.Canceled)
 	}
 }
@@ -576,7 +577,7 @@ func TestHandler_Fingerprint_EndpointMissingAddress(t *testing.T) {
 	h := &Handler{client: mysqlclient.New(fastBruteForceConfig(true))}
 	svc := invalidEndpointService()
 
-	if _, err := h.Fingerprint(t.Context(), svc); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+	if _, err := h.Fingerprint(t.Context(), netservice.FromProto(svc)); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
 		t.Errorf("Fingerprint(%v) error = %v, want %v", svc, err, netendpoint.ErrEndpointMissingAddress)
 	}
 }
@@ -587,7 +588,7 @@ func TestHandler_Fingerprint_ContextCanceledDuringConnect(t *testing.T) {
 	defer cancel()
 	svc := startCancelingMySQLServer(t, cancel)
 
-	if _, err := h.Fingerprint(ctx, svc); !errors.Is(err, context.Canceled) {
+	if _, err := h.Fingerprint(ctx, netservice.FromProto(svc)); !errors.Is(err, context.Canceled) {
 		t.Errorf("Fingerprint(%v) error = %v, want %v", svc, err, context.Canceled)
 	}
 }
@@ -599,7 +600,7 @@ func TestHandler_TestCredential_ContextCanceledBeforeCall(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if _, err := h.TestCredential(ctx, svc, cred); !errors.Is(err, context.Canceled) {
+	if _, err := h.TestCredential(ctx, netservice.FromProto(svc), cred); !errors.Is(err, context.Canceled) {
 		t.Errorf("TestCredential(%v, %v) error = %v, want %v", svc, cred, err, context.Canceled)
 	}
 }
@@ -611,7 +612,7 @@ func TestHandler_TestCredential_ContextCanceledDuringConnect(t *testing.T) {
 	defer cancel()
 	svc := startCancelingMySQLServer(t, cancel)
 
-	if _, err := h.TestCredential(ctx, svc, cred); !errors.Is(err, context.Canceled) {
+	if _, err := h.TestCredential(ctx, netservice.FromProto(svc), cred); !errors.Is(err, context.Canceled) {
 		t.Errorf("TestCredential(%v, %v) error = %v, want %v", svc, cred, err, context.Canceled)
 	}
 }
@@ -641,7 +642,7 @@ func TestHandler_TestCredential_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := h.TestCredential(t.Context(), tc.svc, cred); !errors.Is(err, tc.wantErr) {
+			if _, err := h.TestCredential(t.Context(), netservice.FromProto(tc.svc), cred); !errors.Is(err, tc.wantErr) {
 				t.Errorf("TestCredential(%v, %v) error = %v, want %v", tc.svc, cred, err, tc.wantErr)
 			}
 		})

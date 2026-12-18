@@ -363,7 +363,7 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.AddCrawlResults(svc, []*wcpb.CrawlResult{
+				netservice.AddCrawlResults(netservice.FromProto(svc), []*wcpb.CrawlResult{
 					wcpb.CrawlResult_builder{
 						CrawlTarget: wcpb.CrawlTarget_builder{
 							Url:        srv.URL + "/login.php",
@@ -405,7 +405,7 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.AddCrawlResults(svc, []*wcpb.CrawlResult{
+				netservice.AddCrawlResults(netservice.FromProto(svc), []*wcpb.CrawlResult{
 					wcpb.CrawlResult_builder{
 						CrawlTarget: wcpb.CrawlTarget_builder{
 							Url:        srv.URL + "/account",
@@ -446,7 +446,7 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.AddCrawlResults(svc, []*wcpb.CrawlResult{
+				netservice.AddCrawlResults(netservice.FromProto(svc), []*wcpb.CrawlResult{
 					wcpb.CrawlResult_builder{
 						CrawlTarget: wcpb.CrawlTarget_builder{
 							Url:        srv.URL + "/account",
@@ -493,7 +493,7 @@ func TestDetect(t *testing.T) {
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
 				crawledURL := srv.URL + "/custom/upload.php?PHPSESSID=0123456789abcdef0123456789abcdef&id=42#frag"
-				netservice.AddCrawlResults(svc, []*wcpb.CrawlResult{
+				netservice.AddCrawlResults(netservice.FromProto(svc), []*wcpb.CrawlResult{
 					wcpb.CrawlResult_builder{
 						CrawlTarget: wcpb.CrawlTarget_builder{
 							Url:        srv.URL + "/legacy/removed.php",
@@ -534,7 +534,7 @@ func TestDetect(t *testing.T) {
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
 				extensionlessURL := srv.URL + "/users/login"
-				netservice.AddCrawlResults(svc, []*wcpb.CrawlResult{
+				netservice.AddCrawlResults(netservice.FromProto(svc), []*wcpb.CrawlResult{
 					wcpb.CrawlResult_builder{
 						CrawlTarget: wcpb.CrawlTarget_builder{
 							Url:        extensionlessURL,
@@ -631,7 +631,7 @@ func TestDetect(t *testing.T) {
 			mod := m.(*Module)
 			mod.nowFn = func() time.Time { return fixedTime }
 
-			reports, err := mod.Detect(ctx, svc)
+			reports, err := mod.Detect(ctx, netservice.FromProto(svc))
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}

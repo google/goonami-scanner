@@ -28,8 +28,6 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -55,8 +53,8 @@ func New(ctx context.Context, config *config.Config) (module.Fingerprinter, erro
 }
 
 // Fingerprint provides in-place enrichment of a network service through fingerprinting.
-func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) ([]*nspb.NetworkService, error) {
-	result := []*nspb.NetworkService{service}
+func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error) {
+	result := []*netservice.NetworkService{service}
 	webroot, err := netservice.BuildWebRoot(service)
 	if err != nil {
 		return nil, err
@@ -79,9 +77,10 @@ func (m *Module) Fingerprint(ctx context.Context, service *nspb.NetworkService) 
 	defer resp.Body.Close()
 
 	log.DebugContextf(ctx, log.DebugLevelService, "web service found")
-	if !slices.Contains(service.GetSupportedHttpMethods(), "GET") {
-		supported := append(service.GetSupportedHttpMethods(), "GET")
-		service.SetSupportedHttpMethods(supported)
+	pb := service.Proto()
+	if !slices.Contains(pb.GetSupportedHttpMethods(), "GET") {
+		supported := append(pb.GetSupportedHttpMethods(), "GET")
+		pb.SetSupportedHttpMethods(supported)
 	}
 
 	return result, nil

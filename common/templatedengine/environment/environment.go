@@ -33,8 +33,6 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 var variablePattern = regexp.MustCompile(`\{\{ ([a-zA-Z0-9_]+) \}\}`)
@@ -69,7 +67,7 @@ func (e *Environment) Clone() *Environment {
 }
 
 // InitializeFor initializes the environment for a specific network service.
-func (e *Environment) InitializeFor(ctx context.Context, service *nspb.NetworkService) error {
+func (e *Environment) InitializeFor(ctx context.Context, service *netservice.NetworkService) error {
 	e.Set(VarUtilTimestamp, fmt.Sprintf("%d", time.Now().UnixMilli()))
 
 	webRoot, err := netservice.BuildWebRoot(service)
@@ -81,9 +79,9 @@ func (e *Environment) InitializeFor(ctx context.Context, service *nspb.NetworkSe
 	}
 
 	e.Set(VarNetServiceBaseURL, webRoot)
-	e.Set(VarNetServiceProtocol, strings.TrimSpace(service.GetTransportProtocol().String()))
+	e.Set(VarNetServiceProtocol, strings.TrimSpace(service.Proto().GetTransportProtocol().String()))
 
-	endpoint := service.GetNetworkEndpoint()
+	endpoint := service.Proto().GetNetworkEndpoint()
 	e.Set(VarNetServiceHostname, strings.TrimSpace(endpoint.GetHostname().GetName()))
 	e.Set(VarNetServicePort, fmt.Sprintf("%d", endpoint.GetPort().GetPortNumber()))
 	e.Set(VarNetServiceIP, strings.TrimSpace(endpoint.GetIpAddress().GetAddress()))

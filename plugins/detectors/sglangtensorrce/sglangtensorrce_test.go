@@ -40,6 +40,7 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -52,7 +53,7 @@ import (
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
-func newWebServiceForTest(t *testing.T, ts *httptest.Server) *nspb.NetworkService {
+func newWebServiceForTest(t *testing.T, ts *httptest.Server) *netservice.NetworkService {
 	t.Helper()
 	host, portStr, err := net.SplitHostPort(ts.Listener.Addr().String())
 	if err != nil {
@@ -62,7 +63,7 @@ func newWebServiceForTest(t *testing.T, ts *httptest.Server) *nspb.NetworkServic
 	if err != nil {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", portStr, err)
 	}
-	return nspb.NetworkService_builder{
+	return netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:          "http",
 		TransportProtocol:    npb.TransportProtocol_TCP,
 		SupportedHttpMethods: []string{"GET", "POST"},
@@ -76,7 +77,7 @@ func newWebServiceForTest(t *testing.T, ts *httptest.Server) *nspb.NetworkServic
 				PortNumber: uint32(port),
 			}.Build(),
 		}.Build(),
-	}.Build()
+	}.Build())
 }
 
 func setupConfigWithFakeTCS(t *testing.T, enabled, hasInteraction bool) (*config.Config, *fakecallbackserver.Server) {
@@ -95,7 +96,7 @@ func setupConfigWithFakeTCS(t *testing.T, enabled, hasInteraction bool) (*config
 	return cfg, tcsmock
 }
 
-func wantDetectionReports(service *nspb.NetworkService, endpointURL, modelPath string, tpSize int) *dpb.DetectionReportList {
+func wantDetectionReports(service *netservice.NetworkService, endpointURL, modelPath string, tpSize int) *dpb.DetectionReportList {
 	evidence := fmt.Sprintf(
 		"Verified unauthenticated SGLang deserialization RCE at %s (model_path=%q, tp_size=%d) via out-of-band HTTP callback.",
 		endpointURL, modelPath, tpSize,
@@ -114,10 +115,10 @@ func wantDetectionReports(service *nspb.NetworkService, endpointURL, modelPath s
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:  service,
+				NetworkService:  service.Proto(),
 				DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:   vuln,
 			}.Build(),
@@ -315,9 +316,9 @@ func TestDetect_TLSServer_ReportsFinding(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	service := newWebServiceForTest(t, ts)
-	service.SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
-	service.SetSupportedSslVersions([]string{"TLSv1.2", "TLSv1.3"})
-	service.SetServiceContext(nspb.ServiceContext_builder{
+	service.Proto().SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
+	service.Proto().SetSupportedSslVersions([]string{"TLSv1.2", "TLSv1.3"})
+	service.Proto().SetServiceContext(nspb.ServiceContext_builder{
 		WebServiceContext: nspb.WebServiceContext_builder{
 			ApplicationRoot: ts.URL + "/v1",
 		}.Build(),
@@ -445,7 +446,7 @@ func TestBuildWebRootURL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := newWebServiceForTest(t, ts)
 			if tc.appRoot != "" {
-				svc.SetServiceContext(nspb.ServiceContext_builder{
+				svc.Proto().SetServiceContext(nspb.ServiceContext_builder{
 					WebServiceContext: nspb.WebServiceContext_builder{
 						ApplicationRoot: tc.appRoot,
 					}.Build(),
@@ -532,7 +533,7 @@ func TestDetect_ApplicationRootSanitizationEndToEnd(t *testing.T) {
 			t.Cleanup(ts.Close)
 
 			svc := newWebServiceForTest(t, ts)
-			svc.SetServiceContext(nspb.ServiceContext_builder{
+			svc.Proto().SetServiceContext(nspb.ServiceContext_builder{
 				WebServiceContext: nspb.WebServiceContext_builder{
 					ApplicationRoot: tc.appRoot,
 				}.Build(),
@@ -909,18 +910,18 @@ func TestDetect_ServiceGatingAndCallbackDisabled(t *testing.T) {
 		t.Fatalf("Detect(disabled callback URIs) = (%v, %v), want (nil, nil)", reports, err)
 	}
 
-	udpSvc := nspb.NetworkService_builder{
+	udpSvc := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:       "http",
 		TransportProtocol: npb.TransportProtocol_UDP,
-	}.Build()
+	}.Build())
 	if reports, err := disabledCBSDetector.Detect(t.Context(), udpSvc); err != nil || reports != nil {
 		t.Fatalf("Detect(UDP) = (%v, %v), want (nil, nil)", reports, err)
 	}
 
-	sshSvc := nspb.NetworkService_builder{
+	sshSvc := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:       "ssh",
 		TransportProtocol: npb.TransportProtocol_TCP,
-	}.Build()
+	}.Build())
 	if reports, err := disabledCBSDetector.Detect(t.Context(), sshSvc); err != nil || reports != nil {
 		t.Fatalf("Detect(ssh) = (%v, %v), want (nil, nil)", reports, err)
 	}
@@ -932,11 +933,11 @@ func TestDetect_ServiceGatingAndCallbackDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New(cfgEnabled) error = %v", err)
 	}
-	brokenSvc := nspb.NetworkService_builder{
+	brokenSvc := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:          "http",
 		TransportProtocol:    npb.TransportProtocol_TCP,
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 	if _, err := enabledDetector.Detect(t.Context(), brokenSvc); err == nil {
 		t.Fatalf("Detect(missing endpoint) = nil error, want non-nil error")
 	}

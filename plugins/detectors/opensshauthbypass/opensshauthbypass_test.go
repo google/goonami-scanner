@@ -32,6 +32,7 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakessh"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"golang.org/x/crypto/ssh"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -1058,7 +1059,7 @@ func TestDetect(t *testing.T) {
 				}
 			}
 
-			reports, err := mod.Detect(ctx, svc)
+			reports, err := mod.Detect(ctx, netservice.FromProto(svc))
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}

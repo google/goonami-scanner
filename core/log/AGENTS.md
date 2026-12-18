@@ -48,7 +48,7 @@ inspect the active host via `HostFromContext`.
     `context.Context`.
 -   **`ContextForService` and `ContextForModuleAndService`**: Extract the
     canonical host (via `netendpoint.ToHost`) and port number from a
-    `*nspb.NetworkService` and attach them—optionally alongside a module
+    `*netservice.NetworkService` and attach them—optionally alongside a module
     `name`—to `ctx`. If `service` is `nil` or its endpoint lacks a valid host
     address, `ContextForService` clears any prior host attached to `ctx` so
     subsequent logs and metrics do not inherit a stale host.
@@ -62,11 +62,10 @@ import (
     "context"
 
     "github.com/google/goonami-scanner/core/log"
-
-    nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+    "github.com/google/goonami-scanner/core/net/netservice"
 )
 
-func scanService(ctx context.Context, host string, svc *nspb.NetworkService) {
+func scanService(ctx context.Context, host string, svc *netservice.NetworkService) {
     log.SetLogger(&log.DefaultLogger{
         VerboseLevel: log.DebugLevelService,
         UseColors:    true,

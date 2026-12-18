@@ -34,7 +34,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -309,11 +308,11 @@ func (h *Handler) Vulnerability() *vpb.Vulnerability {
 
 // Fingerprint determines whether service matches this handler's service name and is not excluded
 // by configuration.
-func (h *Handler) Fingerprint(ctx context.Context, service *nspb.NetworkService) (bool, error) {
+func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkService) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if tp := service.GetTransportProtocol(); tp != npb.TransportProtocol_TCP && tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
+	if tp := service.Proto().GetTransportProtocol(); tp != npb.TransportProtocol_TCP && tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
 		return false, nil
 	}
 	if h.client.IsTargetServiceExcluded(h.spec.TargetService) || h.client.IsTargetServiceExcluded(h.spec.ServiceName) {
@@ -324,26 +323,27 @@ func (h *Handler) Fingerprint(ctx context.Context, service *nspb.NetworkService)
 		return false, nil
 	}
 
-	if _, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint()); err != nil {
+	if _, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint()); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func resolveServiceName(service *nspb.NetworkService) string {
+func resolveServiceName(service *netservice.NetworkService) string {
+	pb := service.Proto()
 	if netservice.IsWebService(service) {
-		if webSw := service.GetServiceContext().GetWebServiceContext().GetSoftware().GetName(); webSw != "" {
+		if webSw := pb.GetServiceContext().GetWebServiceContext().GetSoftware().GetName(); webSw != "" {
 			return strings.ToLower(webSw)
 		}
-		if sw := service.GetSoftware().GetName(); sw != "" {
+		if sw := pb.GetSoftware().GetName(); sw != "" {
 			return strings.ToLower(sw)
 		}
-		return strings.ToLower(service.GetServiceName())
+		return strings.ToLower(pb.GetServiceName())
 	}
-	if name := service.GetServiceName(); name != "" {
+	if name := pb.GetServiceName(); name != "" {
 		return strings.ToLower(name)
 	}
-	if sw := service.GetSoftware().GetName(); sw != "" {
+	if sw := pb.GetSoftware().GetName(); sw != "" {
 		return strings.ToLower(sw)
 	}
 	return ""
@@ -356,14 +356,14 @@ func (h *Handler) NewWorker() bruteforce.Worker {
 
 // TestCredentials tests a batch of candidate credentials against the target service in a single
 // ncrack invocation using deduplicated username and password lists.
-func (h *Handler) TestCredentials(ctx context.Context, service *nspb.NetworkService, creds []bruteforce.Credential) ([]bruteforce.Credential, error) {
+func (h *Handler) TestCredentials(ctx context.Context, service *netservice.NetworkService, creds []bruteforce.Credential) ([]bruteforce.Credential, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if len(creds) == 0 {
 		return nil, nil
 	}
-	if _, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint()); err != nil {
+	if _, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint()); err != nil {
 		return nil, err
 	}
 
@@ -382,7 +382,7 @@ func (h *Handler) TestCredentials(ctx context.Context, service *nspb.NetworkServ
 	}
 
 	out, err := h.client.Run(ctx, &ncrackclient.Request{
-		Endpoints:                 []*npb.NetworkEndpoint{service.GetNetworkEndpoint()},
+		Endpoints:                 []*npb.NetworkEndpoint{service.Proto().GetNetworkEndpoint()},
 		TargetService:             h.spec.TargetService,
 		Usernames:                 usernames,
 		Passwords:                 passwords,
@@ -410,7 +410,7 @@ func (h *Handler) TestCredentials(ctx context.Context, service *nspb.NetworkServ
 }
 
 // TestCredential tests a single username/password pair against the target service using ncrack.
-func (h *Handler) TestCredential(ctx context.Context, service *nspb.NetworkService, cred bruteforce.Credential) (bool, error) {
+func (h *Handler) TestCredential(ctx context.Context, service *netservice.NetworkService, cred bruteforce.Credential) (bool, error) {
 	valid, err := h.TestCredentials(ctx, service, []bruteforce.Credential{cred})
 	if err != nil {
 		return false, err

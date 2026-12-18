@@ -53,6 +53,7 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
@@ -97,7 +98,7 @@ func validTestJWT(t *testing.T) string {
 	)
 }
 
-func newWebServiceForTest(t *testing.T, ts *httptest.Server, appRoot string) *nspb.NetworkService {
+func newWebServiceForTest(t *testing.T, ts *httptest.Server, appRoot string) *netservice.NetworkService {
 	t.Helper()
 	host, portStr, err := net.SplitHostPort(ts.Listener.Addr().String())
 	if err != nil {
@@ -128,7 +129,7 @@ func newWebServiceForTest(t *testing.T, ts *httptest.Server, appRoot string) *ns
 			}.Build(),
 		}.Build()
 	}
-	return builder.Build()
+	return netservice.FromProto(builder.Build())
 }
 
 func TestRegistrationAndAdvisories(t *testing.T) {
@@ -210,7 +211,7 @@ func TestDetect_ServiceEligibilityAndContextErrors(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			reports, err := det.Detect(ctx, tc.service)
+			reports, err := det.Detect(ctx, netservice.FromProto(tc.service))
 			if err != nil || reports != nil {
 				t.Errorf("Detect() = (%v, %v), want (nil, nil)", reports, err)
 			}
@@ -232,7 +233,7 @@ func TestDetect_ServiceEligibilityAndContextErrors(t *testing.T) {
 
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := det.Detect(canceledCtx, validWebSvc); !errors.Is(err, context.Canceled) {
+	if _, err := det.Detect(canceledCtx, netservice.FromProto(validWebSvc)); !errors.Is(err, context.Canceled) {
 		t.Errorf("Detect(canceledCtx) error = %v, want context.Canceled", err)
 	}
 
@@ -240,7 +241,7 @@ func TestDetect_ServiceEligibilityAndContextErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New(nil) error = %v", err)
 	}
-	if _, err := badDet.Detect(ctx, validWebSvc); err == nil {
+	if _, err := badDet.Detect(ctx, netservice.FromProto(validWebSvc)); err == nil {
 		t.Error("Detect() with nil config = nil error, want non-nil error")
 	}
 }
@@ -253,7 +254,7 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 		appRoot          string
 		handler          func(t *testing.T) (http.HandlerFunc, func(t *testing.T))
 		wantVulnerable   bool
-		wantReport       func(svc *nspb.NetworkService, baseURL string) *dpb.DetectionReportList
+		wantReport       func(svc *netservice.NetworkService, baseURL string) *dpb.DetectionReportList
 		wantEvidence     func(baseURL string) *mintedTokenEvidence
 		wantTextContains []string
 	}{
@@ -300,7 +301,7 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 					}
 			},
 			wantVulnerable: true,
-			wantReport: func(svc *nspb.NetworkService, baseURL string) *dpb.DetectionReportList {
+			wantReport: func(svc *netservice.NetworkService, baseURL string) *dpb.DetectionReportList {
 				detail := fmt.Sprintf(
 					`Unauthenticated OAuth2 client_credentials token minted via %s/js/oidc-oauth/token-endpoint/rabbitmq `+
 						`(bootstrap %s/js/oidc-oauth/bootstrap.js, resource_server_id="rabbitmq", `+
@@ -314,10 +315,10 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 						dpb.DetectionReport_builder{
 							TargetInfo: rpb.TargetInfo_builder{
 								NetworkEndpoints: []*npb.NetworkEndpoint{
-									svc.GetNetworkEndpoint(),
+									svc.Proto().GetNetworkEndpoint(),
 								},
 							}.Build(),
-							NetworkService:  svc,
+							NetworkService:  svc.Proto(),
 							DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 							Vulnerability: vpb.Vulnerability_builder{
 								MainId: vpb.VulnerabilityId_builder{
@@ -888,11 +889,12 @@ func TestDetect_RedirectsDisabledAndUntrustedApplicationRootsRejected(t *testing
 			}.Build(),
 		}.Build(),
 	}.Build()
+	portlessHTTPSvc := netservice.FromProto(portlessHTTP)
 	portlessOpts := goohttp.DefaultClientOptions()
-	if err := portlessOpts.LoadAuthorities(portlessHTTP); err != nil {
+	if err := portlessOpts.LoadAuthorities(portlessHTTPSvc); err != nil {
 		t.Fatalf("LoadAuthorities(portlessHTTP) error = %v", err)
 	}
-	roots, err := candidateRootURLs(portlessHTTP, portlessOpts)
+	roots, err := candidateRootURLs(portlessHTTPSvc, portlessOpts)
 	if err != nil || !cmp.Equal(roots, []string{"http://127.0.0.1/"}) {
 		t.Errorf("candidateRootURLs(portless cross-port) = (%v, %v), want [http://127.0.0.1/]", roots, err)
 	}
@@ -914,9 +916,10 @@ func TestDetect_RedirectsDisabledAndUntrustedApplicationRootsRejected(t *testing
 			}.Build(),
 		}.Build(),
 	}.Build()
+	portlessHTTPSSvc := netservice.FromProto(portlessHTTPS)
 	httpsOpts := goohttp.DefaultClientOptions()
-	_ = httpsOpts.LoadAuthorities(portlessHTTPS)
-	httpsRoots, err := candidateRootURLs(portlessHTTPS, httpsOpts)
+	_ = httpsOpts.LoadAuthorities(portlessHTTPSSvc)
+	httpsRoots, err := candidateRootURLs(portlessHTTPSSvc, httpsOpts)
 	if err != nil || !cmp.Equal(httpsRoots, []string{"https://127.0.0.1/mgmt/", "https://127.0.0.1/"}) {
 		t.Errorf("candidateRootURLs(portless same-origin https) = (%v, %v)", httpsRoots, err)
 	}

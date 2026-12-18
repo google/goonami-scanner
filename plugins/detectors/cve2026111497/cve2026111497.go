@@ -34,7 +34,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tpb "google.golang.org/protobuf/types/known/timestamppb"
@@ -198,7 +197,7 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes the target web service for CVE-2026-111497 using a 5-step zero-side-effect
 // differential Brotli decompression protocol.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	if !netservice.IsWebService(service) {
 		return nil, nil
 	}
@@ -421,7 +420,7 @@ func isUnencodedRejectionStatus(code int) bool {
 	return isDecompressionFailureStatus(code) || code == http.StatusUnsupportedMediaType
 }
 
-func (m *Module) buildDetectionReport(service *nspb.NetworkService, verifiedURL string) *dpb.DetectionReportList {
+func (m *Module) buildDetectionReport(service *netservice.NetworkService, verifiedURL string) *dpb.DetectionReportList {
 	vuln := baseVulnerability()
 	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
 		vpb.AdditionalDetail_builder{
@@ -440,10 +439,10 @@ func (m *Module) buildDetectionReport(service *nspb.NetworkService, verifiedURL 
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tpb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

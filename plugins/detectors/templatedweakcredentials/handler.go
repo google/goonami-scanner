@@ -26,9 +26,9 @@ import (
 	"github.com/google/goonami-scanner/common/templatedengine/actions"
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
 	"github.com/google/goonami-scanner/core/log"
+	"github.com/google/goonami-scanner/core/net/netservice"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -44,7 +44,7 @@ func (h *Handler) Name() string {
 }
 
 // Fingerprint executes the ACTION_PHASE_FINGERPRINT phase of the templated workflow.
-func (h *Handler) Fingerprint(ctx context.Context, service *nspb.NetworkService) (bool, error) {
+func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkService) (bool, error) {
 	if _, err := h.baseDetector.DetectForPhase(ctx, service, tpb.PluginAction_ACTION_PHASE_FINGERPRINT, nil); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return false, ctxErr
@@ -79,7 +79,7 @@ func (h *Handler) Close() error {
 
 // TestCredential executes the ACTION_PHASE_DETECTION phase of the templated workflow
 // with the candidate credentials injected into the template environment.
-func (h *Handler) TestCredential(ctx context.Context, service *nspb.NetworkService, cred bruteforce.Credential) (bool, error) {
+func (h *Handler) TestCredential(ctx context.Context, service *netservice.NetworkService, cred bruteforce.Credential) (bool, error) {
 	username := cred.Username
 	if h.isPasswordOnly() {
 		username = ""

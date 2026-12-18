@@ -29,6 +29,7 @@ import (
 	"github.com/google/goonami-scanner/common/credentialstore"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/metrics"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -42,9 +43,9 @@ import (
 
 type fakeHandler struct {
 	name          string
-	fingerprintFn func(ctx context.Context, service *nspb.NetworkService) (bool, error)
+	fingerprintFn func(ctx context.Context, service *netservice.NetworkService) (bool, error)
 	newWorkerFn   func() Worker
-	testCredFn    func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error)
+	testCredFn    func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error)
 	closeFn       func() error
 	vulnFn        func() *vpb.Vulnerability
 	vuln          *vpb.Vulnerability
@@ -57,7 +58,7 @@ func (h *fakeHandler) Name() string {
 	return h.name
 }
 
-func (h *fakeHandler) Fingerprint(ctx context.Context, service *nspb.NetworkService) (bool, error) {
+func (h *fakeHandler) Fingerprint(ctx context.Context, service *netservice.NetworkService) (bool, error) {
 	if h.fingerprintFn != nil {
 		return h.fingerprintFn(ctx, service)
 	}
@@ -71,7 +72,7 @@ func (h *fakeHandler) NewWorker() Worker {
 	return h
 }
 
-func (h *fakeHandler) TestCredential(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+func (h *fakeHandler) TestCredential(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 	if h.testCredFn != nil {
 		return h.testCredFn(ctx, service, cred)
 	}
@@ -106,13 +107,13 @@ func smallStore(users, passes []string) *credentialstore.CredentialStore {
 	return s
 }
 
-func testService() *nspb.NetworkService {
-	return nspb.NetworkService_builder{
+func testService() *netservice.NetworkService {
+	return netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
 			Port:     npb.Port_builder{PortNumber: 8080}.Build(),
 		}.Build(),
-	}.Build()
+	}.Build())
 }
 
 func additionalDetailTexts(reports *dpb.DetectionReportList) []string {
@@ -342,11 +343,11 @@ func TestDetector_Advisories(t *testing.T) {
 }
 
 type notifyOnCloseWorker struct {
-	testCredFn func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error)
+	testCredFn func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error)
 	closeCh    chan struct{}
 }
 
-func (w *notifyOnCloseWorker) TestCredential(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+func (w *notifyOnCloseWorker) TestCredential(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 	return w.testCredFn(ctx, service, cred)
 }
 
@@ -403,10 +404,10 @@ func TestDetector_Detect(t *testing.T) {
 			name:  "when_fingerprinting_returns_false_skips_brute_forcing",
 			store: smallStore([]string{"admin"}, []string{"pass"}),
 			handler: &fakeHandler{
-				fingerprintFn: func(ctx context.Context, service *nspb.NetworkService) (bool, error) {
+				fingerprintFn: func(ctx context.Context, service *netservice.NetworkService) (bool, error) {
 					return false, nil
 				},
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					t.Errorf("TestCredential() called after Fingerprint returned false")
 					return true, nil
 				},
@@ -417,7 +418,7 @@ func TestDetector_Detect(t *testing.T) {
 			name:  "when_fingerprinting_returns_error_aborts_and_returns_error",
 			store: smallStore([]string{"admin"}, []string{"pass"}),
 			handler: &fakeHandler{
-				fingerprintFn: func(ctx context.Context, service *nspb.NetworkService) (bool, error) {
+				fingerprintFn: func(ctx context.Context, service *netservice.NetworkService) (bool, error) {
 					return false, errUnexpected
 				},
 			},
@@ -436,7 +437,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					return cred.Username == "root" && cred.Password == "123", nil
 				},
 			},
@@ -447,7 +448,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					if cred.Username == "root" {
 						t.Errorf("TestCredential() called for %s after first valid credential was already found", cred)
 					}
@@ -465,7 +466,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					return (cred.Username == "admin" && cred.Password == "password") ||
 						(cred.Username == "root" && cred.Password == "123"), nil
 				},
@@ -480,7 +481,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password", "secret"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					if cred.Username == "admin" && cred.Password != "123" {
 						t.Errorf("TestCredential() called for %s after valid password was already found for admin", cred)
 					}
@@ -494,7 +495,7 @@ func TestDetector_Detect(t *testing.T) {
 			name:  "when_test_credential_returns_error_aborts_and_returns_error",
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
 			handler: &fakeHandler{
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					return false, errUnexpected
 				},
 			},
@@ -509,7 +510,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					if cred.Username == "root" && cred.Password == "123" {
 						return false, fmt.Errorf("%w: banner rejected", ErrStopBruteForce)
 					}
@@ -530,7 +531,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					// Would match on 3rd attempt (root:123), which is beyond budget of 2.
 					return cred.Username == "root" && cred.Password == "123", nil
 				},
@@ -546,7 +547,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					return cred.Password == "123", nil
 				},
 			},
@@ -562,7 +563,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					if cred.Password == "password" {
 						t.Errorf("TestCredential() called for %s (admin:password should be skipped, root:password exceeds budget)", cred)
 					}
@@ -581,7 +582,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password", "secret"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					return (cred.Username == "admin" && cred.Password == "123") ||
 						(cred.Username == "root" && cred.Password == "password"), nil
 				},
@@ -610,7 +611,7 @@ func TestDetector_Detect(t *testing.T) {
 			store: smallStore([]string{"u1", "u2"}, []string{"p1"}),
 			handler: &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					cancelCurrentRun()
 					return true, nil
 				},
@@ -629,7 +630,7 @@ func TestDetector_Detect(t *testing.T) {
 				vuln: baseVuln,
 				newWorkerFn: func() Worker {
 					w := &notifyOnCloseWorker{}
-					w.testCredFn = func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+					w.testCredFn = func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 						if cred.Password == "p3" {
 							t.Errorf("TestCredential() called for %s after user was already done", cred)
 						}
@@ -660,7 +661,7 @@ func TestDetector_Detect(t *testing.T) {
 				vuln: baseVuln,
 				newWorkerFn: func() Worker {
 					w := &notifyOnCloseWorker{}
-					w.testCredFn = func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+					w.testCredFn = func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 						if cred.Username == "u3" {
 							t.Errorf("TestCredential() called for %s after pool was already done", cred)
 						}
@@ -839,7 +840,7 @@ func TestDetector_Detect_RateLimiting(t *testing.T) {
 					workersStarted.Done()
 					return handler
 				},
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					workersStarted.Wait()
 					attemptNum := attempts.Add(1)
 					if tc.firstAttemptDelay > 0 && attemptNum == 1 {
@@ -896,7 +897,7 @@ type statefulRenegotiatingWorker struct {
 	closeErr       error
 }
 
-func (w *statefulRenegotiatingWorker) TestCredential(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+func (w *statefulRenegotiatingWorker) TestCredential(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 	if w.connID == 0 || w.attemptsOnConn >= 2 {
 		w.connID++
 		w.attemptsOnConn = 0
@@ -1067,7 +1068,7 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 
 			handler := &fakeHandler{
 				vuln: baseVuln,
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					if !tc.swallowCtxErr && cred.Username == "u1" {
 						return true, nil
 					}
@@ -1100,10 +1101,10 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 			// A non-matching detector sharing cfg still skips without failing on the exhausted budget.
 			nonMatchDetector, err := New(t.Context(), cfg, &fakeHandler{
 				name: "dt/fake_non_match",
-				fingerprintFn: func(ctx context.Context, service *nspb.NetworkService) (bool, error) {
+				fingerprintFn: func(ctx context.Context, service *netservice.NetworkService) (bool, error) {
 					return false, nil
 				},
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					t.Errorf("nonMatchDetector.TestCredential() called unexpectedly")
 					return false, nil
 				},
@@ -1119,7 +1120,7 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 			// A matching detector sharing cfg immediately fails with ErrBruteForceTimeout without probing.
 			matchDetector, err := New(t.Context(), cfg, &fakeHandler{
 				name: "dt/fake_match",
-				testCredFn: func(ctx context.Context, service *nspb.NetworkService, cred Credential) (bool, error) {
+				testCredFn: func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error) {
 					t.Errorf("matchDetector.TestCredential() called after budget exhausted")
 					return false, nil
 				},
@@ -1140,10 +1141,10 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 
 type fakeBatchHandler struct {
 	fakeHandler
-	testCredsFn func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error)
+	testCredsFn func(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error)
 }
 
-func (h *fakeBatchHandler) TestCredentials(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+func (h *fakeBatchHandler) TestCredentials(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error) {
 	if h.testCredsFn != nil {
 		return h.testCredsFn(ctx, service, creds)
 	}
@@ -1160,7 +1161,7 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 		name                string
 		bfCfg               *bfpb.BruteForceConfig
 		store               *credentialstore.CredentialStore
-		testCredsFn         func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error)
+		testCredsFn         func(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error)
 		wantPassedCreds     []Credential
 		wantErr             error
 		wantDetails         []string
@@ -1174,7 +1175,7 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 		{
 			name:  "when_batch_handler_finds_valid_credentials_returns_report_in_single_call",
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
-			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+			testCredsFn: func(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error) {
 				return []Credential{{Username: "root", Password: "password"}}, nil
 			},
 			wantPassedCreds: []Credential{
@@ -1205,7 +1206,7 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 				StopAtFirstValidCredentials: proto.Bool(true),
 			}.Build(),
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
-			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+			testCredsFn: func(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error) {
 				return []Credential{{Username: "admin", Password: "123"}}, nil
 			},
 			wantPassedCreds: []Credential{
@@ -1222,7 +1223,7 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 				StopAtFirstValidCredentials: proto.Bool(false),
 			}.Build(),
 			store: smallStore([]string{"admin", "root"}, []string{"123", "password"}),
-			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+			testCredsFn: func(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error) {
 				return []Credential{{Username: "admin", Password: "123"}}, fmt.Errorf("%w: peer closed", ErrStopBruteForce)
 			},
 			wantPassedCreds: []Credential{
@@ -1235,7 +1236,7 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 		{
 			name:  "when_batch_handler_returns_error_aborts_and_returns_error",
 			store: smallStore([]string{"admin"}, []string{"123"}),
-			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+			testCredsFn: func(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error) {
 				return nil, errUnexpected
 			},
 			wantPassedCreds: []Credential{
@@ -1246,7 +1247,7 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 		{
 			name:  "when_batch_handler_returns_error_with_partial_credentials_returns_partial_findings_and_error",
 			store: smallStore([]string{"admin", "root"}, []string{"123"}),
-			testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+			testCredsFn: func(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error) {
 				return []Credential{{Username: "admin", Password: "123"}}, errUnexpected
 			},
 			wantPassedCreds: []Credential{
@@ -1281,7 +1282,7 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 						return nil
 					},
 				},
-				testCredsFn: func(ctx context.Context, service *nspb.NetworkService, creds []Credential) ([]Credential, error) {
+				testCredsFn: func(ctx context.Context, service *netservice.NetworkService, creds []Credential) ([]Credential, error) {
 					gotPassedCreds = creds
 					if tc.testCredsFn != nil {
 						return tc.testCredsFn(ctx, service, creds)

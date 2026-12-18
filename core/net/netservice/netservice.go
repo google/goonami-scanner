@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Package netservice provides utility functions to work with the NetworkService proto.
+// Package netservice provides the NetworkService wrapper and utilities for working with target services.
 package netservice
 
 import (
@@ -27,19 +27,64 @@ import (
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
+// NetworkService wraps a Tsunami NetworkService proto for use across Goonami's pipeline.
+type NetworkService struct {
+	proto *nspb.NetworkService
+}
+
+// FromProto wraps a Tsunami NetworkService proto. It returns nil if service is nil.
+func FromProto(service *nspb.NetworkService) *NetworkService {
+	if service == nil {
+		return nil
+	}
+	return &NetworkService{proto: service}
+}
+
+// FromProtos wraps a slice of Tsunami NetworkService protos.
+func FromProtos(services []*nspb.NetworkService) []*NetworkService {
+	if services == nil {
+		return nil
+	}
+	wrapped := make([]*NetworkService, 0, len(services))
+	for _, svc := range services {
+		wrapped = append(wrapped, FromProto(svc))
+	}
+	return wrapped
+}
+
+// ToProtos unwraps a slice of NetworkService values into their underlying Tsunami protos.
+func ToProtos(services []*NetworkService) []*nspb.NetworkService {
+	if services == nil {
+		return nil
+	}
+	protos := make([]*nspb.NetworkService, 0, len(services))
+	for _, svc := range services {
+		protos = append(protos, svc.Proto())
+	}
+	return protos
+}
+
+// Proto returns the underlying Tsunami NetworkService proto, or nil if the receiver is nil.
+func (s *NetworkService) Proto() *nspb.NetworkService {
+	if s == nil {
+		return nil
+	}
+	return s.proto
+}
+
 // HasTLS returns whether the network service supports SSL/TLS.
-func HasTLS(service *nspb.NetworkService) bool {
-	return len(service.GetSupportedSslVersions()) > 0
+func HasTLS(service *NetworkService) bool {
+	return len(service.Proto().GetSupportedSslVersions()) > 0
 }
 
 // IsWebService returns whether the network service is a web service.
-func IsWebService(service *nspb.NetworkService) bool {
-	return len(service.GetSupportedHttpMethods()) > 0
+func IsWebService(service *NetworkService) bool {
+	return len(service.Proto().GetSupportedHttpMethods()) > 0
 }
 
 // BuildWebRoot returns the HTTP(S) URL used to query the web root of the given endpoint.
 // Note that it prioritizes the hostname to allow virtual-host matching of HTTP servers to succeed.
-func BuildWebRoot(service *nspb.NetworkService) (string, error) {
+func BuildWebRoot(service *NetworkService) (string, error) {
 	webRoots, err := BuildAllWebRoots(service)
 	if err != nil {
 		return "", err
@@ -49,8 +94,8 @@ func BuildWebRoot(service *nspb.NetworkService) (string, error) {
 }
 
 // BuildAllWebRoots returns all potential HTTP(S) URLs used to query the web roots of the given endpoint.
-func BuildAllWebRoots(service *nspb.NetworkService) ([]string, error) {
-	authorities, err := netendpoint.ToURIAuthorities(service.GetNetworkEndpoint())
+func BuildAllWebRoots(service *NetworkService) ([]string, error) {
+	authorities, err := netendpoint.ToURIAuthorities(service.Proto().GetNetworkEndpoint())
 	if err != nil {
 		return nil, err
 	}
@@ -69,30 +114,35 @@ func BuildAllWebRoots(service *nspb.NetworkService) ([]string, error) {
 }
 
 // AddCrawlResults adds the given set of crawl results to the service context.
-func AddCrawlResults(service *nspb.NetworkService, crawlResults []*wcpb.CrawlResult) {
-	if !service.HasServiceContext() {
-		service.SetServiceContext(&nspb.ServiceContext{})
+func AddCrawlResults(service *NetworkService, crawlResults []*wcpb.CrawlResult) {
+	pb := service.Proto()
+	if pb == nil {
+		return
 	}
 
-	if !service.GetServiceContext().HasWebServiceContext() {
-		service.SetServiceContext(nspb.ServiceContext_builder{
+	if !pb.HasServiceContext() {
+		pb.SetServiceContext(&nspb.ServiceContext{})
+	}
+
+	if !pb.GetServiceContext().HasWebServiceContext() {
+		pb.SetServiceContext(nspb.ServiceContext_builder{
 			WebServiceContext: &nspb.WebServiceContext{},
 		}.Build())
 	}
 
-	results := service.GetServiceContext().GetWebServiceContext().GetCrawlResults()
+	results := pb.GetServiceContext().GetWebServiceContext().GetCrawlResults()
 	results = append(results, crawlResults...)
-	service.GetServiceContext().GetWebServiceContext().SetCrawlResults(results)
+	pb.GetServiceContext().GetWebServiceContext().SetCrawlResults(results)
 }
 
 // GetCrawlContent returns the content of the given URI from the service crawl results.
-func GetCrawlContent(service *nspb.NetworkService, uri string) ([]byte, wcpb.CrawlContentType, bool) {
+func GetCrawlContent(service *NetworkService, uri string) ([]byte, wcpb.CrawlContentType, bool) {
 	targetURL, err := absoluteURI(service, uri)
 	if err != nil {
 		return nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false
 	}
 
-	for _, result := range service.GetServiceContext().GetWebServiceContext().GetCrawlResults() {
+	for _, result := range service.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults() {
 		if result.GetCrawlTarget().GetUrl() == targetURL {
 			return result.GetContent(), result.GetCrawlContentType(), true
 		}
@@ -102,12 +152,12 @@ func GetCrawlContent(service *nspb.NetworkService, uri string) ([]byte, wcpb.Cra
 }
 
 // WasCrawled returns whether the given URI was crawled on the given service.
-func WasCrawled(service *nspb.NetworkService, uri string) bool {
+func WasCrawled(service *NetworkService, uri string) bool {
 	_, _, ok := GetCrawlContent(service, uri)
 	return ok
 }
 
-func absoluteURI(service *nspb.NetworkService, uri string) (string, error) {
+func absoluteURI(service *NetworkService, uri string) (string, error) {
 	webRoot, err := BuildWebRoot(service)
 	if err != nil {
 		return "", err

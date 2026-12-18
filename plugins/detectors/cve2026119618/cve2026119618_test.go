@@ -37,6 +37,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 	"google.golang.org/protobuf/proto"
@@ -622,7 +623,7 @@ func TestDetectPositive(t *testing.T) {
 			}.Build()
 
 			m := newTestModule(defaultDial)
-			got, err := m.Detect(t.Context(), svc)
+			got, err := m.Detect(t.Context(), netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -821,7 +822,7 @@ func TestDetectNegativeConfounders(t *testing.T) {
 			}
 
 			m := newTestModule(dial)
-			got, err := m.Detect(t.Context(), svc)
+			got, err := m.Detect(t.Context(), netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -942,7 +943,7 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 			}.Build(),
 		}.Build()
 
-		got, err := newTestModule(dial).Detect(t.Context(), svc)
+		got, err := newTestModule(dial).Detect(t.Context(), netservice.FromProto(svc))
 		if err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
@@ -1063,7 +1064,7 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 			}.Build(),
 		}.Build()
 
-		got, err := newTestModule(dial).Detect(t.Context(), svc)
+		got, err := newTestModule(dial).Detect(t.Context(), netservice.FromProto(svc))
 		if err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
@@ -1157,7 +1158,7 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 				}.Build(),
 			}.Build()
 
-			got, err := newTestModule(dial).Detect(t.Context(), svc)
+			got, err := newTestModule(dial).Detect(t.Context(), netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -1376,7 +1377,7 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 
 			m := newTestModule(dial)
 			m.timeout = 1500 * time.Millisecond
-			got, err := m.Detect(t.Context(), svc)
+			got, err := m.Detect(t.Context(), netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -1481,7 +1482,7 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 				}.Build(),
 			}.Build()
 
-			got, err := newTestModule(defaultDial).Detect(t.Context(), svc)
+			got, err := newTestModule(defaultDial).Detect(t.Context(), netservice.FromProto(svc))
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -1512,69 +1513,69 @@ func (p *prefixedConn) Read(b []byte) (int, error) {
 func TestServiceEligibilityAndTransportParity(t *testing.T) {
 	testCases := []struct {
 		name          string
-		svc           *nspb.NetworkService
+		svc           *netservice.NetworkService
 		wantDialModes []transportMode
 		wantDialAddr  string
 	}{
 		{
 			name: "when_udp_service_skips_without_dialing",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:       "http",
 				TransportProtocol: npb.TransportProtocol_UDP,
 				NetworkEndpoint: npb.NetworkEndpoint_builder{
 					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 					Port:      npb.Port_builder{PortNumber: 80}.Build(),
 				}.Build(),
-			}.Build(),
+			}.Build()),
 		},
 		{
 			name: "when_sctp_service_skips_without_dialing",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:       "http",
 				TransportProtocol: npb.TransportProtocol_SCTP,
 				NetworkEndpoint: npb.NetworkEndpoint_builder{
 					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 					Port:      npb.Port_builder{PortNumber: 443}.Build(),
 				}.Build(),
-			}.Build(),
+			}.Build()),
 		},
 		{
 			name: "when_portless_non_web_tcp_service_skips_without_synthesizing_fallback_port",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:       "unknown",
 				TransportProtocol: npb.TransportProtocol_TCP,
 				NetworkEndpoint: npb.NetworkEndpoint_builder{
 					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 				}.Build(),
-			}.Build(),
+			}.Build()),
 		},
 		{
 			name: "when_portless_non_web_tls_service_skips_without_synthesizing_fallback_port",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:          "unknown",
 				TransportProtocol:    npb.TransportProtocol_TCP,
 				SupportedSslVersions: []string{"TLSv1.3"},
 				NetworkEndpoint: npb.NetworkEndpoint_builder{
 					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 				}.Build(),
-			}.Build(),
+			}.Build()),
 		},
 		{
 			name: "when_tcp_service_without_tls_on_non_standard_port_dials_h2c",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:       "ssh",
 				TransportProtocol: npb.TransportProtocol_TCP,
 				NetworkEndpoint: npb.NetworkEndpoint_builder{
 					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 					Port:      npb.Port_builder{PortNumber: 19080}.Build(),
 				}.Build(),
-			}.Build(),
+			}.Build()),
 			wantDialModes: []transportMode{transportH2C},
 			wantDialAddr:  "127.0.0.1:19080",
 		},
 		{
 			name: "when_tcp_service_with_tls_on_non_standard_port_dials_h2_tls",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:          "custom-rpc",
 				TransportProtocol:    npb.TransportProtocol_TCP,
 				SupportedSslVersions: []string{"TLSv1.3"},
@@ -1582,26 +1583,26 @@ func TestServiceEligibilityAndTransportParity(t *testing.T) {
 					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 					Port:      npb.Port_builder{PortNumber: 19443}.Build(),
 				}.Build(),
-			}.Build(),
+			}.Build()),
 			wantDialModes: []transportMode{transportH2TLS},
 			wantDialAddr:  "127.0.0.1:19443",
 		},
 		{
 			name: "when_unspecified_transport_without_tls_on_non_standard_port_dials_h2c",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:       "tcpwrapped",
 				TransportProtocol: npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
 				NetworkEndpoint: npb.NetworkEndpoint_builder{
 					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 					Port:      npb.Port_builder{PortNumber: 31337}.Build(),
 				}.Build(),
-			}.Build(),
+			}.Build()),
 			wantDialModes: []transportMode{transportH2C},
 			wantDialAddr:  "127.0.0.1:31337",
 		},
 		{
 			name: "when_unspecified_transport_with_tls_and_empty_service_name_dials_h2_tls",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:          "",
 				TransportProtocol:    npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
 				SupportedSslVersions: []string{"TLSv1.2"},
@@ -1609,7 +1610,7 @@ func TestServiceEligibilityAndTransportParity(t *testing.T) {
 					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 					Port:      npb.Port_builder{PortNumber: 8443}.Build(),
 				}.Build(),
-			}.Build(),
+			}.Build()),
 			wantDialModes: []transportMode{transportH2TLS},
 			wantDialAddr:  "127.0.0.1:8443",
 		},
@@ -1873,7 +1874,7 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 			}.Build(),
 		}.Build()
 
-		got, err := newTestModule(dial).Detect(t.Context(), svc)
+		got, err := newTestModule(dial).Detect(t.Context(), netservice.FromProto(svc))
 		if err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
@@ -1952,7 +1953,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			TransportProtocol:    npb.TransportProtocol_TCP,
 			SupportedHttpMethods: []string{"GET"},
 		}.Build()
-		_, err := newTestModule(defaultDial).Detect(ctx, svc)
+		_, err := newTestModule(defaultDial).Detect(ctx, netservice.FromProto(svc))
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Detect() err = %v, want context.Canceled", err)
 		}
@@ -1977,7 +1978,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			SupportedHttpMethods: []string{"GET"},
 			NetworkEndpoint:      &npb.NetworkEndpoint{},
 		}.Build()
-		if got, err := newTestModule(defaultDial).Detect(t.Context(), emptyEpSvc); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) || got != nil {
+		if got, err := newTestModule(defaultDial).Detect(t.Context(), netservice.FromProto(emptyEpSvc)); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) || got != nil {
 			t.Errorf("Detect(empty endpoint) = (%v, %v), want (nil, %v)", got, err, netendpoint.ErrEndpointMissingAddress)
 		}
 
@@ -1989,7 +1990,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 				Port:     npb.Port_builder{PortNumber: 8080}.Build(),
 			}.Build(),
 		}.Build()
-		if got, err := newTestModule(defaultDial).Detect(t.Context(), dotOnlyHostSvc); err != nil || got != nil {
+		if got, err := newTestModule(defaultDial).Detect(t.Context(), netservice.FromProto(dotOnlyHostSvc)); err != nil || got != nil {
 			t.Errorf("Detect(dot-only hostname) = (%v, %v), want (nil, nil)", got, err)
 		}
 
@@ -2010,7 +2011,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 			}.Build(),
 		}.Build()
-		if _, cErr := newTestModule(dialCancel).Detect(cancelCtx, validHTTPSSvc); !errors.Is(cErr, context.Canceled) {
+		if _, cErr := newTestModule(dialCancel).Detect(cancelCtx, netservice.FromProto(validHTTPSSvc)); !errors.Is(cErr, context.Canceled) {
 			t.Errorf("Detect(mid-probe cancel) err = %v, want context.Canceled", cErr)
 		}
 		if cancelDialCalls.Load() != 1 {
@@ -2027,7 +2028,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
-		if _, dErr := newTestModule(dialDeadline).Detect(expCtx, validHTTPSSvc); !errors.Is(dErr, context.DeadlineExceeded) {
+		if _, dErr := newTestModule(dialDeadline).Detect(expCtx, netservice.FromProto(validHTTPSSvc)); !errors.Is(dErr, context.DeadlineExceeded) {
 			t.Errorf("Detect(mid-probe deadline) err = %v, want context.DeadlineExceeded", dErr)
 		}
 		if deadlineDialCalls.Load() != 1 {
@@ -2041,7 +2042,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 		dialPerReqTimeout := func(_ context.Context, _ transportMode, _, _ string, _ time.Duration) (net.Conn, error) {
 			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}
 		}
-		if got, pErr := newTestModule(dialPerReqTimeout).Detect(t.Context(), validHTTPSSvc); pErr != nil || got != nil {
+		if got, pErr := newTestModule(dialPerReqTimeout).Detect(t.Context(), netservice.FromProto(validHTTPSSvc)); pErr != nil || got != nil {
 			t.Errorf("Detect(per-request dial timeout) = (%v, %v), want (nil, nil)", got, pErr)
 		}
 
@@ -2057,7 +2058,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			observedHTTPAddr = dialAddr
 			return nil, context.Canceled
 		}
-		_, _ = newTestModule(dialHTTPPortCheck).Detect(t.Context(), portlessHTTPSvc)
+		_, _ = newTestModule(dialHTTPPortCheck).Detect(t.Context(), netservice.FromProto(portlessHTTPSvc))
 		if observedHTTPAddr != "127.0.0.1:80" {
 			t.Errorf("observedHTTPAddr = %q, want 127.0.0.1:80 for portless http service", observedHTTPAddr)
 		}
@@ -2105,7 +2106,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 				}.Build(),
 			}.Build(),
 		}.Build()
-		if got, sErr := newTestModule(dialStream1Reset).Detect(t.Context(), multiPathSvc); sErr != nil || got != nil {
+		if got, sErr := newTestModule(dialStream1Reset).Detect(t.Context(), netservice.FromProto(multiPathSvc)); sErr != nil || got != nil {
 			t.Errorf("Detect(Stream 1 reset) = (%v, %v), want (nil, nil)", got, sErr)
 		}
 		if stream1ResetStreams.Load() != 1 {
@@ -2141,7 +2142,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			}.Build(),
 		}.Build()
 
-		gotPaths := extractCandidatePaths(svc, 2)
+		gotPaths := extractCandidatePaths(netservice.FromProto(svc), 2)
 		wantPaths := []string{"/", "/root", "/relative/path", "/canonical"}
 		if diff := cmp.Diff(wantPaths, gotPaths); diff != "" {
 			t.Errorf("extractCandidatePaths() diff (-want +got):\n%s", diff)
@@ -2163,7 +2164,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 				Port:     npb.Port_builder{PortNumber: 80}.Build(),
 			}.Build(),
 		}.Build()
-		gotHTTPPaths := extractCandidatePaths(httpPort80Svc, 2)
+		gotHTTPPaths := extractCandidatePaths(netservice.FromProto(httpPort80Svc), 2)
 		wantHTTPPaths := []string{"/", "/http-default-80-match"}
 		if diff := cmp.Diff(wantHTTPPaths, gotHTTPPaths); diff != "" {
 			t.Errorf("extractCandidatePaths(http:80) diff (-want +got):\n%s", diff)
@@ -3009,7 +3010,7 @@ func TestDetectTimeoutsAndCallerContext(t *testing.T) {
 
 			m := newTestModule(dialFn)
 			m.timeout = tc.reqTimeout
-			got, err := m.Detect(ctx, svc)
+			got, err := m.Detect(ctx, netservice.FromProto(svc))
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
