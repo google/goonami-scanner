@@ -34,7 +34,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
@@ -129,7 +128,7 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes the target network service for the OpenSSH + musl crypt()
 // password authentication bypass vulnerability.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -139,11 +138,11 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 		return nil, nil
 	}
 
-	if proto := service.GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
+	if proto := service.Proto().GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
 		return nil, nil
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint())
+	addr, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint())
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +269,7 @@ func (m *Module) tryPasswordWithRetry(ctx context.Context, state *serviceProbeSt
 	}
 }
 
-func buildDetectionReport(service *nspb.NetworkService, verifiedUsername string) *dpb.DetectionReportList {
+func buildDetectionReport(service *netservice.NetworkService, verifiedUsername string) *dpb.DetectionReportList {
 	vuln := baseVulnerability()
 	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
 		vpb.AdditionalDetail_builder{
@@ -286,10 +285,10 @@ func buildDetectionReport(service *nspb.NetworkService, verifiedUsername string)
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

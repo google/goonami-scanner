@@ -16,8 +16,8 @@ heap buffer overflow (`CVE-2026-123007`).
 -   **`(*Module).Advisories`**: Returns the vulnerability advisory metadata
     (`GOOGLE` / `CVE-2026-123007`, related `CVE-2026-123007`,
     `Severity_CRITICAL`) supported by the detector.
--   **`Module` /
-    `(*Module).Detect(ctx context.Context, service *nspb.NetworkService)`**:
+-   **`Module` / `(*Module).Detect(ctx context.Context, service
+    *netservice.NetworkService)`**:
     Verifies NGINX `ngx_http_v2` HTTP/2 termination (`18`-byte or `24`-byte
     initial `SETTINGS` frame plus Stream `0` `WINDOW_UPDATE` increment
     `2147418112`) over TLS ALPN `h2` or cleartext `h2c` prior knowledge and

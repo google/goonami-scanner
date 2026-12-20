@@ -52,7 +52,7 @@ func TestHasTLS(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := HasTLS(tc.service); got != tc.want {
+			if got := HasTLS(FromProto(tc.service)); got != tc.want {
 				t.Errorf("HasTLS(%v) = %v, want: %v", tc.service, got, tc.want)
 			}
 		})
@@ -81,7 +81,7 @@ func TestIsWebService(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := IsWebService(tc.service); got != tc.want {
+			if got := IsWebService(FromProto(tc.service)); got != tc.want {
 				t.Errorf("IsWebService(%v) = %v, want: %v", tc.service, got, tc.want)
 			}
 		})
@@ -131,7 +131,7 @@ func TestBuildWebRoot(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := BuildWebRoot(tc.service)
+			got, err := BuildWebRoot(FromProto(tc.service))
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("BuildWebRoot(%v) got err %v, wantErr: %v", tc.service, err, tc.wantErr)
 			}
@@ -201,7 +201,7 @@ func TestBuildAllWebRoots(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := BuildAllWebRoots(tc.service)
+			got, err := BuildAllWebRoots(FromProto(tc.service))
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("BuildAllWebRoots(%v) got err %v, wantErr: %v", tc.service, err, tc.wantErr)
 			}
@@ -325,8 +325,9 @@ func TestAddCrawlResults(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			AddCrawlResults(tc.service, tc.crawlResults)
-			if diff := cmp.Diff(tc.want, tc.service, protocmp.Transform()); diff != "" {
+			svc := FromProto(tc.service)
+			AddCrawlResults(svc, tc.crawlResults)
+			if diff := cmp.Diff(tc.want, svc.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("AddCrawlResults(%v, %v) returned diff (-want +got):\n%s", tc.service, tc.crawlResults, diff)
 			}
 		})
@@ -461,7 +462,7 @@ func TestWasCrawled(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := WasCrawled(tc.service, tc.uri); got != tc.want {
+			if got := WasCrawled(FromProto(tc.service), tc.uri); got != tc.want {
 				t.Errorf("WasCrawled(%v, %q) = %v, want: %v", tc.service, tc.uri, got, tc.want)
 			}
 		})
@@ -622,11 +623,83 @@ func TestGetCrawlContent(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			gotContent, gotContentType, gotOk := GetCrawlContent(tc.service, tc.uri)
+			gotContent, gotContentType, gotOk := GetCrawlContent(FromProto(tc.service), tc.uri)
 			if !bytes.Equal(gotContent, tc.wantContent) || gotContentType != tc.wantContentType || gotOk != tc.wantOk {
 				t.Errorf("GetCrawlContent(%v, %q) = (%q, %v, %v), want: (%q, %v, %v)",
 					tc.service, tc.uri, gotContent, gotContentType, gotOk, tc.wantContent, tc.wantContentType, tc.wantOk)
 			}
 		})
+	}
+}
+
+func TestFromProtoAndProto(t *testing.T) {
+	pb := nspb.NetworkService_builder{
+		ServiceName: "http",
+	}.Build()
+
+	tests := []struct {
+		name string
+		in   *nspb.NetworkService
+		want *nspb.NetworkService
+	}{
+		{
+			name: "when_nil_returns_nil_wrapper_and_nil_proto",
+			in:   nil,
+			want: nil,
+		},
+		{
+			name: "when_non_nil_returns_underlying_proto",
+			in:   pb,
+			want: pb,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := FromProto(tc.in)
+			if diff := cmp.Diff(tc.want, svc.Proto(), protocmp.Transform()); diff != "" {
+				t.Errorf("FromProto(%v).Proto() returned diff (-want +got):\n%s", tc.in, diff)
+			}
+			if tc.in == nil && svc != nil {
+				t.Errorf("FromProto(nil) = %v, want nil", svc)
+			}
+		})
+	}
+}
+
+func TestFromProtosAndToProtos(t *testing.T) {
+	s1 := nspb.NetworkService_builder{ServiceName: "http"}.Build()
+	s2 := nspb.NetworkService_builder{ServiceName: "ssh"}.Build()
+
+	if got := FromProtos(nil); got != nil {
+		t.Errorf("FromProtos(nil) = %v, want nil", got)
+	}
+	if got := ToProtos(nil); got != nil {
+		t.Errorf("ToProtos(nil) = %v, want nil", got)
+	}
+
+	wrapped := FromProtos([]*nspb.NetworkService{s1, nil, s2})
+	if len(wrapped) != 3 || wrapped[1] != nil {
+		t.Fatalf("FromProtos() = %v, want len 3 with nil at index 1", wrapped)
+	}
+	roundTrip := ToProtos(wrapped)
+	if diff := cmp.Diff([]*nspb.NetworkService{s1, nil, s2}, roundTrip, protocmp.Transform()); diff != "" {
+		t.Errorf("ToProtos(FromProtos(...)) returned diff (-want +got):\n%s", diff)
+	}
+}
+
+func TestNilNetworkServiceHelpers(t *testing.T) {
+	if HasTLS(nil) {
+		t.Errorf("HasTLS(nil) = true, want false")
+	}
+	if IsWebService(nil) {
+		t.Errorf("IsWebService(nil) = true, want false")
+	}
+	if _, err := BuildWebRoot(nil); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+		t.Errorf("BuildWebRoot(nil) error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
+	}
+	AddCrawlResults(nil, []*wcpb.CrawlResult{wcpb.CrawlResult_builder{}.Build()})
+	if WasCrawled(nil, "/index.html") {
+		t.Errorf("WasCrawled(nil, ...) = true, want false")
 	}
 }

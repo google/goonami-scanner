@@ -32,6 +32,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/protobuf/proto"
 
@@ -41,7 +42,7 @@ import (
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
-func setupMockServer(t *testing.T, handler http.HandlerFunc) (*config.Config, *nspb.NetworkService) {
+func setupMockServer(t *testing.T, handler http.HandlerFunc) (*config.Config, *netservice.NetworkService) {
 	t.Helper()
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
@@ -49,7 +50,7 @@ func setupMockServer(t *testing.T, handler http.HandlerFunc) (*config.Config, *n
 	host, portStr, _ := net.SplitHostPort(ts.Listener.Addr().String())
 	port, _ := strconv.Atoi(portStr)
 
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName: "http",
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Type: npb.NetworkEndpoint_IP_PORT,
@@ -60,7 +61,7 @@ func setupMockServer(t *testing.T, handler http.HandlerFunc) (*config.Config, *n
 				PortNumber: uint32(port),
 			}.Build(),
 		}.Build(),
-	}.Build()
+	}.Build())
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Globalcfg: cpb.GlobalConfig_builder{

@@ -146,9 +146,10 @@ hand-rolled wire parsers or `fmt.Sprintf` protocol frames.
     refusals, per-request timeouts (`ctx.Err() == nil`), TLS/handshake failures,
     and unexpected protocol responses as non-matching targets logged via
     `log.DebugContextf`: return `(nil, nil)` from `Detect` (and from `Scan` when
-    a host is unreachable), and return `([]*nspb.NetworkService{service}, nil)`
-    from `Fingerprint`—returning `(nil, nil)` from `Fingerprint` drops `service`
-    from `SimpleRunner`'s pipeline. Propagate non-nil errors only when the
+    a host is unreachable), and return
+    `([]*netservice.NetworkService{service}, nil)` from `Fingerprint`—returning
+    `(nil, nil)` from `Fingerprint` drops `service` from `SimpleRunner`'s
+    pipeline. Propagate non-nil errors only when the
     caller's `ctx` is canceled (`ctx.Err() != nil`) or when the input
     endpoint/configuration is invalid (such as
     `netendpoint.ErrEndpointMissingAddress`).

@@ -163,7 +163,7 @@ func (m *Module) scanPortWorker(ctx context.Context, endpoint *npb.NetworkEndpoi
 }
 
 func (m *Module) scanPort(ctx context.Context, service *nspb.NetworkService_builder) (*nspb.NetworkService, error) {
-	webroot, err := netservice.BuildWebRoot(service.Build())
+	webroot, err := netservice.BuildWebRoot(netservice.FromProto(service.Build()))
 	if err != nil {
 		return nil, err
 	}

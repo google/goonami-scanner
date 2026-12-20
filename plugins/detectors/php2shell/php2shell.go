@@ -38,7 +38,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
@@ -180,7 +179,7 @@ type verificationResult struct {
 
 // Detect probes the target web service for unpatched PHP session.upload_progress
 // startup session-flush behavior (CVE-2026-109618 / CVE-2026-109619).
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -213,17 +212,17 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 	return m.buildDetectionReport(service, res), nil
 }
 
-func isWebService(service *nspb.NetworkService) bool {
+func isWebService(service *netservice.NetworkService) bool {
 	if netservice.IsWebService(service) {
 		return true
 	}
-	return knownWebServiceNames[strings.ToLower(service.GetServiceName())]
+	return knownWebServiceNames[strings.ToLower(service.Proto().GetServiceName())]
 }
 
 func (m *Module) probeService(
 	ctx context.Context,
 	client goohttp.Client,
-	service *nspb.NetworkService,
+	service *netservice.NetworkService,
 	targetURLs []string,
 ) (*verificationResult, error) {
 	crawledCustomNames := extractCustomSessionNamesFromCrawl(service)
@@ -368,9 +367,9 @@ func extractMatchedStartupFlushWarning(body string) (string, bool) {
 	return sanitized, true
 }
 
-func extractCustomSessionNamesFromCrawl(service *nspb.NetworkService) []string {
+func extractCustomSessionNamesFromCrawl(service *netservice.NetworkService) []string {
 	var allHeaders []string
-	for _, crawlResult := range service.GetServiceContext().GetWebServiceContext().GetCrawlResults() {
+	for _, crawlResult := range service.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults() {
 		for _, header := range crawlResult.GetResponseHeaders() {
 			if strings.EqualFold(header.GetKey(), "Set-Cookie") {
 				allHeaders = append(allHeaders, header.GetValue())
@@ -402,12 +401,12 @@ func extractCustomSessionNamesFromHeaders(setCookies []string) []string {
 	return names
 }
 
-func buildWebRootURL(service *nspb.NetworkService) (string, error) {
+func buildWebRootURL(service *netservice.NetworkService) (string, error) {
 	webRoot, err := netservice.BuildWebRoot(service)
 	if err != nil {
 		return "", err
 	}
-	appRoot := strings.TrimSpace(service.GetServiceContext().GetWebServiceContext().GetApplicationRoot())
+	appRoot := strings.TrimSpace(service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot())
 	if appRoot != "" {
 		if strings.HasPrefix(appRoot, "http://") || strings.HasPrefix(appRoot, "https://") {
 			return strings.TrimRight(appRoot, "/") + "/", nil
@@ -420,7 +419,7 @@ func buildWebRootURL(service *nspb.NetworkService) (string, error) {
 	return strings.TrimRight(webRoot, "/") + "/", nil
 }
 
-func getTargetURLs(service *nspb.NetworkService) ([]string, error) {
+func getTargetURLs(service *netservice.NetworkService) ([]string, error) {
 	rootURL, err := buildWebRootURL(service)
 	if err != nil {
 		return nil, err
@@ -435,7 +434,7 @@ func getTargetURLs(service *nspb.NetworkService) ([]string, error) {
 		}
 	}
 
-	crawlResults := service.GetServiceContext().GetWebServiceContext().GetCrawlResults()
+	crawlResults := service.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults()
 	addedCrawledPhpURLs := 0
 	for _, cr := range crawlResults {
 		if addedCrawledPhpURLs >= maxCrawledPhpURLs {
@@ -619,7 +618,7 @@ func stripSessionQueryParam(targetURL string, sessionName string) string {
 	return u.String()
 }
 
-func (m *Module) buildDetectionReport(service *nspb.NetworkService, res *verificationResult) *dpb.DetectionReportList {
+func (m *Module) buildDetectionReport(service *netservice.NetworkService, res *verificationResult) *dpb.DetectionReportList {
 	detailText := fmt.Sprintf(
 		"Vulnerable endpoint: %s\nSession parameter: %s\nMatched startup warning: %s",
 		res.targetURL, res.sessionName, res.matchedWarning)
@@ -639,10 +638,10 @@ func (m *Module) buildDetectionReport(service *nspb.NetworkService, res *verific
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.New(m.nowFn()),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

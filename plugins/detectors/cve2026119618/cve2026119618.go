@@ -41,7 +41,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
@@ -131,7 +130,7 @@ type detectionEvidence struct {
 // Detect probes the target network service for unpatched Apache mod_http2
 // assign_headers() behavior (CVE-2026-119618) using a non-destructive 3-stream
 // sequential HTTP/2 causal-ablation check.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -141,7 +140,7 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 		return nil, nil
 	}
 
-	if _, err := netendpoint.ToURIAuthority(service.GetNetworkEndpoint()); err != nil {
+	if _, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint()); err != nil {
 		return nil, err
 	}
 
@@ -154,7 +153,7 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 		}
 	}
 
-	target, ok := resolveEndpointTarget(service.GetNetworkEndpoint(), defaultPort)
+	target, ok := resolveEndpointTarget(service.Proto().GetNetworkEndpoint(), defaultPort)
 	if !ok {
 		return nil, nil
 	}
@@ -175,12 +174,12 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 	return nil, nil
 }
 
-func isSupportedService(service *nspb.NetworkService) bool {
-	tp := service.GetTransportProtocol()
+func isSupportedService(service *netservice.NetworkService) bool {
+	tp := service.Proto().GetTransportProtocol()
 	return tp == npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED || tp == npb.TransportProtocol_TCP
 }
 
-func selectTransport(service *nspb.NetworkService) transportMode {
+func selectTransport(service *netservice.NetworkService) transportMode {
 	if netservice.HasTLS(service) {
 		return transportH2TLS
 	}
@@ -334,7 +333,7 @@ func verifyStream5BodyControl(resp h2Response, reqPath, authority, nonce string)
 	return "HTTP 200 echoed 1-byte body (TraceEnable extended)", true
 }
 
-func (m *Module) buildDetectionReport(service *nspb.NetworkService, ev *detectionEvidence) *dpb.DetectionReportList {
+func (m *Module) buildDetectionReport(service *netservice.NetworkService, ev *detectionEvidence) *dpb.DetectionReportList {
 	scheme := "http"
 	if ev.mode == transportH2TLS {
 		scheme = "https"
@@ -359,9 +358,9 @@ func (m *Module) buildDetectionReport(service *nspb.NetworkService, ev *detectio
 		DetectionReports: []*dpb.DetectionReport{
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{service.GetNetworkEndpoint()},
+					NetworkEndpoints: []*npb.NetworkEndpoint{service.Proto().GetNetworkEndpoint()},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.New(m.nowFn()),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

@@ -56,7 +56,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tpb "google.golang.org/protobuf/types/known/timestamppb"
@@ -201,7 +200,7 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes web services for unauthenticated OAuth2 token minting via the RabbitMQ
 // Management Plugin token proxy endpoint.
-func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -255,7 +254,7 @@ func (m *Module) Detect(ctx context.Context, service *nspb.NetworkService) (*dpb
 	return nil, nil
 }
 
-func candidateRootURLs(service *nspb.NetworkService, opts *goohttp.ClientOptions) ([]string, error) {
+func candidateRootURLs(service *netservice.NetworkService, opts *goohttp.ClientOptions) ([]string, error) {
 	webRoot, err := netservice.BuildWebRoot(service)
 	if err != nil {
 		return nil, err
@@ -266,7 +265,7 @@ func candidateRootURLs(service *nspb.NetworkService, opts *goohttp.ClientOptions
 	}
 	defaultRoot := baseURL.String()
 
-	appRoot := strings.TrimSpace(service.GetServiceContext().GetWebServiceContext().GetApplicationRoot())
+	appRoot := strings.TrimSpace(service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot())
 	if resolved, ok := resolveApplicationRoot(baseURL, appRoot, opts); ok && resolved != defaultRoot {
 		return []string{resolved, defaultRoot}, nil
 	}
@@ -1033,7 +1032,7 @@ func formatSanitizedTags(tags []string) string {
 	return "[" + strings.Join(formatted, ", ") + "]"
 }
 
-func buildDetectionReport(service *nspb.NetworkService, ev *mintedTokenEvidence) *dpb.DetectionReportList {
+func buildDetectionReport(service *netservice.NetworkService, ev *mintedTokenEvidence) *dpb.DetectionReportList {
 	detail := fmt.Sprintf(
 		`Unauthenticated OAuth2 client_credentials token minted via %s (bootstrap %s, `+
 			`resource_server_id="%s", oauth_client_id="%s", jws_alg="%s", subject="%s"`,
@@ -1068,10 +1067,10 @@ func buildDetectionReport(service *nspb.NetworkService, ev *mintedTokenEvidence)
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.GetNetworkEndpoint(),
+						service.Proto().GetNetworkEndpoint(),
 					},
 				}.Build(),
-				NetworkService:     service,
+				NetworkService:     service.Proto(),
 				DetectionTimestamp: tpb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				Vulnerability:      vuln,

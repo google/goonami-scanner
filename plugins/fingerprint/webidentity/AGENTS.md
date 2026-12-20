@@ -50,15 +50,15 @@ import (
   "context"
 
   "github.com/google/goonami-scanner/core/config"
+  "github.com/google/goonami-scanner/core/net/netservice"
   "github.com/google/goonami-scanner/plugins/fingerprint/webidentity"
-  nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func identifyService(
     ctx context.Context,
     cfg *config.Config,
-    service *nspb.NetworkService,
-) ([]*nspb.NetworkService, error) {
+    service *netservice.NetworkService,
+) ([]*netservice.NetworkService, error) {
   fp, err := webidentity.New(ctx, cfg)
   if err != nil {
     return nil, err

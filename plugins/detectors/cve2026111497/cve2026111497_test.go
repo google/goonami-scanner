@@ -32,6 +32,7 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
@@ -77,7 +78,7 @@ func closeRawConn(w http.ResponseWriter) {
 	}
 }
 
-func newWebServiceForTest(t *testing.T, ts *httptest.Server) *nspb.NetworkService {
+func newWebServiceForTest(t *testing.T, ts *httptest.Server) *netservice.NetworkService {
 	t.Helper()
 	host, portStr, err := net.SplitHostPort(ts.Listener.Addr().String())
 	if err != nil {
@@ -87,7 +88,7 @@ func newWebServiceForTest(t *testing.T, ts *httptest.Server) *nspb.NetworkServic
 	if err != nil {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", portStr, err)
 	}
-	return nspb.NetworkService_builder{
+	return netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:          "http",
 		SupportedHttpMethods: []string{"GET", "POST"},
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
@@ -100,7 +101,7 @@ func newWebServiceForTest(t *testing.T, ts *httptest.Server) *nspb.NetworkServic
 				PortNumber: uint32(port),
 			}.Build(),
 		}.Build(),
-	}.Build()
+	}.Build())
 }
 
 func TestRegistrationAndAdvisories(t *testing.T) {
@@ -153,7 +154,7 @@ func TestDetect_NonWebServiceAndInvalidInputs(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	sshService := nspb.NetworkService_builder{
+	sshService := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName: "ssh",
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Type: npb.NetworkEndpoint_IP_PORT,
@@ -165,15 +166,15 @@ func TestDetect_NonWebServiceAndInvalidInputs(t *testing.T) {
 				PortNumber: 22,
 			}.Build(),
 		}.Build(),
-	}.Build()
+	}.Build())
 	if reports, err := det.Detect(ctx, sshService); err != nil || reports != nil {
 		t.Errorf("Detect(ssh) = (%v, %v), want (nil, nil)", reports, err)
 	}
 
-	missingEndpointWebService := nspb.NetworkService_builder{
+	missingEndpointWebService := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:          "http",
 		SupportedHttpMethods: []string{"POST"},
-	}.Build()
+	}.Build())
 	if reports, err := det.Detect(ctx, missingEndpointWebService); err != nil || reports != nil {
 		t.Errorf("Detect(missingEndpoint) = (%v, %v), want (nil, nil)", reports, err)
 	}
@@ -182,7 +183,7 @@ func TestDetect_NonWebServiceAndInvalidInputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New(nil) error = %v", err)
 	}
-	validEndpointWebService := nspb.NetworkService_builder{
+	validEndpointWebService := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:          "http",
 		SupportedHttpMethods: []string{"POST"},
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
@@ -195,7 +196,7 @@ func TestDetect_NonWebServiceAndInvalidInputs(t *testing.T) {
 				PortNumber: 80,
 			}.Build(),
 		}.Build(),
-	}.Build()
+	}.Build())
 	if _, err := nilCfgDet.Detect(ctx, validEndpointWebService); err == nil {
 		t.Errorf("Detect() with nil config succeeded, want error")
 	}

@@ -36,6 +36,7 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/protobuf/proto"
 
@@ -155,7 +156,7 @@ func TestNew(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tl, err := New(tc.config, &nspb.NetworkService{})
+			tl, err := New(tc.config, netservice.FromProto(&nspb.NetworkService{}))
 			if diff := cmp.Diff(tc.wantErr, err, cmpopts.EquateErrors()); diff != "" {
 				t.Fatalf("New() error mismatch (-want +got):\n%s", diff)
 			}
@@ -166,7 +167,7 @@ func TestNew(t *testing.T) {
 				t.Fatal("New() returned nil tool")
 			}
 
-			got, err := newTool(tc.config, &nspb.NetworkService{})
+			got, err := newTool(tc.config, netservice.FromProto(&nspb.NetworkService{}))
 			if err != nil {
 				t.Fatalf("newTool() unexpected error: %v", err)
 			}
@@ -177,7 +178,7 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func makeService(t *testing.T, svrURL string) *nspb.NetworkService {
+func makeService(t *testing.T, svrURL string) *netservice.NetworkService {
 	t.Helper()
 	u, err := url.Parse(svrURL)
 	if err != nil {
@@ -191,12 +192,12 @@ func makeService(t *testing.T, svrURL string) *nspb.NetworkService {
 	if err != nil {
 		t.Fatalf("failed to parse port: %v", err)
 	}
-	return nspb.NetworkService_builder{
+	return netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			IpAddress: npb.IpAddress_builder{Address: host}.Build(),
 			Port:      npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
-	}.Build()
+	}.Build())
 }
 
 func TestDo(t *testing.T) {

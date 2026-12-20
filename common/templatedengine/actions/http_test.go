@@ -32,6 +32,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 
@@ -91,13 +92,13 @@ func TestHTTPActionRunner_Run(t *testing.T) {
 
 	cfg := config.Default()
 
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
 			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
 		SupportedHttpMethods: []string{"GET", "POST"},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name       string
@@ -286,13 +287,13 @@ func TestHTTPActionRunner_OversizedBody(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
 			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 
 	action := tpb.PluginAction_builder{
 		Name: "oversized_body_action",
@@ -346,13 +347,13 @@ func TestHTTPActionRunner_AllowsForbiddenPaths(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
 			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 
 	action := tpb.PluginAction_builder{
 		Name: "allow_forbidden_path",
@@ -433,13 +434,13 @@ func TestHTTPActionRunner_SkipsUnneededBodyReads(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
 			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name           string

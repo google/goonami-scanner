@@ -38,6 +38,7 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 
@@ -512,16 +513,17 @@ func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 			ts := httptest.NewServer(http.HandlerFunc(tc.responseFunc))
 			defer ts.Close()
 
-			var service *nspb.NetworkService
+			var servicePB *nspb.NetworkService
 			if tc.customServiceSetup != nil {
-				service = tc.customServiceSetup(ts)
+				servicePB = tc.customServiceSetup(ts)
 			} else {
 				var err error
-				service, err = faketemplated.ServiceForServer(ts)
+				servicePB, err = faketemplated.ServiceForServer(ts)
 				if err != nil {
 					t.Fatalf("ServiceForServer() failed: %v", err)
 				}
 			}
+			service := netservice.FromProto(servicePB)
 
 			env := environment.New(cfg)
 			env.InitializeFor(ctx, service)
@@ -736,10 +738,11 @@ func runTestCase(t *testing.T, plugin *tpb.TemplatedPlugin, tc *ttpb.TemplatedPl
 	httpmock := faketemplated.NewHTTPServer(ctx, tc.GetMockHttpServer(), env)
 	defer httpmock.Close()
 
-	service, err := faketemplated.ServiceForServer(httpmock)
+	servicePB, err := faketemplated.ServiceForServer(httpmock)
 	if err != nil {
 		t.Fatalf("ServiceForServer() failed: %v", err)
 	}
+	service := netservice.FromProto(servicePB)
 	env.InitializeFor(ctx, service)
 
 	detector, err := newDetectorForTesting(ctx, cfg, plugin, env)

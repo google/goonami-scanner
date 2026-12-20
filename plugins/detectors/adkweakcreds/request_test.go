@@ -27,6 +27,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
@@ -375,7 +376,7 @@ func TestRequest_BuildHTTPRequest(t *testing.T) {
 		"csrftoken": "token123",
 	}
 
-	httpReq, err := req.buildHTTPRequest(t.Context(), service, substitutions)
+	httpReq, err := req.buildHTTPRequest(t.Context(), netservice.FromProto(service), substitutions)
 	if err != nil {
 		t.Fatalf("buildHTTPRequest() failed: %v", err)
 	}
@@ -425,7 +426,7 @@ func TestRequest_BuildHTTPRequest_WithBody(t *testing.T) {
 		"password": "secretpassword",
 	}
 
-	httpReq, err := req.buildHTTPRequest(t.Context(), service, substitutions)
+	httpReq, err := req.buildHTTPRequest(t.Context(), netservice.FromProto(service), substitutions)
 	if err != nil {
 		t.Fatalf("buildHTTPRequest() failed: %v", err)
 	}
@@ -473,7 +474,7 @@ func TestBuildHTTPRequest_FormURLEncodesBody(t *testing.T) {
 		"password":  "p@ss&word+1",
 	}
 
-	httpReq, err := req.buildHTTPRequest(t.Context(), service, substitutions)
+	httpReq, err := req.buildHTTPRequest(t.Context(), netservice.FromProto(service), substitutions)
 	if err != nil {
 		t.Fatalf("buildHTTPRequest() failed: %v", err)
 	}
@@ -516,7 +517,7 @@ func TestBuildHTTPRequest_JSONPreservesRawBody(t *testing.T) {
 		"password": "p@ss&word+1",
 	}
 
-	httpReq, err := req.buildHTTPRequest(t.Context(), service, substitutions)
+	httpReq, err := req.buildHTTPRequest(t.Context(), netservice.FromProto(service), substitutions)
 	if err != nil {
 		t.Fatalf("buildHTTPRequest() failed: %v", err)
 	}

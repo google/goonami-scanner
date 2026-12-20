@@ -17,8 +17,8 @@ state and pivot RIP to ROP gadgets in `libc` or `httpd`.
 -   **`(*Module).Advisories`**: Returns the vulnerability advisory metadata
     (`GOOGLE` / `CVE-2026-119618`, related `CVE-2026-119618`,
     `Severity_CRITICAL`) supported by the detector.
--   **`Module` /
-    `(*Module).Detect(ctx context.Context, service *nspb.NetworkService)`**:
+-   **`Module` / `(*Module).Detect(ctx context.Context, service
+    *netservice.NetworkService)`**:
     Skips non-TCP services and executes a port- and service-name-agnostic,
     non-destructive 3-stream sequential HTTP/2 (`h2` TLS ALPN when TLS is
     detected and cleartext `h2c` prior knowledge otherwise) `TRACE`

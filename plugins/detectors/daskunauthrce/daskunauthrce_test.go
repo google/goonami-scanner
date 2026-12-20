@@ -38,6 +38,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -317,7 +318,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				srv = startFakeTCPCommServer(t, tc.useTLS, tc.behavior)
 			}
 			svc := newService("127.0.0.1", srv.port, tc.serviceName, tc.httpMethods, tc.sslVersions)
-			svc.SetTransportProtocol(tc.transport)
+			svc.Proto().SetTransportProtocol(tc.transport)
 
 			detector, err := New(t.Context(), config.Default())
 			if err != nil {
@@ -435,7 +436,7 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := startFakeTCPCommServer(t, false, tc.behavior)
 			svc := newService("127.0.0.1", srv.port, "unknown", nil, nil)
-			svc.SetTransportProtocol(tc.transport)
+			svc.Proto().SetTransportProtocol(tc.transport)
 
 			detector, err := New(t.Context(), config.Default())
 			if err != nil {
@@ -557,17 +558,17 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 
 	inputErrTests := []struct {
 		name       string
-		svc        *nspb.NetworkService
+		svc        *netservice.NetworkService
 		operandErr error
 		preCancel  bool
 		wantErr    error
 	}{
 		{
 			name: "when_endpoint_missing_address_returns_error",
-			svc: nspb.NetworkService_builder{
+			svc: netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName:     "unknown",
 				NetworkEndpoint: &npb.NetworkEndpoint{},
-			}.Build(),
+			}.Build()),
 			wantErr: netendpoint.ErrEndpointMissingAddress,
 		},
 		{
@@ -1868,19 +1869,19 @@ func serverPort(t *testing.T, addr string) int {
 	return port
 }
 
-func newService(host string, port int, serviceName string, httpMethods []string, sslVersions []string) *nspb.NetworkService {
+func newService(host string, port int, serviceName string, httpMethods []string, sslVersions []string) *netservice.NetworkService {
 	ep := netendpoint.FromString(host)
 	if port > 0 {
 		withPort, _ := netendpoint.WithPort(ep, uint32(port))
 		ep = withPort
 	}
-	return nspb.NetworkService_builder{
+	return netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint:      ep,
 		TransportProtocol:    npb.TransportProtocol_TCP,
 		ServiceName:          serviceName,
 		SupportedHttpMethods: httpMethods,
 		SupportedSslVersions: sslVersions,
-	}.Build()
+	}.Build())
 }
 
 func appendUint64LE(dst []byte, vals ...uint64) []byte {

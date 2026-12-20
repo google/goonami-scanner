@@ -34,6 +34,7 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
@@ -531,9 +532,9 @@ func TestDetect(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var service *nspb.NetworkService
+			var service *netservice.NetworkService
 			if tc.nonWeb {
-				service = nspb.NetworkService_builder{
+				service = netservice.FromProto(nspb.NetworkService_builder{
 					NetworkEndpoint: npb.NetworkEndpoint_builder{
 						IpAddress: npb.IpAddress_builder{
 							AddressFamily: npb.AddressFamily_IPV4,
@@ -542,17 +543,17 @@ func TestDetect(t *testing.T) {
 						Port: npb.Port_builder{PortNumber: 22}.Build(),
 					}.Build(),
 					ServiceName: "ssh",
-				}.Build()
+				}.Build())
 			} else if tc.badEndpoint {
-				service = nspb.NetworkService_builder{
+				service = netservice.FromProto(nspb.NetworkService_builder{
 					SupportedHttpMethods: []string{"GET"},
-				}.Build()
+				}.Build())
 			} else {
 				srv := httptest.NewServer(tc.handler)
 				defer srv.Close()
 				service = serviceFromServer(t, srv)
 				if tc.appRoot != "" {
-					service.SetServiceContext(
+					service.Proto().SetServiceContext(
 						nspb.ServiceContext_builder{
 							WebServiceContext: nspb.WebServiceContext_builder{
 								ApplicationRoot: tc.appRoot,
@@ -561,7 +562,7 @@ func TestDetect(t *testing.T) {
 					)
 				}
 				if tc.overrideURL != nil {
-					tc.overrideURL(service)
+					tc.overrideURL(service.Proto())
 				}
 			}
 
@@ -1173,7 +1174,7 @@ func closeConn(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusInternalServerError)
 }
 
-func serviceFromServer(t *testing.T, srv *httptest.Server) *nspb.NetworkService {
+func serviceFromServer(t *testing.T, srv *httptest.Server) *netservice.NetworkService {
 	t.Helper()
 	host, portStr, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
 	if err != nil {
@@ -1183,7 +1184,7 @@ func serviceFromServer(t *testing.T, srv *httptest.Server) *nspb.NetworkService 
 	if err != nil {
 		t.Fatalf("Atoi(%q) failed: %v", portStr, err)
 	}
-	return nspb.NetworkService_builder{
+	return netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Type: npb.NetworkEndpoint_IP_PORT,
 			IpAddress: npb.IpAddress_builder{
@@ -1196,5 +1197,5 @@ func serviceFromServer(t *testing.T, srv *httptest.Server) *nspb.NetworkService 
 		}.Build(),
 		ServiceName:          "unknown",
 		SupportedHttpMethods: []string{"GET", "POST"},
-	}.Build()
+	}.Build())
 }

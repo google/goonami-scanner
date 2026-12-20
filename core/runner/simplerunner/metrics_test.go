@@ -26,6 +26,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netservice"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
@@ -88,12 +89,12 @@ func scanReport(names ...string) func(ctx context.Context, target string) (*rpb.
 // detectOneFinding returns a detect function reporting one finding for every
 // service it is given.
 func detectOneFinding() fakemodule.FakeDetectFn {
-	return func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+	return func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 		return dpb.DetectionReportList_builder{
 			DetectionReports: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
 					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-					NetworkService:  svc,
+					NetworkService:  svc.Proto(),
 					Vulnerability: vpb.Vulnerability_builder{
 						MainId:   vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln"}.Build(),
 						Title:    "Fake Vulnerability",
@@ -206,7 +207,7 @@ func TestRunRecordsPhaseMetrics(t *testing.T) {
 
 func TestRunRecordsModuleMetrics(t *testing.T) {
 	errBruteForceDeadline := fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
-	detectPartialTimeout := func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+	detectPartialTimeout := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 		reports, _ := detectOneFinding()(ctx, svc)
 		return reports, errBruteForceDeadline
 	}
@@ -398,7 +399,7 @@ func TestRunRecordsFindings(t *testing.T) {
 		{
 			name: "when_a_detector_returns_partial_findings_with_error_they_are_still_counted",
 			detectors: []module.VulnDetector{
-				fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+				fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 					reports, _ := detectOneFinding()(ctx, svc)
 					return reports, fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
 				}),
@@ -482,7 +483,7 @@ func TestRunRecordsPluginTimeoutMetrics(t *testing.T) {
 			}.Build()),
 			portScanner: fakemodule.NewFakePortScanner("ps1", scanReport("svc1", "svc2")),
 			fingerprinters: []module.Fingerprinter{
-				fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *nspb.NetworkService) ([]*nspb.NetworkService, error) {
+				fakemodule.NewFakeFingerprinter("fp1", func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 					<-ctx.Done()
 					return nil, ctx.Err()
 				}),
@@ -502,7 +503,7 @@ func TestRunRecordsPluginTimeoutMetrics(t *testing.T) {
 			}.Build()),
 			portScanner: fakemodule.NewFakePortScanner("ps1", scanReport("svc1")),
 			detectors: []module.VulnDetector{
-				fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *nspb.NetworkService) (*dpb.DetectionReportList, error) {
+				fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 					<-ctx.Done()
 					return nil, ctx.Err()
 				}),

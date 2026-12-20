@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/goonami-scanner/common/clients/callbackserver"
 	"github.com/google/goonami-scanner/core/config"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
@@ -32,7 +33,7 @@ import (
 )
 
 func TestEnvironment_InitializeFor(t *testing.T) {
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
 			Port:     npb.Port_builder{PortNumber: 80}.Build(),
@@ -42,7 +43,7 @@ func TestEnvironment_InitializeFor(t *testing.T) {
 		}.Build(),
 		TransportProtocol:    npb.TransportProtocol_TCP,
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 
 	ctx := t.Context()
 	if err := callbackserver.Initialize(ctx, config.Default()); err != nil {
@@ -80,7 +81,7 @@ func TestEnvironment_InitializeFor(t *testing.T) {
 }
 
 func TestEnvironment_InitializeFor_CallbackServer(t *testing.T) {
-	service := nspb.NetworkService_builder{
+	service := netservice.FromProto(nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
 			Port:     npb.Port_builder{PortNumber: 80}.Build(),
@@ -90,7 +91,7 @@ func TestEnvironment_InitializeFor_CallbackServer(t *testing.T) {
 		}.Build(),
 		TransportProtocol:    npb.TransportProtocol_TCP,
 		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name         string

@@ -15,7 +15,7 @@ unsafe Python pickle deserialization in `POST /update_weights_from_tensor`
     (`GOOGLE` / `SGLANG_UPDATE_WEIGHTS_FROM_TENSOR_RCE`, `Severity_CRITICAL`)
     with related CVE IDs `CVE-2026-86793` and `CVE-2025-10164`.
 -   **`Module` / `(*Module).Detect(ctx context.Context, service
-    *nspb.NetworkService)`**: Preflights `GET /model_info` (or legacy
+    *netservice.NetworkService)`**: Preflights `GET /model_info` (or legacy
     `GET /get_model_info`) and `GET /server_info` (or legacy
     `GET /get_server_info`), sends a non-destructive Protocol-2 pickle payload
     via `POST /update_weights_from_tensor` invoking `urllib.request.urlopen`

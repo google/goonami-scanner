@@ -31,6 +31,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -128,7 +129,7 @@ func TestFingerprint(t *testing.T) {
 			tc.service.NetworkEndpoint = endpoint
 			service := tc.service.Build()
 
-			gotServices, err := m.Fingerprint(t.Context(), service)
+			gotServices, err := m.Fingerprint(t.Context(), netservice.FromProto(service))
 			if err != nil {
 				t.Fatalf("Fingerprint(%v) returned an unexpected error: %v", service, err)
 			}
@@ -137,7 +138,7 @@ func TestFingerprint(t *testing.T) {
 				t.Fatalf("Fingerprint(%v) returned an unexpected number of services: %v, want 1", service, len(gotServices))
 			}
 
-			got := gotServices[0]
+			got := gotServices[0].Proto()
 			if diff := cmp.Diff(tc.wantMethods, got.GetSupportedHttpMethods(), protocmp.Transform()); diff != "" {
 				t.Errorf("Fingerprint(%v) returned an unexpected diff (-want +got):\n%s", tc.service, diff)
 			}
@@ -167,7 +168,7 @@ func TestFingerprint_ErrorCases(t *testing.T) {
 			cfg := config.FromProto(&cpb.Config{})
 			m, _ := New(t.Context(), cfg)
 
-			_, err := m.Fingerprint(t.Context(), tc.service)
+			_, err := m.Fingerprint(t.Context(), netservice.FromProto(tc.service))
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Fingerprint() error = %v, want %v", err, tc.wantErr)
 			}
@@ -193,7 +194,7 @@ func TestFingerprint_ContextCancelled(t *testing.T) {
 		}.Build(),
 	}.Build()
 
-	_, err := m.Fingerprint(ctx, service)
+	_, err := m.Fingerprint(ctx, netservice.FromProto(service))
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Fingerprint() error = %v, want %v", err, context.Canceled)
 	}
