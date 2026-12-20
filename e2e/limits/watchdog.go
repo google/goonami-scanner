@@ -27,11 +27,10 @@ import (
 
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/core/runner/simplerunner"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -358,7 +357,7 @@ func (r *TrackingRunner) RegisterDetector(ctx context.Context, dt module.VulnDet
 }
 
 // Run executes the underlying SimpleRunner scan.
-func (r *TrackingRunner) Run(ctx context.Context, target string) (*srpb.ScanResults, error) {
+func (r *TrackingRunner) Run(ctx context.Context, target string) (*report.ScanResults, error) {
 	return r.base.Run(ctx, target)
 }
 
@@ -367,7 +366,7 @@ type trackedPortScanner struct {
 	tracker *inFlightTracker
 }
 
-func (p *trackedPortScanner) Scan(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func (p *trackedPortScanner) Scan(ctx context.Context, target string) (*report.PortScan, error) {
 	id := p.tracker.start(p.Name(), target)
 	defer p.tracker.stop(id)
 	return p.PortScanner.Scan(ctx, target)

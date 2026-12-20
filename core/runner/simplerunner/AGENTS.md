@@ -31,30 +31,30 @@ and finding metrics are recorded automatically.
     returning `ErrRegistrationNil` if `module` is nil.
 -   **`(*SimpleRunner).PortScanStep(ctx, target)`**: Runs the registered port
     scanner against `target`, records module duration and error metrics, and
-    returns `*rpb.PortScanningReport` (or `ErrNoPortScanner` if none is
+    returns `*report.PortScan` (or `ErrNoPortScanner` if none is
     registered).
 -   **`(*SimpleRunner).FingerprintStep(ctx, portscan)`**: Concurrently
     fingerprints cloned network services from `portscan` through all registered
     fingerprinters in order, accumulating split services into a
-    `*rpb.FingerprintingReport` (or returning `portscan` services unchanged when
+    `*report.Fingerprint` (or returning `portscan` services unchanged when
     no fingerprinters are registered). Services failing with
     `netendpoint.ErrEndpointMissingAddress` are dropped, whereas other module
     errors mark the scan degraded and pass the service to the next fingerprinter
     unless `ctx` is canceled.
 -   **`(*SimpleRunner).DetectStep(ctx, fpreport)`**: Concurrently runs all
     registered detectors against cloned network services from `fpreport` and
-    returns the combined `[]*dpb.DetectionReport` slice (or `nil` when no
+    returns the combined `[]*report.Detection` slice (or `nil` when no
     detectors are registered). Individual detector errors are logged, recorded
     in metrics, and mark the scan degraded without stopping remaining detectors
     unless `ctx` is canceled, while still preserving any partial
-    `DetectionReport` findings returned alongside the error.
+    `report.Detection` findings returned alongside the error.
 -   **`(*SimpleRunner).Run(ctx, target)`**: Executes `PortScanStep`,
     `FingerprintStep`, and `DetectStep` sequentially, records phase and scan
-    metrics, and builds `*srpb.ScanResults`. It populates `ScanFindings` only
-    from detections with status `VULNERABILITY_PRESENT` or
-    `VULNERABILITY_VERIFIED` (retaining all reports in `FullDetectionReports`)
-    and sets `ScanStatus` to `PARTIALLY_SUCCEEDED` if any fingerprinter or
-    detector failed, or `SUCCEEDED` otherwise.
+    metrics, and builds `*report.ScanResults`. It populates findings only from
+    detections with type `finding.VulnTypePresent` or `finding.VulnTypeVerified`
+    (retaining all reports in `Detections()`) and sets `Status()` to
+    `ScanStatusPartiallySucceeded` if any fingerprinter or detector failed, or
+    `ScanStatusSucceeded` otherwise.
 -   **Sentinel Errors**: Exports `ErrConfigNil` (nil config passed to `New`),
     `ErrRegistrationNil` (nil module passed to a `Register*` method),
     `ErrPortScannerAlreadyRegistered` (duplicate `RegisterPortScanner` call),
@@ -70,9 +70,8 @@ import (
 
     "github.com/google/goonami-scanner/core/config"
     "github.com/google/goonami-scanner/core/module"
+    "github.com/google/goonami-scanner/core/report"
     "github.com/google/goonami-scanner/core/runner/simplerunner"
-
-    srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func runCustomScan(
@@ -82,7 +81,7 @@ func runCustomScan(
     scanner module.PortScanner,
     fingerprinters []module.Fingerprinter,
     detectors []module.VulnDetector,
-) (*srpb.ScanResults, error) {
+) (*report.ScanResults, error) {
     r, err := simplerunner.New(cfg)
     if err != nil {
         return nil, err

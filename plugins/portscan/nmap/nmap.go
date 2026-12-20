@@ -25,10 +25,11 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 )
 
@@ -75,7 +76,7 @@ func New(ctx context.Context, config *config.Config) (module.PortScanner, error)
 }
 
 // Scan performs a port scan using nmap.
-func (m *Module) Scan(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func (m *Module) Scan(ctx context.Context, target string) (*report.PortScan, error) {
 	results, err := m.client.Run(ctx, target)
 	if err != nil {
 		return nil, err
@@ -84,7 +85,7 @@ func (m *Module) Scan(ctx context.Context, target string) (*rpb.PortScanningRepo
 	return processResults(ctx, results)
 }
 
-func processResults(ctx context.Context, results *nmap.OutputXML) (*rpb.PortScanningReport, error) {
+func processResults(ctx context.Context, results *nmap.OutputXML) (*report.PortScan, error) {
 	if results == nil {
 		return nil, ErrNoOutput
 	}
@@ -104,11 +105,7 @@ func processResults(ctx context.Context, results *nmap.OutputXML) (*rpb.PortScan
 		return nil, err
 	}
 
-	result := &rpb.PortScanningReport_builder{
-		TargetInfo: rpb.TargetInfo_builder{
-			NetworkEndpoints: []*npb.NetworkEndpoint{endpoint},
-		}.Build(),
-	}
+	result := report.NewPortScan(endpoint)
 
 	for _, port := range host.Ports.Ports {
 		if port.State.State != "open" {
@@ -124,10 +121,10 @@ func processResults(ctx context.Context, results *nmap.OutputXML) (*rpb.PortScan
 			continue
 		}
 
-		result.NetworkServices = append(result.NetworkServices, service)
+		result.AddService(netservice.FromProto(service))
 	}
 
-	return result.Build(), nil
+	return result, nil
 }
 
 func parseNetworkEndpoint(host *nmap.Host) (*npb.NetworkEndpoint, error) {

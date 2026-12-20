@@ -23,8 +23,7 @@ import (
 
 	"github.com/google/goonami-scanner/common/testfakes/fakemodule"
 	"github.com/google/goonami-scanner/core/module"
-
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
+	"github.com/google/goonami-scanner/core/report"
 )
 
 func TestNew(t *testing.T) {
@@ -218,14 +217,14 @@ func TestFakeRunner_Run(t *testing.T) {
 		},
 		{
 			name: "when_override_returns_success_it_returns_results",
-			overrideFn: func(ctx context.Context, target string) (*srpb.ScanResults, error) {
-				return &srpb.ScanResults{}, nil
+			overrideFn: func(ctx context.Context, target string) (*report.ScanResults, error) {
+				return &report.ScanResults{}, nil
 			},
 			wantRes: true,
 		},
 		{
 			name: "when_override_returns_error_it_propagates_error",
-			overrideFn: func(ctx context.Context, target string) (*srpb.ScanResults, error) {
+			overrideFn: func(ctx context.Context, target string) (*report.ScanResults, error) {
 				return nil, errOverride
 			},
 			wantErr: errOverride,

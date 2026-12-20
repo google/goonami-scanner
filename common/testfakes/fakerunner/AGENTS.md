@@ -25,7 +25,7 @@ custom scan results or errors via per-method callback overrides.
 -   **`Run` and `OverrideRun` (`OverrideRunFn`)**: `Run(ctx, target)` delegates
     to the `OverrideRunFn` callback configured via `OverrideRun`, or returns
     `(nil, nil)` when no override is set. Use `OverrideRun` to return canned
-    `*ScanResults` protos or simulate scan execution failures.
+    `*report.ScanResults` values or simulate scan execution failures.
 -   **`OverrideRegisterPortScanner`, `OverrideRegisterFingerprinter`, and
     `OverrideRegisterDetector`**: Configure `OverrideRegisterPortScannerFn`,
     `OverrideRegisterFingerprinterFn`, or `OverrideRegisterDetectorFn` callbacks
@@ -39,16 +39,16 @@ import (
 
     "github.com/google/goonami-scanner/common/testfakes/fakerunner"
     "github.com/google/goonami-scanner/core/entrypoint"
-    srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
+    "github.com/google/goonami-scanner/core/report"
 )
 
 runner := fakerunner.New()
 runner.OverrideRun(func(
     ctx context.Context, target string,
-) (*srpb.ScanResults, error) {
-    return srpb.ScanResults_builder{
-        ScanStatus: srpb.ScanStatus_SUCCEEDED,
-    }.Build(), nil
+) (*report.ScanResults, error) {
+    return report.NewScanResults(report.ScanResultsOptions{
+        Status: report.ScanStatusSucceeded,
+    }), nil
 })
 
 ep, err := entrypoint.New(ctx, &entrypoint.Options{

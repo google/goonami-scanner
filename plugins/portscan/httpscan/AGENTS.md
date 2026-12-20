@@ -21,8 +21,8 @@ outside `invalid_exit_codes` as open network services.
     configured ports concurrently up to `max_concurrency` via HTTP `GET`
     requests on `http.SharedClient`. Transport errors and status codes in
     `invalid_exit_codes` are treated as closed ports, while other responses
-    append an open `*nspb.NetworkService` (with `SupportedHttpMethods: ["GET"]`)
-    to the returned `*rpb.PortScanningReport`.
+    append an open service (with `SupportedHttpMethods: ["GET"]`)
+    to the returned `*report.PortScan`.
 -   **`DefaultConfig`**: Returns a default `*hcpb.HttpScanPluginConfig` with
     `InvalidExitCodes` set to `[400, 502]`. Providing an explicit configuration
     tailored to the target environment or HTTP proxy is recommended over relying
@@ -46,16 +46,16 @@ import (
   "github.com/google/goonami-scanner/core/config"
   "github.com/google/goonami-scanner/core/module"
   _ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+  "github.com/google/goonami-scanner/core/report"
   _ "github.com/google/goonami-scanner/plugins/portscan/httpscan"
 
   cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
   hcpb "github.com/google/goonami-scanner/plugins/portscan/httpscan/httpscan_portscan_config_go_proto"
-  rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 func scanTarget(
     ctx context.Context, target string,
-) (*rpb.PortScanningReport, error) {
+) (*report.PortScan, error) {
   cfg := config.FromProto(cpb.Config_builder{
       Globalcfg: cpb.GlobalConfig_builder{
           PortsToScan: []uint32{80, 443, 8080},
@@ -90,15 +90,15 @@ import (
 
   "github.com/google/goonami-scanner/core/config"
   _ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+  "github.com/google/goonami-scanner/core/report"
   "github.com/google/goonami-scanner/plugins/portscan/httpscan"
 
   cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-  rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 func scanWithDefaults(
     ctx context.Context, target string,
-) (*rpb.PortScanningReport, error) {
+) (*report.PortScan, error) {
   cfg := config.FromProto(cpb.Config_builder{
       Globalcfg: cpb.GlobalConfig_builder{
           PortsToScan: []uint32{80, 443},

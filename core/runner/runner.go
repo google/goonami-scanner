@@ -21,8 +21,7 @@ import (
 	"context"
 
 	"github.com/google/goonami-scanner/core/module"
-
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
+	"github.com/google/goonami-scanner/core/report"
 )
 
 // Runner is an orchestrator that defines how to run Goonami modules.
@@ -31,5 +30,5 @@ type Runner interface {
 	RegisterFingerprinter(context.Context, module.Fingerprinter) error
 	RegisterDetector(context.Context, module.VulnDetector) error
 
-	Run(context.Context, string) (*srpb.ScanResults, error)
+	Run(context.Context, string) (*report.ScanResults, error)
 }

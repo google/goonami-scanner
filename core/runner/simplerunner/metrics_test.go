@@ -27,6 +27,7 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
@@ -74,15 +75,15 @@ func newRunnerForMetrics(t *testing.T, portScanner module.PortScanner, fingerpri
 }
 
 // scanReport returns a port scanning report exposing one service per name.
-func scanReport(names ...string) func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func scanReport(names ...string) func(ctx context.Context, target string) (*report.PortScan, error) {
 	services := make([]*nspb.NetworkService, 0, len(names))
 	for _, name := range names {
 		services = append(services, nspb.NetworkService_builder{ServiceName: name}.Build())
 	}
 
-	report := rpb.PortScanningReport_builder{NetworkServices: services}.Build()
-	return func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
-		return report, nil
+	scanRep := report.PortScanFromProto(rpb.PortScanningReport_builder{NetworkServices: services}.Build())
+	return func(ctx context.Context, target string) (*report.PortScan, error) {
+		return scanRep, nil
 	}
 }
 
@@ -462,7 +463,7 @@ func TestRunRecordsPluginTimeoutMetrics(t *testing.T) {
 					}.Build(),
 				}.Build(),
 			}.Build()),
-			portScanner: fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+			portScanner: fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*report.PortScan, error) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}),

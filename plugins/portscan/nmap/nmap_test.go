@@ -388,7 +388,7 @@ func TestScan(t *testing.T) {
 				return
 			}
 
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want, got.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Scan() result mismatch (-want +got):\n%s", diff)
 			}
 		})

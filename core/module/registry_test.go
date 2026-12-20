@@ -25,11 +25,11 @@ import (
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -38,7 +38,7 @@ type dummyPortScanner struct {
 	BaseModule
 }
 
-func (d *dummyPortScanner) Scan(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func (d *dummyPortScanner) Scan(ctx context.Context, target string) (*report.PortScan, error) {
 	return nil, nil
 }
 

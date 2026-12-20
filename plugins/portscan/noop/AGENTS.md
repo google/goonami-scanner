@@ -19,9 +19,9 @@ target have already been discovered externally and provided via
     reads `config.GlobalConfig().GetPortsToScan()` and returns an initialized
     `*Module`. Returns `ErrNoPortsToScan` if the configured port list is empty.
 -   **`(*Module).Scan`**: Parses `target` via `netendpoint.FromString` and
-    returns a `*rpb.PortScanningReport` marking every configured port as open
-    without performing network I/O. Emits each port as a `*nspb.NetworkService`
-    with endpoint type `IP_PORT` or `HOSTNAME_PORT` matching the parsed target.
+    returns a `*report.PortScan` marking every configured port as open
+    without performing network I/O. Emits each port with endpoint type `IP_PORT`
+    or `HOSTNAME_PORT` matching the parsed target.
 -   **`ErrNoPortsToScan`**: Sentinel error returned by `New` when
     `globalcfg.ports_to_scan` is empty, preventing all 65,535 ports from being
     treated as open.
@@ -38,16 +38,16 @@ import (
   "google.golang.org/protobuf/proto"
   "github.com/google/goonami-scanner/core/config"
   "github.com/google/goonami-scanner/core/module"
+  "github.com/google/goonami-scanner/core/report"
 
   _ "github.com/google/goonami-scanner/plugins/portscan/noop"
 
   cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-  rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 func scanKnownPorts(
     ctx context.Context, target string, ports []uint32,
-) (*rpb.PortScanningReport, error) {
+) (*report.PortScan, error) {
   cfg := config.FromProto(cpb.Config_builder{
       Workflowcfg: cpb.WorkflowConfiguration_builder{
           Portscan: proto.String("ps/noop"),
@@ -72,15 +72,15 @@ import (
   "context"
 
   "github.com/google/goonami-scanner/core/config"
+  "github.com/google/goonami-scanner/core/report"
   "github.com/google/goonami-scanner/plugins/portscan/noop"
 
   cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-  rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 func directNoopScan(
     ctx context.Context, target string,
-) (*rpb.PortScanningReport, error) {
+) (*report.PortScan, error) {
   cfg := config.FromProto(cpb.Config_builder{
       Globalcfg: cpb.GlobalConfig_builder{
           PortsToScan: []uint32{80, 443},

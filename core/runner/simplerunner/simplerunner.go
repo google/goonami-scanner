@@ -20,7 +20,6 @@ package simplerunner
 import (
 	"context"
 	"errors"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,13 +30,10 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"golang.org/x/sync/errgroup"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
-	durationpb "google.golang.org/protobuf/types/known/durationpb"
-	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var (
@@ -120,18 +116,18 @@ func (r *SimpleRunner) RegisterDetector(ctx context.Context, module module.VulnD
 }
 
 // PortScanStep runs the port scanner against the given target and returns the port scanning report.
-func (r *SimpleRunner) PortScanStep(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func (r *SimpleRunner) PortScanStep(ctx context.Context, target string) (*report.PortScan, error) {
 	if r.portScanner == nil {
 		return nil, ErrNoPortScanner
 	}
 
-	var report *rpb.PortScanningReport
+	var scanReport *report.PortScan
 	err := r.runModule(ctx, r.portScanner, func(pluginCtx context.Context) error {
 		var scanErr error
-		report, scanErr = r.portScanner.Scan(pluginCtx, target)
+		scanReport, scanErr = r.portScanner.Scan(pluginCtx, target)
 		return scanErr
 	})
-	return report, err
+	return scanReport, err
 }
 
 func (r *SimpleRunner) runModule(ctx context.Context, mod module.Module, fn func(context.Context) error) error {
@@ -166,19 +162,17 @@ func recordModuleRun(ctx context.Context, name string, start time.Time, err erro
 }
 
 // FingerprintStep runs fingerprinting (in place) from the port scanning report.
-func (r *SimpleRunner) FingerprintStep(ctx context.Context, portscan *rpb.PortScanningReport) (*rpb.FingerprintingReport, error) {
+func (r *SimpleRunner) FingerprintStep(ctx context.Context, portscan *report.PortScan) (*report.Fingerprint, error) {
 	ctx = log.ContextForModule(ctx, "core/runner")
 	if len(r.fingerprinters) == 0 {
 		log.WarnContextf(ctx, "skipping fingerprinting: no fingerprinters found")
-		return rpb.FingerprintingReport_builder{
-			NetworkServices: portscan.GetNetworkServices(),
-		}.Build(), nil
+		return report.NewFingerprint(portscan.Services()), nil
 	}
 
 	return r.runFingerprinters(ctx, portscan)
 }
 
-func (r *SimpleRunner) DetectStep(ctx context.Context, fpreport *rpb.FingerprintingReport) ([]*dpb.DetectionReport, error) {
+func (r *SimpleRunner) DetectStep(ctx context.Context, fpreport *report.Fingerprint) ([]*report.Detection, error) {
 	ctx = log.ContextForModule(ctx, "core/runner")
 	if len(r.detectors) == 0 {
 		log.WarnContextf(ctx, "skipping detection: no detectors found")
@@ -189,7 +183,7 @@ func (r *SimpleRunner) DetectStep(ctx context.Context, fpreport *rpb.Fingerprint
 }
 
 // Run runs the Goonami modules in the order of port scan, fingerprinting and then detection.
-func (r *SimpleRunner) Run(ctx context.Context, target string) (*srpb.ScanResults, error) {
+func (r *SimpleRunner) Run(ctx context.Context, target string) (*report.ScanResults, error) {
 	ctx = log.ContextForModule(ctx, "core/runner")
 	r.degraded.Store(false)
 	scanStart := time.Now()
@@ -200,9 +194,9 @@ func (r *SimpleRunner) Run(ctx context.Context, target string) (*srpb.ScanResult
 		return nil, err
 	}
 	metrics.PortScanDuration.Observe(ctx, time.Since(phaseStart).Seconds())
-	metrics.ServicesDiscovered.Add(ctx, int64(len(portscan.GetNetworkServices())))
+	metrics.ServicesDiscovered.Add(ctx, int64(len(portscan.Services())))
 
-	log.DebugContextf(ctx, log.DebugLevelSession, "port scan complete: Found %d open services", len(portscan.GetNetworkServices()))
+	log.DebugContextf(ctx, log.DebugLevelSession, "port scan complete: Found %d open services", len(portscan.Services()))
 
 	phaseStart = time.Now()
 	fpreport, err := r.FingerprintStep(ctx, portscan)
@@ -211,7 +205,7 @@ func (r *SimpleRunner) Run(ctx context.Context, target string) (*srpb.ScanResult
 	}
 	metrics.FingerprintDuration.Observe(ctx, time.Since(phaseStart).Seconds())
 
-	log.DebugContextf(ctx, log.DebugLevelSession, "fingerprinting phase complete: %d service(s)", len(fpreport.GetNetworkServices()))
+	log.DebugContextf(ctx, log.DebugLevelSession, "fingerprinting phase complete: %d service(s)", len(fpreport.Services()))
 
 	phaseStart = time.Now()
 	detections, err := r.DetectStep(ctx, fpreport)
@@ -223,65 +217,39 @@ func (r *SimpleRunner) Run(ctx context.Context, target string) (*srpb.ScanResult
 	scanDuration := time.Since(scanStart)
 	metrics.ScanDuration.Observe(ctx, scanDuration.Seconds())
 
-	var scanFindings []*srpb.ScanFinding
-	for _, detection := range detections {
-		goodStatuses := []dpb.DetectionStatus{
-			dpb.DetectionStatus_VULNERABILITY_PRESENT,
-			dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-		}
-
-		if !slices.Contains(goodStatuses, detection.GetDetectionStatus()) {
-			continue
-		}
-
-		finding := srpb.ScanFinding_builder{
-			TargetInfo:     portscan.GetTargetInfo(),
-			NetworkService: detection.GetNetworkService(),
-			Vulnerability:  detection.GetVulnerability(),
-		}.Build()
-		scanFindings = append(scanFindings, finding)
-	}
-
-	scanStatus := srpb.ScanStatus_SUCCEEDED
+	scanStatus := report.ScanStatusSucceeded
 	if r.degraded.Load() {
-		scanStatus = srpb.ScanStatus_PARTIALLY_SUCCEEDED
+		scanStatus = report.ScanStatusPartiallySucceeded
 		log.WarnContextf(ctx, "at least one module failed, scan reported as PARTIALLY_SUCCEEDED")
 	}
 
-	results := srpb.ScanResults_builder{
-		ScanStatus:         scanStatus,
-		ScanStartTimestamp: timestamppb.New(scanStart),
-		ScanDuration:       durationpb.New(scanDuration),
-		TargetAlive:        len(portscan.GetNetworkServices()) > 0,
-		ScanFindings:       scanFindings,
-		ReconnaissanceReport: rpb.ReconnaissanceReport_builder{
-			TargetInfo:      portscan.GetTargetInfo(),
-			NetworkServices: fpreport.GetNetworkServices(),
-		}.Build(),
-		FullDetectionReports: srpb.FullDetectionReports_builder{
-			DetectionReports: detections,
-		}.Build(),
-	}.Build()
+	results := report.NewScanResults(report.ScanResultsOptions{
+		Status:         scanStatus,
+		TargetAlive:    len(portscan.Services()) > 0,
+		StartTimestamp: scanStart,
+		Duration:       scanDuration,
+		TargetInfo:     portscan.TargetInfo(),
+		Services:       fpreport.Services(),
+		Detections:     detections,
+	})
 
 	log.DebugContextf(ctx, log.DebugLevelSession, "scan complete")
 	return results, nil
 }
 
-func (r *SimpleRunner) runFingerprinters(ctx context.Context, portscan *rpb.PortScanningReport) (*rpb.FingerprintingReport, error) {
+func (r *SimpleRunner) runFingerprinters(ctx context.Context, portscan *report.PortScan) (*report.Fingerprint, error) {
 	concurrency := int(r.config.GlobalConfig().GetPerformance().GetMaxConcurrency())
-	services, err := runConcurrent(ctx, concurrency, netservice.FromProtos(portscan.GetNetworkServices()), r.fingerprintService)
+	services, err := runConcurrent(ctx, concurrency, portscan.Services(), r.fingerprintService)
 	if err != nil {
 		return nil, err
 	}
 
-	return rpb.FingerprintingReport_builder{
-		NetworkServices: netservice.ToProtos(services),
-	}.Build(), nil
+	return report.NewFingerprint(services), nil
 }
 
-func (r *SimpleRunner) runDetectors(ctx context.Context, fpreport *rpb.FingerprintingReport) ([]*dpb.DetectionReport, error) {
+func (r *SimpleRunner) runDetectors(ctx context.Context, fpreport *report.Fingerprint) ([]*report.Detection, error) {
 	concurrency := int(r.config.GlobalConfig().GetPerformance().GetMaxConcurrency())
-	return runConcurrent(ctx, concurrency, netservice.FromProtos(fpreport.GetNetworkServices()), r.detectService)
+	return runConcurrent(ctx, concurrency, fpreport.Services(), r.detectService)
 }
 
 // processFn abstract a function that is run concurrently against a specific network service.
@@ -370,8 +338,8 @@ func (r *SimpleRunner) fingerprintService(ctx context.Context, svc *netservice.N
 	return services, nil
 }
 
-func (r *SimpleRunner) detectService(ctx context.Context, svc *netservice.NetworkService) ([]*dpb.DetectionReport, error) {
-	var reports []*dpb.DetectionReport
+func (r *SimpleRunner) detectService(ctx context.Context, svc *netservice.NetworkService) ([]*report.Detection, error) {
+	var reports []*report.Detection
 
 	for _, dt := range r.detectors {
 		if ctx.Err() != nil {
@@ -400,7 +368,9 @@ func (r *SimpleRunner) detectService(ctx context.Context, svc *netservice.Networ
 			log.VulnContextf(ctx, "module %s has reported at least one vulnerability", dt.Name())
 		}
 
-		reports = append(reports, res.GetDetectionReports()...)
+		for _, dr := range res.GetDetectionReports() {
+			reports = append(reports, report.DetectionFromProto(dr))
+		}
 	}
 
 	return reports, nil

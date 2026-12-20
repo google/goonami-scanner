@@ -20,8 +20,7 @@ import (
 	"context"
 
 	"github.com/google/goonami-scanner/core/config"
-
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
+	"github.com/google/goonami-scanner/core/report"
 )
 
 // PortScanner is a module that can perform a port scan.
@@ -30,7 +29,7 @@ type PortScanner interface {
 	Name() string
 
 	// Scan the given target using the port scanner module.
-	Scan(ctx context.Context, target string) (*rpb.PortScanningReport, error)
+	Scan(ctx context.Context, target string) (*report.PortScan, error)
 }
 
 // InitPortScannerFn is the function signature for initializing a port scanner module.

@@ -19,9 +19,10 @@ running a scan against a target and returning Tsunami `ScanResults`.
 -   **`Runner.RegisterDetector`**:
     `RegisterDetector(context.Context, module.VulnDetector) error` registers a
     vulnerability detector module with the orchestrator.
--   **`Runner.Run`**: `Run(context.Context, string) (*srpb.ScanResults, error)`
-    executes the scan workflow against the given target string and returns the
-    Tsunami scan results report.
+-   **`Runner.Run`**:
+    `Run(context.Context, string) (*report.ScanResults, error)` executes the
+    scan workflow against the given target string and returns the scan results
+    report.
 
 ## Usage
 
@@ -32,9 +33,8 @@ import (
     "context"
 
     "github.com/google/goonami-scanner/core/module"
+    "github.com/google/goonami-scanner/core/report"
     "github.com/google/goonami-scanner/core/runner"
-
-    srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func executeScan(
@@ -44,7 +44,7 @@ func executeScan(
     fps []module.Fingerprinter,
     dts []module.VulnDetector,
     target string,
-) (*srpb.ScanResults, error) {
+) (*report.ScanResults, error) {
     if err := r.RegisterPortScanner(ctx, ps); err != nil {
         return nil, err
     }

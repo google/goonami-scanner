@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
@@ -30,16 +31,16 @@ import (
 )
 
 func TestFakePortScanFnDoNothing(t *testing.T) {
-	report, err := FakePortScanFnDoNothing(t.Context(), "irrelevant")
-	if report != nil || err != nil {
-		t.Errorf("FakePortScanFnDoNothing() = %v, %v, want nil, nil", report, err)
+	got, err := FakePortScanFnDoNothing(t.Context(), "irrelevant")
+	if got != nil || err != nil {
+		t.Errorf("FakePortScanFnDoNothing() = %v, %v, want nil, nil", got, err)
 	}
 }
 
 func TestFakePortScanFnErrors(t *testing.T) {
-	report, err := FakePortScanFnErrors(t.Context(), "irrelevant")
-	if report != nil || err != ErrFakePortScanGeneric {
-		t.Errorf("FakePortScanFnErrors() = %v, %v, want nil, %v", report, err, ErrFakePortScanGeneric)
+	got, err := FakePortScanFnErrors(t.Context(), "irrelevant")
+	if got != nil || err != ErrFakePortScanGeneric {
+		t.Errorf("FakePortScanFnErrors() = %v, %v, want nil, %v", got, err, ErrFakePortScanGeneric)
 	}
 }
 
@@ -66,7 +67,7 @@ func TestFakePortScannerCountCalls(t *testing.T) {
 }
 
 func TestFakePortScannerScan(t *testing.T) {
-	testReport := rpb.PortScanningReport_builder{
+	testReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		TargetInfo: rpb.TargetInfo_builder{
 			NetworkEndpoints: []*npb.NetworkEndpoint{
 				npb.NetworkEndpoint_builder{
@@ -85,30 +86,30 @@ func TestFakePortScannerScan(t *testing.T) {
 				ServiceName: "http",
 			}.Build(),
 		},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name       string
 		scanFn     FakePortScanFn
-		wantReport *rpb.PortScanningReport
+		wantReport *report.PortScan
 		wantErr    error
 	}{
 		{
 			name: "when_scan_succeeds_it_increases_call_count",
-			scanFn: func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+			scanFn: func(ctx context.Context, target string) (*report.PortScan, error) {
 				return nil, nil
 			},
 		},
 		{
 			name: "when_scan_succeeds_it_returns_report",
-			scanFn: func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+			scanFn: func(ctx context.Context, target string) (*report.PortScan, error) {
 				return testReport, nil
 			},
 			wantReport: testReport,
 		},
 		{
 			name: "when_scan_errors_it_propagates_error",
-			scanFn: func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+			scanFn: func(ctx context.Context, target string) (*report.PortScan, error) {
 				return nil, ErrFakePortScanGeneric
 			},
 			wantErr: ErrFakePortScanGeneric,
@@ -118,7 +119,7 @@ func TestFakePortScannerScan(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := NewFakePortScanner("test", tc.scanFn)
-			report, err := fake.Scan(t.Context(), "irrelevant")
+			got, err := fake.Scan(t.Context(), "irrelevant")
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Scan() error = %v, want %v", err, tc.wantErr)
 			}
@@ -131,7 +132,7 @@ func TestFakePortScannerScan(t *testing.T) {
 				t.Errorf("Scan() call count = %d, want 1", fake.CountCalls())
 			}
 
-			if diff := cmp.Diff(tc.wantReport, report, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.wantReport.ToProto(), got.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Scan() report diff (-want +got):\n%s", diff)
 			}
 		})

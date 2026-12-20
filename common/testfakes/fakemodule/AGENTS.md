@@ -17,7 +17,7 @@ initialization errors, scan outputs, and runtime failures without network I/O.
     constructs the fake.
 -   **`FakePortScanFn`, `FakePortScanFnDoNothing`, `FakePortScanFnErrors`,
     `ErrFakePortScanGeneric`**: Callback type
-    `func(ctx context.Context, target string) (*rpb.PortScanningReport, error)`
+    `func(ctx context.Context, target string) (*report.PortScan, error)`
     and canned helpers for `FakePortScanner`. `FakePortScanFnDoNothing` returns
     `(nil, nil)`, while `FakePortScanFnErrors` returns
     `(nil, ErrFakePortScanGeneric)`.

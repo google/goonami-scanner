@@ -27,10 +27,10 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/core/runner"
 	"github.com/google/goonami-scanner/core/runner/simplerunner"
 
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -135,7 +135,7 @@ func New(ctx context.Context, options *Options) (*Entrypoint, error) {
 }
 
 // Run runs the Goonami scanner.
-func (e *Entrypoint) Run(ctx context.Context, target string) (*srpb.ScanResults, error) {
+func (e *Entrypoint) Run(ctx context.Context, target string) (*report.ScanResults, error) {
 	ctx = log.ContextForModule(ctx, "entrypoint")
 	log.InfoContextf(ctx, "running scan for target %q", target)
 	return e.runner.Run(ctx, target)

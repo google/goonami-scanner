@@ -30,6 +30,7 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
+	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -219,13 +220,13 @@ func TestRun(t *testing.T) {
 	tests := []struct {
 		name      string
 		runnerErr error
-		report    *srpb.ScanResults
+		report    *report.ScanResults
 	}{
 		{
 			name: "when_runner_succeeds_returns_report",
-			report: srpb.ScanResults_builder{
+			report: report.ScanResultsFromProto(srpb.ScanResults_builder{
 				ScanStatus: srpb.ScanStatus_SUCCEEDED,
-			}.Build(),
+			}.Build()),
 			runnerErr: nil,
 		},
 		{
@@ -249,7 +250,7 @@ func TestRun(t *testing.T) {
 			defer cfg.Close(t.Context())
 
 			runner := fakerunner.New()
-			runner.OverrideRun(func(ctx context.Context, target string) (s *srpb.ScanResults, err error) {
+			runner.OverrideRun(func(ctx context.Context, target string) (*report.ScanResults, error) {
 				return tc.report, tc.runnerErr
 			})
 
@@ -262,7 +263,7 @@ func TestRun(t *testing.T) {
 				t.Fatalf("New(%v) returned unexpected error: %v", opts, err)
 			}
 
-			report, err := e.Run(t.Context(), "fake-target")
+			got, err := e.Run(t.Context(), "fake-target")
 			if !errors.Is(err, tc.runnerErr) {
 				t.Errorf("Run() returned unexpected error: %v, want %v", err, tc.runnerErr)
 			}
@@ -271,7 +272,7 @@ func TestRun(t *testing.T) {
 				return
 			}
 
-			if diff := cmp.Diff(tc.report, report, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.report.ToProto(), got.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Run() returned unexpected diff (-want +got):\n%s", diff)
 			}
 		})

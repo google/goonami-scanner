@@ -175,7 +175,7 @@ func TestScan(t *testing.T) {
 				t.Fatalf("Scan() returned unexpected error: %v", err)
 			}
 
-			if diff := cmp.Diff(tc.wantReport, gotReport, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.wantReport, gotReport.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Scan() report diff (-want +got):\n%s", diff)
 			}
 		})

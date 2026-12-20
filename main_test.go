@@ -30,11 +30,11 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	smpb "github.com/google/goonami-scanner/core/metrics/scan_metrics_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
@@ -294,7 +294,7 @@ func TestRun_ErrorCases(t *testing.T) {
 			setup: func() {
 				module.ClearRegistry()
 				module.RegisterPortScanner("ps1", func(ctx context.Context, config *config.Config) (module.PortScanner, error) {
-					return fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+					return fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*report.PortScan, error) {
 						return nil, fmt.Errorf("run error")
 					}), nil
 				})
@@ -534,9 +534,9 @@ func TestRunAdvisoriesFlag(t *testing.T) {
 func TestWriteResults(t *testing.T) {
 	tempDir := t.TempDir()
 	resultsPath := path.Join(tempDir, "results.textproto")
-	results := srpb.ScanResults_builder{
+	results := report.ScanResultsFromProto(srpb.ScanResults_builder{
 		ScanStatus: srpb.ScanStatus_SUCCEEDED,
-	}.Build()
+	}.Build())
 
 	if err := writeResults(resultsPath, results); err != nil {
 		t.Fatalf("writeResults() returned unexpected error: %v", err)

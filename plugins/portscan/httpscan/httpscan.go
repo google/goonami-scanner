@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sync"
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
@@ -31,12 +30,12 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"golang.org/x/sync/errgroup"
 
 	hcpb "github.com/google/goonami-scanner/plugins/portscan/httpscan/httpscan_portscan_config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 const (
@@ -91,15 +90,10 @@ func New(ctx context.Context, config *config.Config) (module.PortScanner, error)
 }
 
 // Scan performs the port scan.
-func (m *Module) Scan(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func (m *Module) Scan(ctx context.Context, target string) (*report.PortScan, error) {
 	endpoint := netendpoint.FromString(target)
-	report := &rpb.PortScanningReport_builder{
-		TargetInfo: rpb.TargetInfo_builder{
-			NetworkEndpoints: []*npb.NetworkEndpoint{endpoint},
-		}.Build(),
-	}
+	scanReport := report.NewPortScan(endpoint)
 
-	var mut sync.Mutex
 	group, grpctx := errgroup.WithContext(ctx)
 	group.SetLimit(int(m.coreConfig.GlobalConfig().GetPerformance().GetMaxConcurrency()))
 
@@ -118,9 +112,7 @@ func (m *Module) Scan(ctx context.Context, target string) (*rpb.PortScanningRepo
 				return nil
 			}
 
-			mut.Lock()
-			defer mut.Unlock()
-			report.NetworkServices = append(report.NetworkServices, service)
+			scanReport.AddService(netservice.FromProto(service))
 			return nil
 		})
 	}
@@ -129,7 +121,7 @@ func (m *Module) Scan(ctx context.Context, target string) (*rpb.PortScanningRepo
 		return nil, err
 	}
 
-	return report.Build(), nil
+	return scanReport, nil
 }
 
 func (m *Module) scanPortWorker(ctx context.Context, endpoint *npb.NetworkEndpoint, port uint32) (*nspb.NetworkService, error) {

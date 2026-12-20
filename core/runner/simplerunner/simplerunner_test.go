@@ -30,6 +30,7 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
@@ -233,12 +234,12 @@ func TestRegisterDetector(t *testing.T) {
 }
 
 func TestPortScanStep(t *testing.T) {
-	testReport := rpb.PortScanningReport_builder{
+	testReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		NetworkServices: []*nspb.NetworkService{
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 		},
-	}.Build()
-	testReportFn := func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+	}.Build())
+	testReportFn := func(ctx context.Context, target string) (*report.PortScan, error) {
 		return testReport, nil
 	}
 
@@ -263,7 +264,7 @@ func TestPortScanStep(t *testing.T) {
 			portScanner:   fakemodule.NewFakePortScanner("ps1", testReportFn),
 			target:        "1.1.1.1",
 			wantErr:       nil,
-			wantReport:    testReport,
+			wantReport:    testReport.ToProto(),
 			wantScanCalls: 1,
 		},
 		{
@@ -293,7 +294,7 @@ func TestPortScanStep(t *testing.T) {
 				return
 			}
 
-			if diff := cmp.Diff(tc.wantReport, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.wantReport, got.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("PortScanStep() returned diff (-want +got):\n%s", diff)
 			}
 
@@ -307,12 +308,12 @@ func TestPortScanStep(t *testing.T) {
 }
 
 func TestFingerprintStep(t *testing.T) {
-	portScanReport := rpb.PortScanningReport_builder{
+	portScanReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		NetworkServices: []*nspb.NetworkService{
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 			nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
 		},
-	}.Build()
+	}.Build())
 	fpAppendNameFn := func(val string) fakemodule.FakeFingerprintFn {
 		return func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 			pb := svc.Proto()
@@ -436,7 +437,7 @@ func TestFingerprintStep(t *testing.T) {
 				return
 			}
 
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform(), protocmp.SortRepeatedFields(&rpb.FingerprintingReport{}, "network_services")); diff != "" {
+			if diff := cmp.Diff(tc.want, got.ToProto(), protocmp.Transform(), protocmp.SortRepeatedFields(&rpb.FingerprintingReport{}, "network_services")); diff != "" {
 				t.Errorf("FingerprintStep() returned diff (-want +got):\n%s", diff)
 			}
 		})
@@ -444,12 +445,12 @@ func TestFingerprintStep(t *testing.T) {
 }
 
 func TestDetectStep(t *testing.T) {
-	fingerprintReport := rpb.FingerprintingReport_builder{
+	fingerprintReport := report.FingerprintFromProto(rpb.FingerprintingReport_builder{
 		NetworkServices: []*nspb.NetworkService{
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 			nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
 		},
-	}.Build()
+	}.Build())
 	fakeDetectFnWithFinding := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 		return dpb.DetectionReportList_builder{
 			DetectionReports: []*dpb.DetectionReport{
@@ -583,8 +584,13 @@ func TestDetectStep(t *testing.T) {
 				return
 			}
 
+			var gotProtos []*dpb.DetectionReport
+			for _, dr := range got {
+				gotProtos = append(gotProtos, dr.ToProto())
+			}
+
 			sortFn := func(a, b *dpb.DetectionReport) bool { return a.String() < b.String() }
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform(), cmpopts.SortSlices(sortFn)); diff != "" {
+			if diff := cmp.Diff(tc.want, gotProtos, protocmp.Transform(), cmpopts.SortSlices(sortFn)); diff != "" {
 				t.Errorf("DetectStep() returned diff (-want +got):\n%s", diff)
 			}
 		})
@@ -592,16 +598,16 @@ func TestDetectStep(t *testing.T) {
 }
 
 func TestStepsStopWhenContextIsDone(t *testing.T) {
-	portScanReport := rpb.PortScanningReport_builder{
+	portScanReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		NetworkServices: []*nspb.NetworkService{
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 		},
-	}.Build()
-	fingerprintReport := rpb.FingerprintingReport_builder{
+	}.Build())
+	fingerprintReport := report.FingerprintFromProto(rpb.FingerprintingReport_builder{
 		NetworkServices: []*nspb.NetworkService{
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 		},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name string
@@ -650,11 +656,11 @@ func TestStepsStopWhenContextIsDone(t *testing.T) {
 }
 
 func TestFingerprintStepStopsWhenAModuleCancelsTheScan(t *testing.T) {
-	portScanReport := rpb.PortScanningReport_builder{
+	portScanReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		NetworkServices: []*nspb.NetworkService{
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 		},
-	}.Build()
+	}.Build())
 
 	r, err := New(config.Default())
 	if err != nil {
@@ -688,7 +694,7 @@ func TestFingerprintStepStopsWhenAModuleCancelsTheScan(t *testing.T) {
 }
 
 func TestRun(t *testing.T) {
-	testReport := rpb.PortScanningReport_builder{
+	testReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		TargetInfo: rpb.TargetInfo_builder{
 			NetworkEndpoints: []*npb.NetworkEndpoint{
 				npb.NetworkEndpoint_builder{
@@ -704,12 +710,12 @@ func TestRun(t *testing.T) {
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 			nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
 		},
-	}.Build()
-	testReportFn := func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+	}.Build())
+	testReportFn := func(ctx context.Context, target string) (*report.PortScan, error) {
 		return testReport, nil
 	}
 
-	testEmptyReport := rpb.PortScanningReport_builder{
+	testEmptyReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		TargetInfo: rpb.TargetInfo_builder{
 			NetworkEndpoints: []*npb.NetworkEndpoint{
 				npb.NetworkEndpoint_builder{
@@ -721,12 +727,12 @@ func TestRun(t *testing.T) {
 				}.Build(),
 			},
 		}.Build(),
-	}.Build()
-	testEmptyReportFn := func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+	}.Build())
+	testEmptyReportFn := func(ctx context.Context, target string) (*report.PortScan, error) {
 		return testEmptyReport, nil
 	}
 
-	granularTestReport := rpb.PortScanningReport_builder{
+	granularTestReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		TargetInfo: rpb.TargetInfo_builder{
 			NetworkEndpoints: []*npb.NetworkEndpoint{
 				npb.NetworkEndpoint_builder{
@@ -743,8 +749,8 @@ func TestRun(t *testing.T) {
 			nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
 			nspb.NetworkService_builder{ServiceName: "svc3"}.Build(),
 		},
-	}.Build()
-	granularTestReportFn := func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+	}.Build())
+	granularTestReportFn := func(ctx context.Context, target string) (*report.PortScan, error) {
 		return granularTestReport, nil
 	}
 
@@ -1176,11 +1182,12 @@ func TestRun(t *testing.T) {
 				return
 			}
 
-			if got.GetScanStartTimestamp() == nil {
+			gotProto := got.ToProto()
+			if gotProto.GetScanStartTimestamp() == nil {
 				t.Errorf("Run() ScanStartTimestamp is nil, want non-nil")
 			}
 
-			if got.GetScanDuration() == nil {
+			if gotProto.GetScanDuration() == nil {
 				t.Errorf("Run() ScanDuration is nil, want non-nil")
 			}
 
@@ -1191,7 +1198,7 @@ func TestRun(t *testing.T) {
 				protocmp.SortRepeatedFields(&srpb.FullDetectionReports{}, "detection_reports"),
 				protocmp.IgnoreFields(&srpb.ScanResults{}, "scan_start_timestamp", "scan_duration"),
 			}
-			if diff := cmp.Diff(tc.want, got, opts...); diff != "" {
+			if diff := cmp.Diff(tc.want, gotProto, opts...); diff != "" {
 				t.Errorf("Run() returned diff (-want +got):\n%s", diff)
 			}
 		})
@@ -1199,7 +1206,7 @@ func TestRun(t *testing.T) {
 }
 
 func TestRun_PluginTimeout(t *testing.T) {
-	portScanReport := rpb.PortScanningReport_builder{
+	portScanReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		TargetInfo: rpb.TargetInfo_builder{
 			NetworkEndpoints: []*npb.NetworkEndpoint{
 				npb.NetworkEndpoint_builder{
@@ -1215,8 +1222,8 @@ func TestRun_PluginTimeout(t *testing.T) {
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 			nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
 		},
-	}.Build()
-	portScanReportFn := func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+	}.Build())
+	portScanReportFn := func(ctx context.Context, target string) (*report.PortScan, error) {
 		return portScanReport, nil
 	}
 
@@ -1233,7 +1240,7 @@ func TestRun_PluginTimeout(t *testing.T) {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 
-		ps := fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+		ps := fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*report.PortScan, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		})
@@ -1275,8 +1282,8 @@ func TestRun_PluginTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Run() error = %v, want nil", err)
 		}
-		if got.GetScanStatus() != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
-			t.Errorf("Run() ScanStatus = %v, want %v", got.GetScanStatus(), srpb.ScanStatus_PARTIALLY_SUCCEEDED)
+		if got.Status() != report.ScanStatusPartiallySucceeded {
+			t.Errorf("Run() Status = %v, want %v", got.Status(), report.ScanStatusPartiallySucceeded)
 		}
 		if fp1.CountCalls() != 1 {
 			t.Errorf("fp1.CountCalls() = %d, want 1 (second service skipped after budget exhaustion)", fp1.CountCalls())
@@ -1289,7 +1296,7 @@ func TestRun_PluginTimeout(t *testing.T) {
 			nspb.NetworkService_builder{ServiceName: "svc1_fp2"}.Build(),
 			nspb.NetworkService_builder{ServiceName: "svc2_fp2"}.Build(),
 		}
-		if diff := cmp.Diff(wantServices, got.GetReconnaissanceReport().GetNetworkServices(),
+		if diff := cmp.Diff(wantServices, got.ToProto().GetReconnaissanceReport().GetNetworkServices(),
 			protocmp.Transform(),
 			cmpopts.SortSlices(func(a, b *nspb.NetworkService) bool { return a.GetServiceName() < b.GetServiceName() }),
 		); diff != "" {
@@ -1351,8 +1358,8 @@ func TestRun_PluginTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Run() error = %v, want nil", err)
 		}
-		if got.GetScanStatus() != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
-			t.Errorf("Run() ScanStatus = %v, want %v", got.GetScanStatus(), srpb.ScanStatus_PARTIALLY_SUCCEEDED)
+		if got.Status() != report.ScanStatusPartiallySucceeded {
+			t.Errorf("Run() Status = %v, want %v", got.Status(), report.ScanStatusPartiallySucceeded)
 		}
 		if d1.CountCalls() != 1 {
 			t.Errorf("d1.CountCalls() = %d, want 1 (second service skipped after budget exhaustion)", d1.CountCalls())
@@ -1360,8 +1367,8 @@ func TestRun_PluginTimeout(t *testing.T) {
 		if d2.CountCalls() != 2 {
 			t.Errorf("d2.CountCalls() = %d, want 2", d2.CountCalls())
 		}
-		if len(got.GetScanFindings()) != 2 {
-			t.Errorf("len(ScanFindings) = %d, want 2 (partial finding from d1 + finding from d2)", len(got.GetScanFindings()))
+		if len(got.Findings()) != 2 {
+			t.Errorf("len(Findings()) = %d, want 2 (partial finding from d1 + finding from d2)", len(got.Findings()))
 		}
 	})
 
@@ -1379,12 +1386,12 @@ func TestRun_PluginTimeout(t *testing.T) {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 
-		singlePortScan := rpb.PortScanningReport_builder{
+		singlePortScan := report.PortScanFromProto(rpb.PortScanningReport_builder{
 			NetworkServices: []*nspb.NetworkService{
 				nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 			},
-		}.Build()
-		r.portScanner = fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+		}.Build())
+		r.portScanner = fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*report.PortScan, error) {
 			return singlePortScan, nil
 		})
 		r.fingerprinters = []module.Fingerprinter{
@@ -1404,8 +1411,8 @@ func TestRun_PluginTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Run() error = %v, want nil", err)
 		}
-		if got.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-			t.Errorf("Run() ScanStatus = %v, want %v", got.GetScanStatus(), srpb.ScanStatus_SUCCEEDED)
+		if got.Status() != report.ScanStatusSucceeded {
+			t.Errorf("Run() Status = %v, want %v", got.Status(), report.ScanStatusSucceeded)
 		}
 	})
 }
@@ -1420,11 +1427,11 @@ func (f *fakeTimeoutDetector) PluginTimeout() (time.Duration, bool) {
 }
 
 func TestRun_ModuleTimeoutProvider(t *testing.T) {
-	singlePortScan := rpb.PortScanningReport_builder{
+	singlePortScan := report.PortScanFromProto(rpb.PortScanningReport_builder{
 		NetworkServices: []*nspb.NetworkService{
 			nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
 		},
-	}.Build()
+	}.Build())
 
 	tests := []struct {
 		name          string
@@ -1485,7 +1492,7 @@ func TestRun_ModuleTimeoutProvider(t *testing.T) {
 				t.Fatalf("New() error = %v, want nil", err)
 			}
 
-			r.portScanner = fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+			r.portScanner = fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*report.PortScan, error) {
 				return singlePortScan, nil
 			})
 			base := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
@@ -1513,8 +1520,8 @@ func TestRun_ModuleTimeoutProvider(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run() error = %v, want nil", err)
 			}
-			if got.GetScanStatus() != tc.wantStatus {
-				t.Errorf("Run() ScanStatus = %v, want %v", got.GetScanStatus(), tc.wantStatus)
+			if got.ToProto().GetScanStatus() != tc.wantStatus {
+				t.Errorf("Run() ScanStatus = %v, want %v", got.ToProto().GetScanStatus(), tc.wantStatus)
 			}
 		})
 	}

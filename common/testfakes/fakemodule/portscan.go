@@ -23,15 +23,14 @@ import (
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
-
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
+	"github.com/google/goonami-scanner/core/report"
 )
 
 // FakePortScanFn is the function that overrides the Scan() of the fake port scanner.
-type FakePortScanFn func(ctx context.Context, target string) (*rpb.PortScanningReport, error)
+type FakePortScanFn func(ctx context.Context, target string) (*report.PortScan, error)
 
 // FakePortScanFnDoNothing is a Scan() that does nothing.
-func FakePortScanFnDoNothing(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func FakePortScanFnDoNothing(ctx context.Context, target string) (*report.PortScan, error) {
 	return nil, nil
 }
 
@@ -39,7 +38,7 @@ func FakePortScanFnDoNothing(ctx context.Context, target string) (*rpb.PortScann
 var ErrFakePortScanGeneric = errors.New("generic fake port scanning error")
 
 // FakePortScanFnErrors is a Scan() that returns a generic error.
-func FakePortScanFnErrors(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func FakePortScanFnErrors(ctx context.Context, target string) (*report.PortScan, error) {
 	return nil, ErrFakePortScanGeneric
 }
 
@@ -64,7 +63,7 @@ func (m *FakePortScanner) CountCalls() int {
 }
 
 // Scan the target using the registered override function.
-func (m *FakePortScanner) Scan(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func (m *FakePortScanner) Scan(ctx context.Context, target string) (*report.PortScan, error) {
 	m.scanCalls++
 	return m.override(ctx, target)
 }

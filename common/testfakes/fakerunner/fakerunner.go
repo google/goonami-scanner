@@ -21,12 +21,11 @@ import (
 	"context"
 
 	"github.com/google/goonami-scanner/core/module"
-
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
+	"github.com/google/goonami-scanner/core/report"
 )
 
 // OverrideRunFn is the type of function that overrides the Run() of the fake runner.
-type OverrideRunFn func(ctx context.Context, target string) (*srpb.ScanResults, error)
+type OverrideRunFn func(ctx context.Context, target string) (*report.ScanResults, error)
 
 // OverrideRegisterPortScannerFn is the type of function that overrides the RegisterPortScanner()
 // of the fake runner.
@@ -124,7 +123,7 @@ func (r *FakeRunner) OverrideRun(fn OverrideRunFn) {
 }
 
 // Run runs the fake runner.
-func (r *FakeRunner) Run(ctx context.Context, target string) (*srpb.ScanResults, error) {
+func (r *FakeRunner) Run(ctx context.Context, target string) (*report.ScanResults, error) {
 	if r.overrideRun != nil {
 		return r.overrideRun(ctx, target)
 	}

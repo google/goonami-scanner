@@ -29,6 +29,7 @@ import (
 	"github.com/google/goonami-scanner/core/entrypoint"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/metrics"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/tools/callbackserver"
 	"google.golang.org/protobuf/encoding/prototext"
 
@@ -66,7 +67,6 @@ import (
 	_ "github.com/google/goonami-scanner/plugins/detectors/weakcreds/ssh"
 
 	cbpb "github.com/google/goonami-scanner/tools/callbackserver/callbackserver_config_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -298,9 +298,9 @@ func startCallbackServer(ctx context.Context, cfg *cbpb.CallbackserverConfig) (*
 	return srv, nil
 }
 
-func writeResults(resultsPath string, results *srpb.ScanResults) error {
+func writeResults(resultsPath string, results *report.ScanResults) error {
 	options := prototext.MarshalOptions{Multiline: true}
-	textproto, err := options.Marshal(results)
+	textproto, err := options.Marshal(results.ToProto())
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrMarshalResults, err)
 	}

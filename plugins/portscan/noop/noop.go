@@ -27,10 +27,11 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 const moduleName = "ps/noop"
@@ -63,18 +64,18 @@ func New(ctx context.Context, config *config.Config) (module.PortScanner, error)
 	}, nil
 }
 
-// Scan constructs a PortScanningReport marking every configured port as open on
+// Scan constructs a report.PortScan marking every configured port as open on
 // target without performing any network I/O.
-func (m *Module) Scan(ctx context.Context, target string) (*rpb.PortScanningReport, error) {
+func (m *Module) Scan(ctx context.Context, target string) (*report.PortScan, error) {
 	endpoint := netendpoint.FromString(target)
 	portType := npb.NetworkEndpoint_IP_PORT
 	if endpoint.GetType() == npb.NetworkEndpoint_HOSTNAME {
 		portType = npb.NetworkEndpoint_HOSTNAME_PORT
 	}
 
-	services := make([]*nspb.NetworkService, 0, len(m.portsToScan))
+	scanReport := report.NewPortScan(endpoint)
 	for _, port := range m.portsToScan {
-		services = append(services, nspb.NetworkService_builder{
+		scanReport.AddService(netservice.FromProto(nspb.NetworkService_builder{
 			NetworkEndpoint: npb.NetworkEndpoint_builder{
 				Type:      portType,
 				IpAddress: endpoint.GetIpAddress(),
@@ -83,13 +84,8 @@ func (m *Module) Scan(ctx context.Context, target string) (*rpb.PortScanningRepo
 					PortNumber: port,
 				}.Build(),
 			}.Build(),
-		}.Build())
+		}.Build()))
 	}
 
-	return rpb.PortScanningReport_builder{
-		TargetInfo: rpb.TargetInfo_builder{
-			NetworkEndpoints: []*npb.NetworkEndpoint{endpoint},
-		}.Build(),
-		NetworkServices: services,
-	}.Build(), nil
+	return scanReport, nil
 }

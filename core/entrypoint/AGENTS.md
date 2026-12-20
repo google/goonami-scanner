@@ -23,8 +23,8 @@ constructing and running an `Entrypoint`.
     `Entrypoint` mutates process-wide state when installing `Options.Logger` or
     `Options.Recorder` and initializing global client singletons.
 -   **`(*Entrypoint).Run(ctx, target)`**: Executes the scan workflow against
-    `target` via the underlying `runner.Runner` and returns the Tsunami
-    `*srpb.ScanResults` report.
+    `target` via the underlying `runner.Runner` and returns the wrapped
+    `*report.ScanResults`.
 -   **`(*Entrypoint).Artifacts()`**: Returns the filesystem path to the
     directory where scan artifacts are stored (`Config.ArtifactsDirectory()`).
 -   **`Advisories(ctx, logger)`**: Initializes all registered vulnerability
@@ -43,18 +43,17 @@ import (
     "github.com/google/goonami-scanner/core/config"
     "github.com/google/goonami-scanner/core/entrypoint"
     "github.com/google/goonami-scanner/core/metrics"
+    "github.com/google/goonami-scanner/core/report"
 
     // Register HTTP client and scan plugins before calling entrypoint.New.
     _ "github.com/google/goonami-scanner/core/net/http/simpleclient"
     _ "github.com/google/goonami-scanner/plugins/detectors/templated"
     _ "github.com/google/goonami-scanner/plugins/portscan/nmap"
-
-    srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func runScan(
     ctx context.Context, cfgPath, outDir, target string,
-) (*srpb.ScanResults, error) {
+) (*report.ScanResults, error) {
     cfg, err := config.FromFile(cfgPath)
     if err != nil {
         return nil, err

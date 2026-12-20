@@ -22,7 +22,7 @@ detectors.
     `NewBaseModule(name)`) provides the standard embeddable `Name()`
     implementation for concrete modules.
 -   **`PortScanner` / `InitPortScannerFn`**: Interface for port-scanning modules
-    exposing `Name()` and `Scan(ctx, target) (*rpb.PortScanningReport, error)`
+    exposing `Name()` and `Scan(ctx, target) (*report.PortScan, error)`
     to discover open network services on a target. `InitPortScannerFn`
     (`func(context.Context, *config.Config) (PortScanner, error)`) is the
     constructor callback signature accepted by the registry.

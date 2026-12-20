@@ -203,7 +203,7 @@ func TestScan(t *testing.T) {
 				NetworkServices: wantServices,
 			}.Build()
 
-			if diff := cmp.Diff(wantReport, gotReport, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(wantReport, gotReport.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Scan() returned unexpected report diff (-want +got):\n%s", diff)
 			}
 		})

@@ -133,7 +133,7 @@ func Run(t *testing.T, cfgProto *cpb.Config, target string) *Result {
 	}
 
 	return &Result{
-		Results:   results,
+		Results:   results.ToProto(),
 		Collector: collector,
 		WorkDir:   workDir,
 		Config:    cfg,
@@ -213,7 +213,7 @@ func TryRunWatched(t *testing.T, cfgProto *cpb.Config, target string, wd limits.
 	scanStart := time.Now()
 	go func() {
 		results, err := ep.Run(scanCtx, target)
-		doneCh <- scanOutcome{results: results, err: err}
+		doneCh <- scanOutcome{results: results.ToProto(), err: err}
 	}()
 
 	pollInterval := wd.PollInterval
