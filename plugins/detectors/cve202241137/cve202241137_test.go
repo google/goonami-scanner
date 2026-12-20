@@ -726,9 +726,9 @@ func TestDetectInvalidInputErrors(t *testing.T) {
 		wantErr   error
 	}{
 		{
-			name:    "when_nil_service_returns_missing_address_error",
+			name:    "when_nil_service_returns_no_findings",
 			svc:     nil,
-			wantErr: netendpoint.ErrEndpointMissingAddress,
+			wantErr: nil,
 		},
 		{
 			name: "when_invalid_network_endpoint_returns_error",

@@ -28,12 +28,9 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
-	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -98,9 +95,6 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, err
 	}
 
-	if service == nil {
-		return nil, netendpoint.ErrEndpointMissingAddress
-	}
 	if !service.IsTCP() {
 		return nil, nil
 	}
@@ -176,11 +170,7 @@ func buildDetectionReport(service *netservice.NetworkService, res *commResult) *
 	return dpb.DetectionReportList_builder{
 		DetectionReports: []*dpb.DetectionReport{
 			dpb.DetectionReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.Proto().GetNetworkEndpoint(),
-					},
-				}.Build(),
+				TargetInfo:         service.TargetInfo(),
 				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,

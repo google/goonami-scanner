@@ -28,7 +28,6 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
-	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
@@ -116,9 +115,6 @@ func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkSe
 	}
 	if service.IsWebService() {
 		return false, nil
-	}
-	if service == nil {
-		return false, netendpoint.ErrEndpointMissingAddress
 	}
 	if !service.IsTCP() {
 		return false, nil

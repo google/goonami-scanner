@@ -29,6 +29,7 @@ import (
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
@@ -726,6 +727,9 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 	if _, err := svc.URIAuthorities(); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
 		t.Errorf("(*NetworkService)(nil).URIAuthorities() error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
 	}
+	if diff := cmp.Diff(&rpb.TargetInfo{}, svc.TargetInfo(), protocmp.Transform()); diff != "" {
+		t.Errorf("(*NetworkService)(nil).TargetInfo() mismatch (-want +got):\n%s", diff)
+	}
 	if svc.ServiceName() != "" {
 		t.Errorf("(*NetworkService)(nil).ServiceName() = %q, want empty", svc.ServiceName())
 	}
@@ -928,6 +932,20 @@ func TestAccessorsAndMutators(t *testing.T) {
 	if got, err := epSvc.URIAuthorities(); err != nil || cmp.Diff([]string{"app.example.com:8443", "10.0.0.2:8443"}, got) != "" {
 		t.Errorf("URIAuthorities() = (%v, %v), want [app.example.com:8443 10.0.0.2:8443]", got, err)
 	}
+	wantTI := rpb.TargetInfo_builder{
+		NetworkEndpoints: []*npb.NetworkEndpoint{epSvc.Endpoint()},
+	}.Build()
+	if diff := cmp.Diff(wantTI, epSvc.TargetInfo(), protocmp.Transform()); diff != "" {
+		t.Errorf("TargetInfo() mismatch (-want +got):\n%s", diff)
+	}
+	ti := epSvc.TargetInfo()
+	ti.GetNetworkEndpoints()[0].GetPort().SetPortNumber(1111)
+	if got := epSvc.Port(); got != 8443 {
+		t.Errorf("mutating TargetInfo() endpoint modified internal port: got %d, want 8443", got)
+	}
+	if diff := cmp.Diff(&rpb.TargetInfo{}, swSvc.TargetInfo(), protocmp.Transform()); diff != "" {
+		t.Errorf("TargetInfo() on unset endpoint mismatch (-want +got):\n%s", diff)
+	}
 
 	svc.SetWebIdentity("Nginx", nil, "/")
 	if len(svc.Proto().GetServiceContext().GetWebServiceContext().GetVersionSet().GetVersions()) != 0 {
@@ -1002,6 +1020,7 @@ func TestConcurrentAccess(t *testing.T) {
 				_, _ = svc.Host()
 				_, _ = svc.URIAuthority()
 				_, _ = svc.URIAuthorities()
+				_ = svc.TargetInfo()
 				_, _ = svc.BuildWebRoot()
 				_, _ = svc.BuildAllWebRoots()
 				_ = svc.CrawlResults()

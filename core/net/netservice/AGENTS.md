@@ -21,13 +21,14 @@ primary web root.
     `*nspb.NetworkService` (or `nil` on a `nil` receiver), and
     `(*NetworkService).Clone()` returns a deep copy with an independent mutex.
 -   **`Endpoint`, `HasEndpoint`, `Hostname`, `IPAddress`, `Port`, `Host`,
-    `URIAuthority`, `URIAuthorities`, `ServiceName`, `SoftwareName`,
-    `WebSoftwareName`, `TransportProtocol`, `IsTCP`, `ApplicationRoot`, and
-    `CrawlResults`**: Nil-safe, read-locked accessors for a deep copy of the
-    service's `NetworkEndpoint` (`nil` when unset), endpoint presence, scalar
-    endpoint fields (`Hostname`, `IPAddress`, `Port`), formatted host and URI
-    authority strings (`Host`, `URIAuthority`, `URIAuthorities`), service name,
-    software name, web software name, transport protocol, TCP/unspecified
+    `URIAuthority`, `URIAuthorities`, `TargetInfo`, `ServiceName`,
+    `SoftwareName`, `WebSoftwareName`, `TransportProtocol`, `IsTCP`,
+    `ApplicationRoot`, and `CrawlResults`**: Nil-safe, read-locked accessors for
+    a deep copy of the service's `NetworkEndpoint` (`nil` when unset), endpoint
+    presence, scalar endpoint fields (`Hostname`, `IPAddress`, `Port`),
+    formatted host and URI authority strings (`Host`, `URIAuthority`,
+    `URIAuthorities`), a `TargetInfo` proto builder (`TargetInfo`), service
+    name, software name, web software name, transport protocol, TCP/unspecified
     transport check (`IsTCP`), web application root, and a shallow-cloned
     `*wcpb.CrawlResult` slice (`CrawlResults`).
 -   **`SetEndpoint`, `AddSupportedSSLVersion`, `AddSupportedHTTPMethod`, and

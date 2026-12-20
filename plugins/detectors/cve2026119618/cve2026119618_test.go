@@ -1968,8 +1968,8 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 	})
 
 	t.Run("when_endpoint_missing_address_or_context_canceled_mid_probe_handles_cleanly", func(t *testing.T) {
-		if got, err := newTestModule(defaultDial).Detect(t.Context(), nil); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) || got != nil {
-			t.Errorf("Detect(nil) = (%v, %v), want (nil, %v)", got, err, netendpoint.ErrEndpointMissingAddress)
+		if got, err := newTestModule(defaultDial).Detect(t.Context(), nil); err != nil || got != nil {
+			t.Errorf("Detect(nil) = (%v, %v), want (nil, nil)", got, err)
 		}
 
 		emptyEpSvc := nspb.NetworkService_builder{

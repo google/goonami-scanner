@@ -28,6 +28,7 @@ import (
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
@@ -101,6 +102,18 @@ func (s *NetworkService) Endpoint() *npb.NetworkEndpoint {
 		return nil
 	}
 	return proto.CloneOf(s.proto.GetNetworkEndpoint())
+}
+
+// TargetInfo returns a Tsunami TargetInfo proto populated with a clone of the service's
+// endpoint, or an empty TargetInfo if the receiver is nil or has no endpoint.
+func (s *NetworkService) TargetInfo() *rpb.TargetInfo {
+	ep := s.Endpoint()
+	if ep == nil {
+		return &rpb.TargetInfo{}
+	}
+	return rpb.TargetInfo_builder{
+		NetworkEndpoints: []*npb.NetworkEndpoint{ep},
+	}.Build()
 }
 
 // SetEndpoint replaces the service's NetworkEndpoint with a clone of endpoint.

@@ -45,8 +45,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -491,11 +489,7 @@ func buildDetectionReport(service *netservice.NetworkService, endpointURL, model
 	return dpb.DetectionReportList_builder{
 		DetectionReports: []*dpb.DetectionReport{
 			dpb.DetectionReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.Endpoint(),
-					},
-				}.Build(),
+				TargetInfo:         service.TargetInfo(),
 				NetworkService:     service.Proto(),
 				DetectionTimestamp: tspb.Now(),
 				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
