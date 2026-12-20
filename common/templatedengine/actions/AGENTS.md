@@ -21,8 +21,9 @@ action definitions.
     expectations, and extraction patterns, while honoring client options
     (`DisableFollowRedirects`, `IgnoreHttpClientErrors`) and setting
     `AllowForbiddenPaths: true` for templated plugin actions. Validates expected
-    HTTP status codes, evaluates body or header `contains` checks (`ExpectAll`
-    or `ExpectAny`), and extracts regex matches into `Environment` (`ExtractAll`
+    HTTP status codes, evaluates body or header `contains` / `regexp` checks
+    (`ExpectAll` or `ExpectAny`), and extracts regex matches into `Environment`
+    (`ExtractAll`
     or `ExtractAny`).
 -   **`CallbackServerActionRunner` / `NewCallbackServerActionRunner`**: Executes
     `CallbackServerAction` (`CHECK`) steps by retrieving

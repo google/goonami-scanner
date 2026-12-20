@@ -147,6 +147,11 @@ func (e *Environment) Get(key string) (string, bool) {
 	return v, ok
 }
 
+// HasVariables reports whether template contains any {{ var }} variable references.
+func HasVariables(template string) bool {
+	return variablePattern.MatchString(template)
+}
+
 // Substitute replaces variables in a template string.
 func (e *Environment) Substitute(ctx context.Context, template string) string {
 	return variablePattern.ReplaceAllStringFunc(template, func(match string) string {

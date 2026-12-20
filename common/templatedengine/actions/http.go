@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
@@ -220,28 +221,50 @@ func (r *HTTPActionRunner) checkExpectations(ctx context.Context, resp *http.Res
 }
 
 func (r *HTTPActionRunner) checkExpectation(ctx context.Context, resp *http.Response, body string, name string, cond *tpb.HttpAction_HttpResponse_Expectation, env *environment.Environment) error {
-	contains := env.Substitute(ctx, cond.GetContains())
-	if cond.HasBody() {
-		if strings.Contains(body, contains) {
-			return nil
-		}
-
-		return fmt.Errorf("%w: %q: expectations: body does not contain %q", ErrActionFailed, name, contains)
-	}
-
-	if !cond.HasHeader() {
+	if !cond.HasBody() && !cond.HasHeader() {
 		return fmt.Errorf("%w: %q: invalid expectation %q", ErrInvalidAction, name, cond)
 	}
 
-	header := cond.GetHeader()
-	headerName := env.Substitute(ctx, header.GetName())
+	rawContains := cond.GetContains()
+	rawRegexp := cond.GetRegexp()
+	if rawContains != "" && rawRegexp != "" {
+		return fmt.Errorf("%w: %q: expectation cannot set both contains and regexp", ErrInvalidAction, name)
+	}
+
+	var match func(string) bool
+	var matchDesc string
+	if rawRegexp != "" {
+		pattern := env.Substitute(ctx, rawRegexp)
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			if environment.HasVariables(rawRegexp) {
+				return fmt.Errorf("%w: %q: invalid expectation regexp %q: %v", ErrActionFailed, name, pattern, err)
+			}
+			return fmt.Errorf("%w: %q: invalid expectation regexp %q: %v", ErrInvalidAction, name, pattern, err)
+		}
+		match = re.MatchString
+		matchDesc = fmt.Sprintf("match regexp %q", pattern)
+	} else {
+		contains := env.Substitute(ctx, rawContains)
+		match = func(s string) bool { return strings.Contains(s, contains) }
+		matchDesc = fmt.Sprintf("contain %q", contains)
+	}
+
+	if cond.HasBody() {
+		if match(body) {
+			return nil
+		}
+		return fmt.Errorf("%w: %q: expectations: body does not %s", ErrActionFailed, name, matchDesc)
+	}
+
+	headerName := env.Substitute(ctx, cond.GetHeader().GetName())
 	for _, headerValue := range resp.Header.Values(headerName) {
-		if strings.Contains(headerValue, contains) {
+		if match(headerValue) {
 			return nil
 		}
 	}
 
-	return fmt.Errorf("%w: %q: expectations: header %q does not contain %q", ErrActionFailed, name, headerName, contains)
+	return fmt.Errorf("%w: %q: expectations: header %q does not %s", ErrActionFailed, name, headerName, matchDesc)
 }
 
 func (r *HTTPActionRunner) performExtractions(ctx context.Context, resp *http.Response, body string, name string, httpAction *tpb.HttpAction, env *environment.Environment) error {

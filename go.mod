@@ -3,11 +3,10 @@ module github.com/google/goonami-scanner
 go 1.26.10
 
 require (
-  bitbucket.org/creachadair/stringset v0.0.14
   github.com/go-sql-driver/mysql v1.10.1
   github.com/google/go-cmp v0.7.0
   github.com/google/tsunami-security-scanner v0.2.0
-  github.com/google/tsunami-security-scanner-plugins v0.0.0-20261109101944-a41c263298fc
+  github.com/google/tsunami-security-scanner-plugins v0.0.0-20261220160416-054a72d03056
   github.com/lib/pq v1.12.3
   github.com/pborman/uuid v1.2.1
   github.com/twmb/murmur3 v1.2.2

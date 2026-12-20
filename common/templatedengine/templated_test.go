@@ -110,6 +110,131 @@ func TestTNew(t *testing.T) {
 			}.Build(),
 			wantErr: actions.ErrInvalidAction,
 		},
+		{
+			name: "when_expectation_sets_both_contains_and_regexp_returns_error",
+			proto: tpb.TemplatedPlugin_builder{
+				Actions: []*tpb.PluginAction{
+					tpb.PluginAction_builder{
+						Name: "conflict_action",
+						HttpRequest: tpb.HttpAction_builder{
+							Method: tpb.HttpAction_GET,
+							Uri:    []string{"/"},
+							Response: tpb.HttpAction_HttpResponse_builder{
+								ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+									Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+										tpb.HttpAction_HttpResponse_Expectation_builder{
+											Body:     &tpb.HttpAction_HttpResponse_Body{},
+											Contains: "foo",
+											Regexp:   "bar",
+										}.Build(),
+									},
+								}.Build(),
+							}.Build(),
+						}.Build(),
+					}.Build(),
+				},
+			}.Build(),
+			wantErr: actions.ErrInvalidAction,
+		},
+		{
+			name: "when_expectation_has_invalid_static_regexp_returns_error",
+			proto: tpb.TemplatedPlugin_builder{
+				Actions: []*tpb.PluginAction{
+					tpb.PluginAction_builder{
+						Name: "invalid_regexp_action",
+						HttpRequest: tpb.HttpAction_builder{
+							Method: tpb.HttpAction_GET,
+							Uri:    []string{"/"},
+							Response: tpb.HttpAction_HttpResponse_builder{
+								ExpectAny: tpb.HttpAction_HttpResponse_ExpectAny_builder{
+									Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+										tpb.HttpAction_HttpResponse_Expectation_builder{
+											Body:   &tpb.HttpAction_HttpResponse_Body{},
+											Regexp: "([a-z]+",
+										}.Build(),
+									},
+								}.Build(),
+							}.Build(),
+						}.Build(),
+					}.Build(),
+				},
+			}.Build(),
+			wantErr: actions.ErrInvalidAction,
+		},
+		{
+			name: "when_expectation_has_variable_in_regexp_succeeds",
+			proto: tpb.TemplatedPlugin_builder{
+				Actions: []*tpb.PluginAction{
+					tpb.PluginAction_builder{
+						Name: "dynamic_regexp_action",
+						HttpRequest: tpb.HttpAction_builder{
+							Method: tpb.HttpAction_GET,
+							Uri:    []string{"/"},
+							Response: tpb.HttpAction_HttpResponse_builder{
+								ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+									Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+										tpb.HttpAction_HttpResponse_Expectation_builder{
+											Body:   &tpb.HttpAction_HttpResponse_Body{},
+											Regexp: "(?{{ flags }})foo",
+										}.Build(),
+									},
+								}.Build(),
+							}.Build(),
+						}.Build(),
+					}.Build(),
+				},
+			}.Build(),
+			wantErr: nil,
+		},
+		{
+			name: "when_expectation_has_valid_static_regexp_succeeds",
+			proto: tpb.TemplatedPlugin_builder{
+				Actions: []*tpb.PluginAction{
+					tpb.PluginAction_builder{
+						Name: "valid_static_regexp_action",
+						HttpRequest: tpb.HttpAction_builder{
+							Method: tpb.HttpAction_GET,
+							Uri:    []string{"/"},
+							Response: tpb.HttpAction_HttpResponse_builder{
+								ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+									Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+										tpb.HttpAction_HttpResponse_Expectation_builder{
+											Body:   &tpb.HttpAction_HttpResponse_Body{},
+											Regexp: `version=\d+`,
+										}.Build(),
+									},
+								}.Build(),
+							}.Build(),
+						}.Build(),
+					}.Build(),
+				},
+			}.Build(),
+			wantErr: nil,
+		},
+		{
+			name: "when_expectation_missing_body_and_header_returns_error",
+			proto: tpb.TemplatedPlugin_builder{
+				Actions: []*tpb.PluginAction{
+					tpb.PluginAction_builder{
+						Name: "action1",
+						HttpRequest: tpb.HttpAction_builder{
+							Method: tpb.HttpAction_GET,
+							Uri:    []string{"/"},
+							Response: tpb.HttpAction_HttpResponse_builder{
+								ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+									Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+										tpb.HttpAction_HttpResponse_Expectation_builder{
+											Regexp: "foo",
+										}.Build(),
+									},
+								}.Build(),
+							}.Build(),
+						}.Build(),
+					}.Build(),
+				},
+			}.Build(),
+			wantErr: actions.ErrInvalidAction,
+		},
 	}
 
 	for _, tc := range tests {

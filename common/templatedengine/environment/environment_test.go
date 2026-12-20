@@ -256,6 +256,43 @@ func TestEnvironment_Substitute(t *testing.T) {
 	}
 }
 
+func TestEnvironment_HasVariables(t *testing.T) {
+	tests := []struct {
+		name     string
+		template string
+		want     bool
+	}{
+		{
+			name:     "when_plain_string_returns_false",
+			template: "hello world",
+			want:     false,
+		},
+		{
+			name:     "when_valid_variable_returns_true",
+			template: `key: "{{ var_1 }}"`,
+			want:     true,
+		},
+		{
+			name:     "when_missing_spaces_returns_false",
+			template: "hello {{var1}}",
+			want:     false,
+		},
+		{
+			name:     "when_regexp_quantifier_braces_returns_false",
+			template: `[a-z]{1,3}`,
+			want:     false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := HasVariables(tc.template); got != tc.want {
+				t.Errorf("HasVariables(%q) = %v, want %v", tc.template, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestEnvironment_Extract(t *testing.T) {
 	tests := []struct {
 		name     string

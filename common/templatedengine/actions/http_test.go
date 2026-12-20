@@ -492,6 +492,27 @@ func TestHTTPActionRunner_SkipsUnneededBodyReads(t *testing.T) {
 				}.Build(),
 			}.Build(),
 		},
+		{
+			name: "when_only_header_regexp_is_inspected_skips_full_body_read",
+			action: tpb.PluginAction_builder{
+				Name: "header_regexp_only_action",
+				HttpRequest: tpb.HttpAction_builder{
+					Method: tpb.HttpAction_GET,
+					Uri:    []string{"/header-only"},
+					Response: tpb.HttpAction_HttpResponse_builder{
+						HttpStatus: http.StatusOK,
+						ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+							Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+								tpb.HttpAction_HttpResponse_Expectation_builder{
+									Header: tpb.HttpAction_HttpResponse_Header_builder{Name: "X-Status"}.Build(),
+									Regexp: "^Ready$",
+								}.Build(),
+							},
+						}.Build(),
+					}.Build(),
+				}.Build(),
+			}.Build(),
+		},
 	}
 
 	cfg := config.Default()
@@ -504,6 +525,348 @@ func TestHTTPActionRunner_SkipsUnneededBodyReads(t *testing.T) {
 			}
 			if tc.wantErrContain != "" && !strings.Contains(err.Error(), tc.wantErrContain) {
 				t.Errorf("Run() error = %q, want substring %q", err.Error(), tc.wantErrContain)
+			}
+		})
+	}
+}
+
+func TestHTTPActionRunner_RegexpExpectations(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/BODY":
+			w.Header().Set("X-Status", "Ready-123")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, "version=1.2.3 alpha\ntoken: abc_987")
+		case "/MULTI_HEADER":
+			w.Header().Add("Set-Cookie", "AUTH_SESSION_ID=session123; Path=/")
+			w.Header().Add("Set-Cookie", "KC_RESTART=restart456; Path=/")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, "ok")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	u, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatalf("url.Parse(%q) failed: %v", ts.URL, err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
+	}
+
+	service := netservice.FromProto(nspb.NetworkService_builder{
+		NetworkEndpoint: npb.NetworkEndpoint_builder{
+			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
+			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
+		}.Build(),
+		SupportedHttpMethods: []string{"GET"},
+	}.Build())
+
+	cfg := config.Default()
+	runner := NewHTTPActionRunner(cfg)
+
+	tests := []struct {
+		name    string
+		uri     string
+		resp    *tpb.HttpAction_HttpResponse
+		envVars map[string]string
+		wantErr error
+	}{
+		{
+			name: "when_body_regexp_matches_returns_nil",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `version=\d+\.\d+\.\d+`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+		},
+		{
+			name: "when_body_regexp_does_not_match_returns_action_failed",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `version=9\.\d+`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			wantErr: ErrActionFailed,
+		},
+		{
+			name: "when_expect_all_mixes_contains_and_regexp_returns_nil",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:     &tpb.HttpAction_HttpResponse_Body{},
+							Contains: "alpha",
+						}.Build(),
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `token:\s+abc_\d+`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+		},
+		{
+			name: "when_expect_any_regexp_matches_second_condition_returns_nil",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAny: tpb.HttpAction_HttpResponse_ExpectAny_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `^missing$`,
+						}.Build(),
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `abc_\d{3}`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+		},
+		{
+			name: "when_expect_any_regexp_matches_neither_returns_action_failed",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAny: tpb.HttpAction_HttpResponse_ExpectAny_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `nope1`,
+						}.Build(),
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `nope2`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			wantErr: ErrActionFailed,
+		},
+		{
+			name: "when_header_regexp_matches_returns_nil",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Header: tpb.HttpAction_HttpResponse_Header_builder{Name: "X-Status"}.Build(),
+							Regexp: `^Ready-\d+$`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+		},
+		{
+			name: "when_header_regexp_does_not_match_returns_action_failed",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Header: tpb.HttpAction_HttpResponse_Header_builder{Name: "X-Status"}.Build(),
+							Regexp: `^Ready-[a-z]+$`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			wantErr: ErrActionFailed,
+		},
+		{
+			name: "when_multi_valued_header_regexp_matches_later_value_returns_nil",
+			uri:  "/MULTI_HEADER",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Header: tpb.HttpAction_HttpResponse_Header_builder{Name: "Set-Cookie"}.Build(),
+							Regexp: `KC_RESTART=restart\d+`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+		},
+		{
+			name: "when_missing_header_with_wildcard_regexp_returns_action_failed",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Header: tpb.HttpAction_HttpResponse_Header_builder{Name: "X-Does-Not-Exist"}.Build(),
+							Regexp: `.*`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			wantErr: ErrActionFailed,
+		},
+		{
+			name: "when_regexp_uses_environment_variable_matches_substituted_pattern",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `token:\s+{{ token_prefix }}_\d+`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			envVars: map[string]string{"token_prefix": "abc"},
+		},
+		{
+			name: "when_variable_templated_regexp_fails_compile_returns_action_failed",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `token:\s+{{ bad_regex }}`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			envVars: map[string]string{"bad_regex": "[unclosed"},
+			wantErr: ErrActionFailed,
+		},
+		{
+			name: "when_expect_any_skips_variable_regexp_compile_failure_and_matches_next",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAny: tpb.HttpAction_HttpResponse_ExpectAny_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `{{ bad_regex }}`,
+						}.Build(),
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `version=\d+\.\d+\.\d+`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			envVars: map[string]string{"bad_regex": "[unclosed"},
+		},
+		{
+			name: "when_invalid_regexp_returns_invalid_action",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `[unclosed`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			wantErr: ErrInvalidAction,
+		},
+		{
+			name: "when_invalid_regexp_inside_expect_any_returns_invalid_action",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAny: tpb.HttpAction_HttpResponse_ExpectAny_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `does_not_match`,
+						}.Build(),
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:   &tpb.HttpAction_HttpResponse_Body{},
+							Regexp: `[unclosed`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			wantErr: ErrInvalidAction,
+		},
+		{
+			name: "when_both_contains_and_regexp_are_set_returns_invalid_action",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Body:     &tpb.HttpAction_HttpResponse_Body{},
+							Contains: "version",
+							Regexp:   `version=\d+`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			wantErr: ErrInvalidAction,
+		},
+		{
+			name: "when_expectation_has_regexp_without_body_or_header_returns_invalid_action",
+			uri:  "/BODY",
+			resp: tpb.HttpAction_HttpResponse_builder{
+				HttpStatus: http.StatusOK,
+				ExpectAll: tpb.HttpAction_HttpResponse_ExpectAll_builder{
+					Conditions: []*tpb.HttpAction_HttpResponse_Expectation{
+						tpb.HttpAction_HttpResponse_Expectation_builder{
+							Regexp: `version`,
+						}.Build(),
+					},
+				}.Build(),
+			}.Build(),
+			wantErr: ErrInvalidAction,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			env := environment.New(cfg)
+			for k, v := range tc.envVars {
+				env.Set(k, v)
+			}
+			action := tpb.PluginAction_builder{
+				Name: "regexp_test",
+				HttpRequest: tpb.HttpAction_builder{
+					Method:   tpb.HttpAction_GET,
+					Uri:      []string{tc.uri},
+					Response: tc.resp,
+				}.Build(),
+			}.Build()
+
+			err := runner.Run(t.Context(), service, action, env)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Run() error = %v, want %v", err, tc.wantErr)
 			}
 		})
 	}
