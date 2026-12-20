@@ -38,22 +38,18 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
-
-var fixedTestTime = time.Date(2026, time.November, 14, 5, 0, 0, 0, time.UTC)
 
 func TestNew(t *testing.T) {
 	testCases := []struct {
@@ -487,7 +483,6 @@ func newTestModule(dial dialFunc) *Module {
 		BaseModule: module.NewBaseModule(moduleName),
 		timeout:    2 * time.Second,
 		dial:       dial,
-		nowFn:      func() time.Time { return fixedTestTime },
 		nonceFn: func() string {
 			n := nonceIdx.Add(1)
 			return fmt.Sprintf("000000000000000%d", n)
@@ -623,8 +618,8 @@ func TestDetectPositive(t *testing.T) {
 			}.Build()
 
 			m := newTestModule(defaultDial)
-			got, err := m.Detect(t.Context(), netservice.FromProto(svc))
-			if err != nil {
+			wrapped := netservice.FromProto(svc)
+			if err := m.Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
 
@@ -641,25 +636,16 @@ func TestDetectPositive(t *testing.T) {
 					TextData:    vpb.TextData_builder{Text: wantDetail}.Build(),
 				}.Build(),
 			})
-			want := dpb.DetectionReportList_builder{
-				DetectionReports: []*dpb.DetectionReport{
-					dpb.DetectionReport_builder{
-						TargetInfo: rpb.TargetInfo_builder{
-							NetworkEndpoints: []*npb.NetworkEndpoint{svc.GetNetworkEndpoint()},
-						}.Build(),
-						NetworkService: svc,
-						DetectionTimestamp: &tspb.Timestamp{
-							Seconds: fixedTestTime.Unix(),
-							Nanos:   int32(fixedTestTime.Nanosecond()),
-						},
-						DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-						Vulnerability:   wantVuln,
-					}.Build(),
-				},
-			}.Build()
 
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
-				t.Errorf("Detect() report mismatch (-want +got):\n%s", diff)
+			findings := wrapped.Vulnerabilities()
+			if len(findings) != 1 {
+				t.Fatalf("len(wrapped.Vulnerabilities()) = %d, want 1", len(findings))
+			}
+			if findings[0].Type != finding.VulnTypeVerified {
+				t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
+			}
+			if diff := cmp.Diff(wantVuln, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+				t.Errorf("Detect() vulnerability mismatch (-want +got):\n%s", diff)
 			}
 
 			mu.Lock()
@@ -822,12 +808,12 @@ func TestDetectNegativeConfounders(t *testing.T) {
 			}
 
 			m := newTestModule(dial)
-			got, err := m.Detect(t.Context(), netservice.FromProto(svc))
-			if err != nil {
+			wrapped := netservice.FromProto(svc)
+			if err := m.Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if got != nil && len(got.GetDetectionReports()) > 0 {
-				t.Fatalf("Detect() returned unexpected finding: %v", got)
+			if len(wrapped.Vulnerabilities()) > 0 {
+				t.Fatalf("Detect() recorded unexpected finding: %v", wrapped.Vulnerabilities())
 			}
 
 			mu.Lock()
@@ -943,12 +929,12 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 			}.Build(),
 		}.Build()
 
-		got, err := newTestModule(dial).Detect(t.Context(), netservice.FromProto(svc))
-		if err != nil {
+		wrapped := netservice.FromProto(svc)
+		if err := newTestModule(dial).Detect(t.Context(), wrapped); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
-		if len(got.GetDetectionReports()) != 1 {
-			t.Fatalf("len(DetectionReports) = %d, want 1", len(got.GetDetectionReports()))
+		if len(wrapped.Vulnerabilities()) != 1 {
+			t.Fatalf("len(Vulnerabilities) = %d, want 1", len(wrapped.Vulnerabilities()))
 		}
 	})
 
@@ -1064,12 +1050,12 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 			}.Build(),
 		}.Build()
 
-		got, err := newTestModule(dial).Detect(t.Context(), netservice.FromProto(svc))
-		if err != nil {
+		wrapped := netservice.FromProto(svc)
+		if err := newTestModule(dial).Detect(t.Context(), wrapped); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
-		if len(got.GetDetectionReports()) != 1 {
-			t.Fatalf("len(DetectionReports) = %d, want 1", len(got.GetDetectionReports()))
+		if len(wrapped.Vulnerabilities()) != 1 {
+			t.Fatalf("len(Vulnerabilities) = %d, want 1", len(wrapped.Vulnerabilities()))
 		}
 		if !sawPingAck.Load() {
 			t.Errorf("sawPingAck = false, want client to respond with PING ACK matching payload")
@@ -1158,12 +1144,12 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 				}.Build(),
 			}.Build()
 
-			got, err := newTestModule(dial).Detect(t.Context(), netservice.FromProto(svc))
-			if err != nil {
+			wrapped := netservice.FromProto(svc)
+			if err := newTestModule(dial).Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if len(got.GetDetectionReports()) != 1 {
-				t.Fatalf("len(DetectionReports) = %d, want 1", len(got.GetDetectionReports()))
+			if len(wrapped.Vulnerabilities()) != 1 {
+				t.Fatalf("len(Vulnerabilities) = %d, want 1", len(wrapped.Vulnerabilities()))
 			}
 			if connCount.Load() != 2 {
 				t.Errorf("connCount = %d, want 2 connections across GOAWAY reconnect", connCount.Load())
@@ -1377,12 +1363,12 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 
 			m := newTestModule(dial)
 			m.timeout = 1500 * time.Millisecond
-			got, err := m.Detect(t.Context(), netservice.FromProto(svc))
-			if err != nil {
+			wrapped := netservice.FromProto(svc)
+			if err := m.Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if got != nil && len(got.GetDetectionReports()) > 0 {
-				t.Fatalf("Detect() returned unexpected finding on malformed peer: %v", got)
+			if len(wrapped.Vulnerabilities()) > 0 {
+				t.Fatalf("Detect() recorded unexpected finding on malformed peer: %v", wrapped.Vulnerabilities())
 			}
 			if elapsed := time.Since(start); elapsed >= 1200*time.Millisecond {
 				t.Errorf("Detect() took %v on malformed peer, expected fast rejection without socket-timeout stall", elapsed)
@@ -1482,12 +1468,12 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 				}.Build(),
 			}.Build()
 
-			got, err := newTestModule(defaultDial).Detect(t.Context(), netservice.FromProto(svc))
-			if err != nil {
+			wrapped := netservice.FromProto(svc)
+			if err := newTestModule(defaultDial).Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if got != nil && len(got.GetDetectionReports()) > 0 {
-				t.Fatalf("Detect() emitted false finding when TLS ALPN was not h2: %v", got)
+			if len(wrapped.Vulnerabilities()) > 0 {
+				t.Fatalf("Detect() emitted false finding when TLS ALPN was not h2: %v", wrapped.Vulnerabilities())
 			}
 			if appBytesOnTLS.Load() != 0 {
 				t.Errorf("appBytesOnTLS = %d, want 0 HTTP/2 bytes sent over non-h2 TLS session", appBytesOnTLS.Load())
@@ -1627,9 +1613,8 @@ func TestServiceEligibilityAndTransportParity(t *testing.T) {
 				dialAddr = addr
 				return nil, errNotH2Peer
 			}
-			reports, err := newTestModule(dial).Detect(t.Context(), tc.svc)
-			if err != nil || reports != nil {
-				t.Fatalf("Detect() = (%v, %v), want (nil, nil)", reports, err)
+			if err := newTestModule(dial).Detect(t.Context(), tc.svc); err != nil || len(tc.svc.Vulnerabilities()) != 0 {
+				t.Fatalf("Detect() = (%d findings, %v), want (0, nil)", len(tc.svc.Vulnerabilities()), err)
 			}
 			if diff := cmp.Diff(tc.wantDialModes, dialModes); diff != "" {
 				t.Errorf("Detect() dialed transport modes diff (-want +got):\n%s", diff)
@@ -1874,14 +1859,15 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 			}.Build(),
 		}.Build()
 
-		got, err := newTestModule(dial).Detect(t.Context(), netservice.FromProto(svc))
-		if err != nil {
+		wrapped := netservice.FromProto(svc)
+		if err := newTestModule(dial).Detect(t.Context(), wrapped); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
-		if len(got.GetDetectionReports()) != 1 {
-			t.Fatalf("len(DetectionReports) = %d, want 1", len(got.GetDetectionReports()))
+		findings := wrapped.Vulnerabilities()
+		if len(findings) != 1 {
+			t.Fatalf("len(Vulnerabilities) = %d, want 1", len(findings))
 		}
-		detail := got.GetDetectionReports()[0].GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+		detail := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 		if !strings.Contains(detail, "http://apache.example.test:8080/second?mode=1:") {
 			t.Errorf("AdditionalDetail = %q, want matched fallback path /second?mode=1", detail)
 		}
@@ -1953,8 +1939,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			TransportProtocol:    npb.TransportProtocol_TCP,
 			SupportedHttpMethods: []string{"GET"},
 		}.Build()
-		_, err := newTestModule(defaultDial).Detect(ctx, netservice.FromProto(svc))
-		if !errors.Is(err, context.Canceled) {
+		if err := newTestModule(defaultDial).Detect(ctx, netservice.FromProto(svc)); !errors.Is(err, context.Canceled) {
 			t.Errorf("Detect() err = %v, want context.Canceled", err)
 		}
 	})
@@ -1968,8 +1953,8 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 	})
 
 	t.Run("when_endpoint_missing_address_or_context_canceled_mid_probe_handles_cleanly", func(t *testing.T) {
-		if got, err := newTestModule(defaultDial).Detect(t.Context(), nil); err != nil || got != nil {
-			t.Errorf("Detect(nil) = (%v, %v), want (nil, nil)", got, err)
+		if err := newTestModule(defaultDial).Detect(t.Context(), nil); err != nil {
+			t.Errorf("Detect(nil) err = %v, want nil", err)
 		}
 
 		emptyEpSvc := nspb.NetworkService_builder{
@@ -1978,8 +1963,9 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			SupportedHttpMethods: []string{"GET"},
 			NetworkEndpoint:      &npb.NetworkEndpoint{},
 		}.Build()
-		if got, err := newTestModule(defaultDial).Detect(t.Context(), netservice.FromProto(emptyEpSvc)); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) || got != nil {
-			t.Errorf("Detect(empty endpoint) = (%v, %v), want (nil, %v)", got, err, netendpoint.ErrEndpointMissingAddress)
+		wrappedEmpty := netservice.FromProto(emptyEpSvc)
+		if err := newTestModule(defaultDial).Detect(t.Context(), wrappedEmpty); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) || len(wrappedEmpty.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(empty endpoint) = (%d findings, %v), want (0, %v)", len(wrappedEmpty.Vulnerabilities()), err, netendpoint.ErrEndpointMissingAddress)
 		}
 
 		dotOnlyHostSvc := nspb.NetworkService_builder{
@@ -1990,8 +1976,9 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 				Port:     npb.Port_builder{PortNumber: 8080}.Build(),
 			}.Build(),
 		}.Build()
-		if got, err := newTestModule(defaultDial).Detect(t.Context(), netservice.FromProto(dotOnlyHostSvc)); err != nil || got != nil {
-			t.Errorf("Detect(dot-only hostname) = (%v, %v), want (nil, nil)", got, err)
+		wrappedDotOnly := netservice.FromProto(dotOnlyHostSvc)
+		if err := newTestModule(defaultDial).Detect(t.Context(), wrappedDotOnly); err != nil || len(wrappedDotOnly.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(dot-only hostname) = (%d findings, %v), want (0, nil)", len(wrappedDotOnly.Vulnerabilities()), err)
 		}
 
 		var cancelDialCalls atomic.Int32
@@ -2011,7 +1998,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
 			}.Build(),
 		}.Build()
-		if _, cErr := newTestModule(dialCancel).Detect(cancelCtx, netservice.FromProto(validHTTPSSvc)); !errors.Is(cErr, context.Canceled) {
+		if cErr := newTestModule(dialCancel).Detect(cancelCtx, netservice.FromProto(validHTTPSSvc)); !errors.Is(cErr, context.Canceled) {
 			t.Errorf("Detect(mid-probe cancel) err = %v, want context.Canceled", cErr)
 		}
 		if cancelDialCalls.Load() != 1 {
@@ -2028,7 +2015,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
-		if _, dErr := newTestModule(dialDeadline).Detect(expCtx, netservice.FromProto(validHTTPSSvc)); !errors.Is(dErr, context.DeadlineExceeded) {
+		if dErr := newTestModule(dialDeadline).Detect(expCtx, netservice.FromProto(validHTTPSSvc)); !errors.Is(dErr, context.DeadlineExceeded) {
 			t.Errorf("Detect(mid-probe deadline) err = %v, want context.DeadlineExceeded", dErr)
 		}
 		if deadlineDialCalls.Load() != 1 {
@@ -2038,12 +2025,13 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			t.Errorf("observedHTTPSAddr = %q, want 127.0.0.1:443 for portless https service", observedHTTPSAddr)
 		}
 
-		// Per-request dial timeout with active caller context returns (nil, nil).
+		// Per-request dial timeout with active caller context returns nil.
 		dialPerReqTimeout := func(_ context.Context, _ transportMode, _, _ string, _ time.Duration) (net.Conn, error) {
 			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}
 		}
-		if got, pErr := newTestModule(dialPerReqTimeout).Detect(t.Context(), netservice.FromProto(validHTTPSSvc)); pErr != nil || got != nil {
-			t.Errorf("Detect(per-request dial timeout) = (%v, %v), want (nil, nil)", got, pErr)
+		perReqSvc := netservice.FromProto(validHTTPSSvc)
+		if pErr := newTestModule(dialPerReqTimeout).Detect(t.Context(), perReqSvc); pErr != nil || len(perReqSvc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(per-request dial timeout) = (%d findings, %v), want (0, nil)", len(perReqSvc.Vulnerabilities()), pErr)
 		}
 
 		portlessHTTPSvc := nspb.NetworkService_builder{
@@ -2058,7 +2046,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			observedHTTPAddr = dialAddr
 			return nil, context.Canceled
 		}
-		_, _ = newTestModule(dialHTTPPortCheck).Detect(t.Context(), netservice.FromProto(portlessHTTPSvc))
+		_ = newTestModule(dialHTTPPortCheck).Detect(t.Context(), netservice.FromProto(portlessHTTPSvc))
 		if observedHTTPAddr != "127.0.0.1:80" {
 			t.Errorf("observedHTTPAddr = %q, want 127.0.0.1:80 for portless http service", observedHTTPAddr)
 		}
@@ -2106,8 +2094,9 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 				}.Build(),
 			}.Build(),
 		}.Build()
-		if got, sErr := newTestModule(dialStream1Reset).Detect(t.Context(), netservice.FromProto(multiPathSvc)); sErr != nil || got != nil {
-			t.Errorf("Detect(Stream 1 reset) = (%v, %v), want (nil, nil)", got, sErr)
+		multiPathWrapped := netservice.FromProto(multiPathSvc)
+		if sErr := newTestModule(dialStream1Reset).Detect(t.Context(), multiPathWrapped); sErr != nil || len(multiPathWrapped.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(Stream 1 reset) = (%d findings, %v), want (0, nil)", len(multiPathWrapped.Vulnerabilities()), sErr)
 		}
 		if stream1ResetStreams.Load() != 1 {
 			t.Errorf("stream1ResetStreams = %d, want 1 (must abort transport when Stream 1 roundTrip returns error)", stream1ResetStreams.Load())
@@ -3010,12 +2999,13 @@ func TestDetectTimeoutsAndCallerContext(t *testing.T) {
 
 			m := newTestModule(dialFn)
 			m.timeout = tc.reqTimeout
-			got, err := m.Detect(ctx, netservice.FromProto(svc))
+			wrapped := netservice.FromProto(svc)
+			err = m.Detect(ctx, wrapped)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
-			if got != nil {
-				t.Errorf("Detect() report = %v, want nil", got)
+			if len(wrapped.Vulnerabilities()) != 0 {
+				t.Errorf("Detect() findings = %v, want none", wrapped.Vulnerabilities())
 			}
 			if diff := cmp.Diff([]transportMode{tc.wantMode}, dialModes); diff != "" {
 				t.Errorf("Detect() dialed transport modes diff (-want +got):\n%s", diff)

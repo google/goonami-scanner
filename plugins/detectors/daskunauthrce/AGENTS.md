@@ -23,8 +23,8 @@ execution.
     verification (handshake, `identity` daemon check across `Scheduler`,
     `Worker`, `CUDAWorker`, and `Nanny`, and non-destructive `operator.add(a,
     b)` evaluation on random 8-digit integers via `run_function`, worker/nanny
-    `broadcast`, or `run`) and returns a `*dpb.DetectionReportList` with
-    `DetectionStatus_VULNERABILITY_VERIFIED` when server-computed execution
+    `broadcast`, or `run`) and records a finding with
+    `finding.VulnTypeVerified` on `service` when server-computed execution
     succeeds without authentication.
 
 ## Usage

@@ -34,16 +34,15 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 type rogueFuncDetector struct {
 	*module.BaseModule
-	detect func(context.Context, *netservice.NetworkService) (*dpb.DetectionReportList, error)
+	detect func(context.Context, *netservice.NetworkService) error
 }
 
-func newRogueFuncDetector(name string, detect func(context.Context, *netservice.NetworkService) (*dpb.DetectionReportList, error)) *rogueFuncDetector {
+func newRogueFuncDetector(name string, detect func(context.Context, *netservice.NetworkService) error) *rogueFuncDetector {
 	return &rogueFuncDetector{
 		BaseModule: module.NewBaseModule(name),
 		detect:     detect,
@@ -52,7 +51,7 @@ func newRogueFuncDetector(name string, detect func(context.Context, *netservice.
 
 func (d *rogueFuncDetector) Advisories() []*vulnpb.Vulnerability { return nil }
 
-func (d *rogueFuncDetector) Detect(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (d *rogueFuncDetector) Detect(ctx context.Context, svc *netservice.NetworkService) error {
 	return d.detect(ctx, svc)
 }
 
@@ -71,23 +70,23 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				fleet := servers.NewFleet(t)
 				port := fleet.AddHTTPBodyTarpit()
 
-				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) error {
 					if !svc.IsWebService() {
-						return nil, nil
+						return nil
 					}
 					webroot, err := svc.BuildWebRoot()
 					if err != nil {
-						return nil, err
+						return err
 					}
 					// Intentionally ignores ctx and configures no client timeout.
 					client := &http.Client{}
 					resp, err := client.Get(webroot)
 					if err != nil {
-						return nil, err
+						return err
 					}
 					defer resp.Body.Close()
 					_, _ = io.ReadAll(resp.Body)
-					return nil, nil
+					return nil
 				})
 
 				cfgProto := cpb.Config_builder{
@@ -121,19 +120,19 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				fleet := servers.NewFleet(t)
 				port := fleet.AddTCPTarpit()
 
-				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) error {
 					addr, err := svc.URIAuthority()
 					if err != nil {
-						return nil, err
+						return err
 					}
 					// Intentionally ignores ctx and sets no read deadline.
 					conn, err := net.Dial("tcp", addr)
 					if err != nil {
-						return nil, err
+						return err
 					}
 					defer conn.Close()
 					_, _ = io.ReadAll(conn)
-					return nil, nil
+					return nil
 				})
 
 				cfgProto := cpb.Config_builder{
@@ -164,22 +163,22 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				fleet := servers.NewFleet(t)
 				port := fleet.AddHTTPInfiniteStream()
 
-				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) error {
 					if !svc.IsWebService() {
-						return nil, nil
+						return nil
 					}
 					webroot, err := svc.BuildWebRoot()
 					if err != nil {
-						return nil, err
+						return err
 					}
 					client := &http.Client{}
 					resp, err := client.Get(webroot)
 					if err != nil {
-						return nil, err
+						return err
 					}
 					defer resp.Body.Close()
 					_, _ = io.ReadAll(resp.Body)
-					return nil, nil
+					return nil
 				})
 
 				cfgProto := cpb.Config_builder{
@@ -214,18 +213,18 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				fleet := servers.NewFleet(t)
 				port := fleet.AddTCPInfiniteStream()
 
-				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) error {
 					addr, err := svc.URIAuthority()
 					if err != nil {
-						return nil, err
+						return err
 					}
 					conn, err := net.Dial("tcp", addr)
 					if err != nil {
-						return nil, err
+						return err
 					}
 					defer conn.Close()
 					_, _ = io.ReadAll(conn)
-					return nil, nil
+					return nil
 				})
 
 				cfgProto := cpb.Config_builder{

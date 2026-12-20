@@ -24,7 +24,8 @@ differential and causal-ablation control.
     ignores
     `php_session_initialize() == FAILURE` and invokes `php_session_flush(1)`,
     then verifies that the startup write warning disappears when
-    `PHP_SESSION_UPLOAD_PROGRESS` is omitted.
+    `PHP_SESSION_UPLOAD_PROGRESS` is omitted, recording a
+    `finding.VulnTypeVerified` finding on `service` when verified.
 
 ## Usage
 

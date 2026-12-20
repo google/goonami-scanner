@@ -33,12 +33,12 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/crypto/ssh"
 	"google.golang.org/protobuf/proto"
 
 	bruteforceconfigpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	configpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	detectionpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	networkpb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	networkservicepb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vulnerabilitypb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -132,10 +132,10 @@ func startCancelingSSHServer(t *testing.T, cancel context.CancelFunc) *networkse
 	return srv.NetworkService()
 }
 
-func extractFoundCredentials(reports *detectionpb.DetectionReportList) []string {
+func extractFoundCredentials(service *netservice.NetworkService) []string {
 	var creds []string
-	for _, r := range reports.GetDetectionReports() {
-		for _, ad := range r.GetVulnerability().GetAdditionalDetails() {
+	for _, f := range service.Vulnerabilities() {
+		for _, ad := range f.Vulnerability.GetAdditionalDetails() {
 			creds = append(creds, ad.GetTextData().GetText())
 		}
 	}
@@ -307,20 +307,20 @@ func TestDetect_WeakCredentialsFound(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, netservice.FromProto(svc))
-			if err != nil {
+			wrapped := netservice.FromProto(svc)
+			if err := detector.Detect(ctx, wrapped); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			if len(reports.GetDetectionReports()) != 1 {
-				t.Fatalf("len(Detect(%v).GetDetectionReports()) = %d, want 1", svc, len(reports.GetDetectionReports()))
+			findings := wrapped.Vulnerabilities()
+			if len(findings) != 1 {
+				t.Fatalf("len(Detect(%v) findings) = %d, want 1", svc, len(findings))
 			}
 
-			report := reports.GetDetectionReports()[0]
-			if got := report.GetDetectionStatus(); got != detectionpb.DetectionStatus_VULNERABILITY_VERIFIED {
-				t.Errorf("report.GetDetectionStatus() = %v, want %v", got, detectionpb.DetectionStatus_VULNERABILITY_VERIFIED)
+			if got := findings[0].Type; got != finding.VulnTypeVerified {
+				t.Errorf("finding.Type = %v, want %v", got, finding.VulnTypeVerified)
 			}
 
-			gotCreds := extractFoundCredentials(reports)
+			gotCreds := extractFoundCredentials(wrapped)
 			if diff := cmp.Diff(tc.wantCreds, gotCreds); diff != "" {
 				t.Errorf("Detect(%v) credentials diff (-want +got):\n%s", svc, diff)
 			}
@@ -375,12 +375,12 @@ func TestDetect_KeyboardInteractiveAndEmptyPassword(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, netservice.FromProto(svc))
-			if err != nil {
+			wrapped := netservice.FromProto(svc)
+			if err := detector.Detect(ctx, wrapped); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
 
-			gotCreds := extractFoundCredentials(reports)
+			gotCreds := extractFoundCredentials(wrapped)
 			if diff := cmp.Diff(tc.wantCreds, gotCreds); diff != "" {
 				t.Errorf("Detect(%v) credentials diff (-want +got):\n%s", svc, diff)
 			}
@@ -429,12 +429,12 @@ func TestDetect_NoWeakCredentials(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, netservice.FromProto(svc))
-			if err != nil {
+			wrapped := netservice.FromProto(svc)
+			if err := detector.Detect(ctx, wrapped); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			if len(reports.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%v) returned %d reports, want 0", svc, len(reports.GetDetectionReports()))
+			if len(wrapped.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) recorded %d findings, want 0", svc, len(wrapped.Vulnerabilities()))
 			}
 		})
 	}
@@ -492,12 +492,12 @@ func TestDetect_PublicKeyOnlyAndNonSSHService(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, netservice.FromProto(tc.svc))
-			if err != nil {
+			wrapped := netservice.FromProto(tc.svc)
+			if err := detector.Detect(ctx, wrapped); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", tc.svc, err)
 			}
-			if len(reports.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%v) returned %d reports, want 0", tc.svc, len(reports.GetDetectionReports()))
+			if len(wrapped.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) recorded %d findings, want 0", tc.svc, len(wrapped.Vulnerabilities()))
 			}
 		})
 	}
@@ -672,12 +672,12 @@ func TestDetect_StopsCleanlyOnMidRunTransportFailure(t *testing.T) {
 		t.Fatalf("NewWithOptions() unexpected error: %v", err)
 	}
 
-	reports, err := detector.Detect(t.Context(), netservice.FromProto(svc))
-	if err != nil {
+	wrapped := netservice.FromProto(svc)
+	if err := detector.Detect(t.Context(), wrapped); err != nil {
 		t.Fatalf("Detect() unexpected error: %v", err)
 	}
-	if len(reports.GetDetectionReports()) != 0 {
-		t.Errorf("len(Detect().GetDetectionReports()) = %d, want 0", len(reports.GetDetectionReports()))
+	if len(wrapped.Vulnerabilities()) != 0 {
+		t.Errorf("len(Vulnerabilities()) = %d, want 0", len(wrapped.Vulnerabilities()))
 	}
 	// 1 fingerprint probe + maxConsecutiveTransportErrors (3) failed attempts = 4 connections, not 1+9=10.
 	if got, want := connCount.Load(), int32(1+maxConsecutiveTransportErrors); got != want {

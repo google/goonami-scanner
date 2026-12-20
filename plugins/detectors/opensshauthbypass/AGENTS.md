@@ -24,9 +24,8 @@ passwords exceeding 256 bytes.
     authentication is
     disabled, and tests candidate accounts (`root`, `alpine`, `sshuser`,
     `admin`, `user`, `guest`) using two distinct 300-byte passwords paired with
-    a `<= 256`-byte negative control. When verified, returns a
-    `*dpb.DetectionReportList` with `DetectionStatus_VULNERABILITY_VERIFIED` and
-    `Severity_CRITICAL`.
+    a `<= 256`-byte negative control. When verified, records a
+    `finding.VulnTypeVerified` finding (`Severity_CRITICAL`) on `service`.
 
 ## Usage
 

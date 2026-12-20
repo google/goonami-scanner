@@ -33,10 +33,10 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -167,16 +167,16 @@ func TestDetect_NonWebServiceAndInvalidInputs(t *testing.T) {
 			}.Build(),
 		}.Build(),
 	}.Build())
-	if reports, err := det.Detect(ctx, sshService); err != nil || reports != nil {
-		t.Errorf("Detect(ssh) = (%v, %v), want (nil, nil)", reports, err)
+	if err := det.Detect(ctx, sshService); err != nil || len(sshService.Vulnerabilities()) != 0 {
+		t.Errorf("Detect(ssh) = (%d findings, %v), want (0, nil)", len(sshService.Vulnerabilities()), err)
 	}
 
 	missingEndpointWebService := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:          "http",
 		SupportedHttpMethods: []string{"POST"},
 	}.Build())
-	if reports, err := det.Detect(ctx, missingEndpointWebService); err != nil || reports != nil {
-		t.Errorf("Detect(missingEndpoint) = (%v, %v), want (nil, nil)", reports, err)
+	if err := det.Detect(ctx, missingEndpointWebService); err != nil || len(missingEndpointWebService.Vulnerabilities()) != 0 {
+		t.Errorf("Detect(missingEndpoint) = (%d findings, %v), want (0, nil)", len(missingEndpointWebService.Vulnerabilities()), err)
 	}
 
 	nilCfgDet, err := New(ctx, nil)
@@ -197,7 +197,7 @@ func TestDetect_NonWebServiceAndInvalidInputs(t *testing.T) {
 			}.Build(),
 		}.Build(),
 	}.Build())
-	if _, err := nilCfgDet.Detect(ctx, validEndpointWebService); err == nil {
+	if err := nilCfgDet.Detect(ctx, validEndpointWebService); err == nil {
 		t.Errorf("Detect() with nil config succeeded, want error")
 	}
 }
@@ -257,21 +257,22 @@ func TestDetect_VulnerableBrotliServerWithCanaryReflection_ReportsVulnerability(
 		t.Fatalf("New() error = %v", err)
 	}
 
-	reports, err := det.Detect(ctx, newWebServiceForTest(t, ts))
-	if err != nil {
+	svc := newWebServiceForTest(t, ts)
+	if err := det.Detect(ctx, svc); err != nil {
 		t.Fatalf("Detect() unexpected error = %v", err)
 	}
-	if reports == nil || len(reports.GetDetectionReports()) != 1 {
-		t.Fatalf("Detect() reports = %v, want 1 report", reports)
+	findings := svc.Vulnerabilities()
+	if len(findings) != 1 {
+		t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1", len(findings))
 	}
-	gotReport := reports.GetDetectionReports()[0]
-	if gotReport.GetDetectionStatus() != dpb.DetectionStatus_VULNERABILITY_VERIFIED {
-		t.Errorf("DetectionStatus = %v, want VULNERABILITY_VERIFIED", gotReport.GetDetectionStatus())
+	gotFinding := findings[0]
+	if gotFinding.Type != finding.VulnTypeVerified {
+		t.Errorf("finding.Type = %v, want %v", gotFinding.Type, finding.VulnTypeVerified)
 	}
-	if gotReport.GetVulnerability().GetMainId().GetValue() != "CVE-2026-111497" {
-		t.Errorf("MainId.Value = %q, want %q", gotReport.GetVulnerability().GetMainId().GetValue(), "CVE-2026-111497")
+	if gotFinding.Vulnerability.GetMainId().GetValue() != "CVE-2026-111497" {
+		t.Errorf("MainId.Value = %q, want %q", gotFinding.Vulnerability.GetMainId().GetValue(), "CVE-2026-111497")
 	}
-	details := gotReport.GetVulnerability().GetAdditionalDetails()
+	details := gotFinding.Vulnerability.GetAdditionalDetails()
 	if len(details) != 1 || details[0].GetTextData().GetText() == "" {
 		t.Errorf("AdditionalDetails = %v, want 1 non-empty detail", details)
 	}
@@ -326,12 +327,12 @@ func TestDetect_VulnerableBrotliServerStatusOnlyDifferential_OnRedirectingCandid
 		t.Fatalf("New() error = %v", err)
 	}
 
-	reports, err := det.Detect(ctx, newWebServiceForTest(t, ts))
-	if err != nil {
+	svc := newWebServiceForTest(t, ts)
+	if err := det.Detect(ctx, svc); err != nil {
 		t.Fatalf("Detect() unexpected error = %v", err)
 	}
-	if reports == nil || len(reports.GetDetectionReports()) != 1 {
-		t.Fatalf("Detect() reports = %v, want 1 report on /graphql", reports)
+	if len(svc.Vulnerabilities()) != 1 {
+		t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1 report on /graphql", len(svc.Vulnerabilities()))
 	}
 	if got := rootReqs.Load(); got != 1 {
 		t.Errorf("rootReqs = %d, want 1 (Step 1 415 status must skip Step 2)", got)
@@ -374,12 +375,12 @@ func TestDetect_PatchedBrotliServerRejectingProbe_StopsAfterMaxProbes(t *testing
 		t.Fatalf("New() error = %v", err)
 	}
 
-	reports, err := det.Detect(ctx, newWebServiceForTest(t, ts))
-	if err != nil {
+	svc := newWebServiceForTest(t, ts)
+	if err := det.Detect(ctx, svc); err != nil {
 		t.Fatalf("Detect() unexpected error = %v", err)
 	}
-	if reports != nil && len(reports.GetDetectionReports()) > 0 {
-		t.Errorf("Detect() reports = %v, want nil for patched server", reports)
+	if len(svc.Vulnerabilities()) > 0 {
+		t.Errorf("Detect() findings = %v, want none for patched server", svc.Vulnerabilities())
 	}
 	if got := int(probesReceived.Load()); got != maxProbesPerService {
 		t.Errorf("probesReceived = %d, want %d (maxProbesPerService)", got, maxProbesPerService)
@@ -401,12 +402,12 @@ func TestDetect_Step1IOErrorCircuitBreaker(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := det.Detect(t.Context(), newWebServiceForTest(t, ts))
-		if err != nil {
+		svc := newWebServiceForTest(t, ts)
+		if err := det.Detect(t.Context(), svc); err != nil {
 			t.Fatalf("Detect() unexpected error = %v", err)
 		}
-		if reports != nil {
-			t.Errorf("Detect() = %v, want nil", reports)
+		if len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("len(svc.Vulnerabilities()) = %d, want 0", len(svc.Vulnerabilities()))
 		}
 		if got := int(reqs.Load()); got != maxConsecutiveStep1IOErrors {
 			t.Errorf("reqs = %d, want %d (maxConsecutiveStep1IOErrors)", got, maxConsecutiveStep1IOErrors)
@@ -442,12 +443,12 @@ func TestDetect_Step1IOErrorCircuitBreaker(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := det.Detect(t.Context(), newWebServiceForTest(t, ts))
-		if err != nil {
+		svc := newWebServiceForTest(t, ts)
+		if err := det.Detect(t.Context(), svc); err != nil {
 			t.Fatalf("Detect() unexpected error = %v", err)
 		}
-		if reports == nil || len(reports.GetDetectionReports()) != 1 {
-			t.Fatalf("Detect() reports = %v, want 1 report on /api/graphql", reports)
+		if len(svc.Vulnerabilities()) != 1 {
+			t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1 on /api/graphql", len(svc.Vulnerabilities()))
 		}
 	})
 }
@@ -621,12 +622,12 @@ func TestDetect_NegativeDifferentialAndErrorPaths_DoesNotReport(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() error = %v", err)
 			}
-			reports, err := det.Detect(t.Context(), newWebServiceForTest(t, ts))
-			if err != nil {
+			svc := newWebServiceForTest(t, ts)
+			if err := det.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect() unexpected error = %v", err)
 			}
-			if reports != nil && len(reports.GetDetectionReports()) > 0 {
-				t.Errorf("Detect() = %v, want no reports", reports)
+			if len(svc.Vulnerabilities()) > 0 {
+				t.Errorf("Detect() findings = %v, want none", svc.Vulnerabilities())
 			}
 			if got := probeCount.Load(); got != tc.wantProbesSent {
 				t.Errorf("probeCount = %d, want %d", got, tc.wantProbesSent)

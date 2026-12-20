@@ -36,11 +36,11 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -393,7 +393,7 @@ func TestDetect(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(t.Context(), svc)
+			err = detector.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -414,19 +414,26 @@ func TestDetect(t *testing.T) {
 				}
 			}
 
+			findings := svc.Vulnerabilities()
 			if tc.wantFindings {
 				if !bytes.Contains(gotReq2, tc.wantStep2Probe) {
 					t.Errorf("step 2 request missing expected Kryo payload %x: %x", tc.wantStep2Probe, gotReq2)
 				}
-				want := buildDetectionReport(svc, vulnerableTreeMapMsg)
-				if diff := cmp.Diff(want, reports, protocmp.Transform(), protocmp.IgnoreFields(&dpb.DetectionReport{}, "detection_timestamp")); diff != "" {
-					t.Errorf("Detect() reports diff (-want +got):\n%s", diff)
+				if len(findings) != 1 {
+					t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1", len(findings))
+				}
+				if findings[0].Type != finding.VulnTypeVerified {
+					t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
+				}
+				want := buildVulnerability(vulnerableTreeMapMsg)
+				if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+					t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 				}
 				return
 			}
 
-			if reports != nil && len(reports.GetDetectionReports()) > 0 {
-				t.Errorf("Detect() returned unexpected reports: %v", reports)
+			if len(findings) > 0 {
+				t.Errorf("Detect() recorded unexpected findings: %v", findings)
 			}
 		})
 	}
@@ -594,7 +601,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(t.Context(), svc)
+			err = detector.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -607,10 +614,17 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 				t.Fatalf("len(seenRequests) = %d, want %d", len(gotRequests), tc.wantCalls)
 			}
 
+			findings := svc.Vulnerabilities()
 			if tc.wantFindings {
-				want := buildDetectionReport(svc, vulnerableTreeMapMsg)
-				if diff := cmp.Diff(want, reports, protocmp.Transform(), protocmp.IgnoreFields(&dpb.DetectionReport{}, "detection_timestamp")); diff != "" {
-					t.Errorf("Detect() reports diff (-want +got):\n%s", diff)
+				if len(findings) != 1 {
+					t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1", len(findings))
+				}
+				if findings[0].Type != finding.VulnTypeVerified {
+					t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
+				}
+				want := buildVulnerability(vulnerableTreeMapMsg)
+				if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+					t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 				}
 				if !bytes.Contains(gotRequests[4], []byte("sample_tbl")) || !bytes.Contains(gotRequests[4], hive23NestedTreeMapExpr) {
 					t.Errorf("step 5 request missing discovered table sample_tbl or hive23NestedTreeMapExpr: %x", gotRequests[4])
@@ -618,8 +632,8 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 				return
 			}
 
-			if reports != nil && len(reports.GetDetectionReports()) > 0 {
-				t.Errorf("Detect() returned unexpected reports: %v", reports)
+			if len(findings) > 0 {
+				t.Errorf("Detect() recorded unexpected findings: %v", findings)
 			}
 		})
 	}
@@ -704,12 +718,12 @@ func TestDetectServiceFiltering(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(t.Context(), svc)
+			err = detector.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if reports != nil && len(reports.GetDetectionReports()) > 0 {
-				t.Errorf("Detect() returned unexpected reports: %v", reports)
+			if len(svc.Vulnerabilities()) > 0 {
+				t.Errorf("Detect() recorded unexpected findings: %v", svc.Vulnerabilities())
 			}
 			if accepts.Load() != tc.wantAccepts {
 				t.Errorf("server accepts = %d, want %d", accepts.Load(), tc.wantAccepts)
@@ -761,12 +775,12 @@ func TestDetectInvalidInputErrors(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 
-			reports, err := detector.Detect(ctx, tc.svc)
+			err = detector.Detect(ctx, tc.svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
-			if reports != nil {
-				t.Errorf("Detect() = %v, want nil", reports)
+			if len(tc.svc.Vulnerabilities()) > 0 {
+				t.Errorf("Detect() recorded unexpected findings: %v", tc.svc.Vulnerabilities())
 			}
 		})
 	}
@@ -881,12 +895,12 @@ func TestDetectContextCancellation(t *testing.T) {
 				defer expCancel()
 			}
 
-			reports, err := detector.Detect(detectCtx, svc)
+			err = detector.Detect(detectCtx, svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
-			if reports != nil && len(reports.GetDetectionReports()) > 0 {
-				t.Errorf("Detect() returned unexpected reports: %v", reports)
+			if len(svc.Vulnerabilities()) > 0 {
+				t.Errorf("Detect() recorded unexpected findings: %v", svc.Vulnerabilities())
 			}
 			if accepts.Load() != tc.wantAccepts {
 				t.Errorf("server accepts = %d, want %d", accepts.Load(), tc.wantAccepts)
@@ -1024,14 +1038,14 @@ func TestDetectPerRequestTimeoutsReturnNil(t *testing.T) {
 			det.(*Module).timeout = tc.reqTimeout
 
 			start := time.Now()
-			reports, err := det.Detect(t.Context(), svc)
+			err = det.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
 			if elapsed := time.Since(start); elapsed > 2*time.Second {
 				t.Errorf("Detect() took %v, expected bounded per-request timeout", elapsed)
 			}
-			if got := len(reports.GetDetectionReports()) > 0; got != tc.wantFindings {
+			if got := len(svc.Vulnerabilities()) > 0; got != tc.wantFindings {
 				t.Errorf("Detect() findings = %v, want %v", got, tc.wantFindings)
 			}
 			if accepts.Load() < tc.wantMinAccepts {

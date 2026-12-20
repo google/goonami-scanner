@@ -35,10 +35,9 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -173,19 +172,19 @@ func baseVulnerability() *vpb.Vulnerability {
 }
 
 // Detect probes the target network service for CVE-2022-41137.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	if service.IsWebService() || !service.IsTCP() {
-		return nil, nil
+		return nil
 	}
 
 	addr, err := service.URIAuthority()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	client := &thriftClient{
@@ -196,16 +195,17 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	metaMsg, vulnerable, err := client.probeTarget(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return ctxErr
 		}
 		log.DebugContextf(ctx, log.DebugLevelService, "Hive Metastore probe to %q failed: %v", addr, err) // NOMUTANTS -- diagnostic logging
-		return nil, nil
+		return nil
 	}
 	if !vulnerable {
-		return nil, nil
+		return nil
 	}
 
-	return buildDetectionReport(service, metaMsg), nil
+	service.AddVulnerability(buildVulnerability(metaMsg), finding.VulnTypeVerified)
+	return nil
 }
 
 type thriftClient struct {
@@ -532,7 +532,7 @@ func readStringListReply(r io.Reader, wantMethod string, wantSeqID uint32) ([]st
 	return items, nil
 }
 
-func buildDetectionReport(service *netservice.NetworkService, metaExceptionMsg string) *dpb.DetectionReportList {
+func buildVulnerability(metaExceptionMsg string) *vpb.Vulnerability {
 	vuln := baseVulnerability()
 	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
 		vpb.AdditionalDetail_builder{
@@ -542,16 +542,5 @@ func buildDetectionReport(service *netservice.NetworkService, metaExceptionMsg s
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }

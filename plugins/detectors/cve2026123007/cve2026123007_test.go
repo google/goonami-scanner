@@ -43,19 +43,17 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var fixedTestTime = time.Date(2026, time.November, 19, 12, 0, 0, 0, time.UTC)
@@ -796,7 +794,7 @@ func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
 				return nil, errors.New("unexpected dial")
 			}
 
-			got, err := mod.Detect(t.Context(), tc.service)
+			err := mod.Detect(t.Context(), tc.service)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("Detect(%s) error = %v, want %v", tc.name, err, tc.wantErr)
@@ -804,8 +802,8 @@ func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
 			} else if err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if len(got.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%s) reports = %v, want empty", tc.name, got)
+			if tc.service != nil && len(tc.service.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%s) findings = %v, want empty", tc.name, tc.service.Vulnerabilities())
 			}
 			if gotDials := dials.Load(); gotDials != 0 {
 				t.Errorf("Detect(%s) dial count = %d, want 0", tc.name, gotDials)
@@ -856,12 +854,12 @@ func TestDetect_EndpointTargeting(t *testing.T) {
 			srv := newVulnerableFakeNginx()
 			mod := newTestModule(t, srv)
 
-			got, err := mod.Detect(t.Context(), tc.service)
-			if err != nil {
+			if err := mod.Detect(t.Context(), tc.service); err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if len(got.GetDetectionReports()) != 1 {
-				t.Fatalf("Detect(%s) report count = %d, want 1", tc.name, len(got.GetDetectionReports()))
+			findings := tc.service.Vulnerabilities()
+			if len(findings) != 1 {
+				t.Fatalf("Detect(%s) finding count = %d, want 1", tc.name, len(findings))
 			}
 
 			srv.mu.Lock()
@@ -871,7 +869,7 @@ func TestDetect_EndpointTargeting(t *testing.T) {
 				t.Errorf("Detect(%s) target = (dial=%q, sni=%q, auth=%q), want (%q, %q, %q)",
 					tc.name, gotDial, gotSNI, gotAuth, tc.wantDialAddr, tc.wantSNI, tc.wantAuthority)
 			}
-			detail := got.GetDetectionReports()[0].GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+			detail := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 			if !strings.Contains(detail, tc.wantDetailPart) {
 				t.Errorf("Detect(%s) additional detail = %q, want substring %q", tc.name, detail, tc.wantDetailPart)
 			}
@@ -1093,11 +1091,12 @@ func TestDetect_GreetingAndExclusions(t *testing.T) {
 			tc.configure(srv)
 			mod := newTestModule(t, srv)
 
-			got, err := mod.Detect(t.Context(), buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true))
-			if err != nil {
+			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true)
+			if err := mod.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if gotFinding := len(got.GetDetectionReports()) > 0; gotFinding != tc.wantFinding {
+			findings := svc.Vulnerabilities()
+			if gotFinding := len(findings) > 0; gotFinding != tc.wantFinding {
 				t.Fatalf("Detect(%s) finding = %t, want %t", tc.name, gotFinding, tc.wantFinding)
 			}
 			if tc.wantZeroBursts {
@@ -1109,7 +1108,7 @@ func TestDetect_GreetingAndExclusions(t *testing.T) {
 				}
 			}
 			if tc.wantFinding {
-				detail := got.GetDetectionReports()[0].GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+				detail := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 				if !strings.Contains(detail, tc.wantDetailPart) {
 					t.Errorf("Detect(%s) additional detail = %q, want substring %q", tc.name, detail, tc.wantDetailPart)
 				}
@@ -1400,11 +1399,12 @@ func TestDetect_PathDiscoveryAndHeaderLimits(t *testing.T) {
 			tc.configure(srv)
 			mod := newTestModule(t, srv)
 
-			got, err := mod.Detect(t.Context(), buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true, tc.crawlURLs...))
-			if err != nil {
+			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true, tc.crawlURLs...)
+			if err := mod.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if gotFinding := len(got.GetDetectionReports()) > 0; gotFinding != tc.wantFinding {
+			findings := svc.Vulnerabilities()
+			if gotFinding := len(findings) > 0; gotFinding != tc.wantFinding {
 				t.Fatalf("Detect(%s) finding = %t, want %t", tc.name, gotFinding, tc.wantFinding)
 			}
 			if tc.wantZeroBursts {
@@ -1440,7 +1440,7 @@ func TestDetect_PathDiscoveryAndHeaderLimits(t *testing.T) {
 				}
 			}
 			if tc.wantFinding {
-				detail := got.GetDetectionReports()[0].GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+				detail := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 				if !strings.Contains(detail, tc.wantDetailPart) {
 					t.Errorf("Detect(%s) additional detail = %q, want substring %q", tc.name, detail, tc.wantDetailPart)
 				}
@@ -1676,12 +1676,12 @@ func TestDetect_FlowControlOracleAndRetry(t *testing.T) {
 			return 100
 		}
 
-		got, err := mod.Detect(t.Context(), buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, true))
-		if err != nil {
+		svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, true)
+		if err := mod.Detect(t.Context(), svc); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
-		if len(got.GetDetectionReports()) != 0 {
-			t.Errorf("Detect() reports = %v, want empty", got)
+		if len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect() findings = %v, want empty", svc.Vulnerabilities())
 		}
 		srv.mu.Lock()
 		gotBursts := srv.burstConnCount
@@ -1699,11 +1699,11 @@ func TestDetect_FlowControlOracleAndRetry(t *testing.T) {
 			mod.interBatchDelay = tc.interBatch
 
 			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, tc.tlsService)
-			got, err := mod.Detect(t.Context(), svc)
-			if err != nil {
+			if err := mod.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if gotFinding := len(got.GetDetectionReports()) > 0; gotFinding != tc.wantFinding {
+			findings := svc.Vulnerabilities()
+			if gotFinding := len(findings) > 0; gotFinding != tc.wantFinding {
 				t.Fatalf("Detect(%s) finding = %t, want %t", tc.name, gotFinding, tc.wantFinding)
 			}
 			if rst := srv.clientRSTCount.Load(); rst != 0 {
@@ -1734,19 +1734,15 @@ func TestDetect_FlowControlOracleAndRetry(t *testing.T) {
 					TextData:    vpb.TextData_builder{Text: "placeholder"}.Build(),
 				}.Build(),
 			})
-			wantReport := dpb.DetectionReport_builder{
-				TargetInfo:         rpb.TargetInfo_builder{NetworkEndpoints: []*npb.NetworkEndpoint{svc.Proto().GetNetworkEndpoint()}}.Build(),
-				NetworkService:     svc.Proto(),
-				DetectionTimestamp: tspb.New(fixedTestTime),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      wantVuln,
-			}.Build()
 
-			report := got.GetDetectionReports()[0]
-			if diff := cmp.Diff(wantReport, report, protocmp.Transform(), protocmp.IgnoreFields(&vpb.TextData{}, "text")); diff != "" {
-				t.Errorf("Detect(%s) report mismatch (-want +got):\n%s", tc.name, diff)
+			gotFinding := findings[0]
+			if gotFinding.Type != finding.VulnTypeVerified {
+				t.Errorf("Detect(%s) gotFinding.Type = %v, want %v", tc.name, gotFinding.Type, finding.VulnTypeVerified)
 			}
-			detail := report.GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+			if diff := cmp.Diff(wantVuln, gotFinding.Vulnerability, protocmp.Transform(), protocmp.IgnoreFields(&vpb.TextData{}, "text")); diff != "" {
+				t.Errorf("Detect(%s) vulnerability mismatch (-want +got):\n%s", tc.name, diff)
+			}
+			detail := gotFinding.Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 			if !strings.Contains(detail, tc.wantDetailPart) {
 				t.Errorf("Detect(%s) additional detail = %q, want substring %q", tc.name, detail, tc.wantDetailPart)
 			}
@@ -1946,7 +1942,8 @@ func TestDetect_ContextCancellationAndDialErrors(t *testing.T) {
 			}
 
 			start := time.Now()
-			got, err := mod.Detect(ctx, buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true, tc.crawlURLs...))
+			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true, tc.crawlURLs...)
+			err := mod.Detect(ctx, svc)
 			elapsed := time.Since(start)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
@@ -1955,8 +1952,8 @@ func TestDetect_ContextCancellationAndDialErrors(t *testing.T) {
 			} else if err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if got != nil {
-				t.Errorf("Detect(%s) reports = %v, want nil", tc.name, got)
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%s) findings = %v, want empty", tc.name, svc.Vulnerabilities())
 			}
 			if gotDials := dialCount.Load(); gotDials != tc.wantDials {
 				t.Errorf("Detect(%s) dial count = %d, want %d", tc.name, gotDials, tc.wantDials)
@@ -2060,12 +2057,13 @@ func TestLoopbackDefaultDial_PerRequestTimeouts(t *testing.T) {
 			mod.interBatchDelay = 0
 			mod.preDrainDelay = 0
 
-			got, err := mod.Detect(t.Context(), buildWebService("localhost", "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS))
+			svc := buildWebService("localhost", "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS)
+			err := mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if got != nil {
-				t.Errorf("Detect(%s) reports = %v, want nil", tc.name, got)
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%s) findings = %v, want empty", tc.name, svc.Vulnerabilities())
 			}
 		})
 	}
@@ -2200,11 +2198,12 @@ func TestLoopbackDefaultDial_NginxH2AndTLS(t *testing.T) {
 			mod.interBatchDelay = 2 * time.Millisecond
 			mod.preDrainDelay = 2 * time.Millisecond
 
-			got, err := mod.Detect(t.Context(), buildWebService(tc.host, "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS))
+			svc := buildWebService(tc.host, "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS)
+			err := mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if gotFinding := len(got.GetDetectionReports()) > 0; gotFinding != tc.wantFinding {
+			if gotFinding := len(svc.Vulnerabilities()) > 0; gotFinding != tc.wantFinding {
 				t.Fatalf("Detect(%s) finding = %t, want %t", tc.name, gotFinding, tc.wantFinding)
 			}
 		})
@@ -2259,12 +2258,13 @@ func TestLoopbackDefaultDial_NonH2AndClosedPorts(t *testing.T) {
 			}
 
 			mod := newTestModule(t, nil)
-			got, err := mod.Detect(t.Context(), buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS))
+			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS)
+			err := mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
-			if len(got.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%s) reports = %v, want empty", tc.name, got)
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%s) findings = %v, want empty", tc.name, svc.Vulnerabilities())
 			}
 			if gotAccepts := accepts.Load(); gotAccepts != tc.wantAccepts {
 				t.Errorf("Detect(%s) accept count = %d, want %d", tc.name, gotAccepts, tc.wantAccepts)

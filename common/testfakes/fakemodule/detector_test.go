@@ -23,21 +23,21 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func TestFakeDetectFnNoFindings(t *testing.T) {
-	if _, err := FakeDetectFnNoFindings(t.Context(), nil); err != nil {
+	if err := FakeDetectFnNoFindings(t.Context(), nil); err != nil {
 		t.Errorf("FakeDetectFnNoFindings() = %v, want nil", err)
 	}
 }
 
 func TestFakeDetectFnErrors(t *testing.T) {
-	if _, err := FakeDetectFnErrors(t.Context(), nil); err != ErrFakeDetectGeneric {
+	if err := FakeDetectFnErrors(t.Context(), nil); err != ErrFakeDetectGeneric {
 		t.Errorf("FakeDetectFnErrors() = %v, want %v", err, ErrFakeDetectGeneric)
 	}
 }
@@ -98,39 +98,25 @@ func TestFakeVulnDetectorAdvisories(t *testing.T) {
 }
 
 func TestFakeVulnDetectorDetect(t *testing.T) {
+	wantVuln := vulnpb.Vulnerability_builder{Title: "test-vuln"}.Build()
 	tests := []struct {
 		name     string
 		detectFn FakeDetectFn
 		wantErr  error
-		want     *dpb.DetectionReportList
+		want     *vulnpb.Vulnerability
 	}{
 		{
-			name: "when_detection_succeeds_returns_report",
-			detectFn: func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-				return dpb.DetectionReportList_builder{
-					DetectionReports: []*dpb.DetectionReport{
-						dpb.DetectionReport_builder{
-							Vulnerability: vulnpb.Vulnerability_builder{
-								Title: "test-vuln",
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(), nil
+			name: "when_detection_succeeds_records_finding",
+			detectFn: func(ctx context.Context, svc *netservice.NetworkService) error {
+				svc.AddVulnerability(wantVuln, finding.VulnTypeVerified)
+				return nil
 			},
-			want: dpb.DetectionReportList_builder{
-				DetectionReports: []*dpb.DetectionReport{
-					dpb.DetectionReport_builder{
-						Vulnerability: vulnpb.Vulnerability_builder{
-							Title: "test-vuln",
-						}.Build(),
-					}.Build(),
-				},
-			}.Build(),
+			want: wantVuln,
 		},
 		{
 			name: "when_detection_errors_it_propagates_error",
-			detectFn: func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-				return nil, ErrFakeDetectGeneric
+			detectFn: func(ctx context.Context, svc *netservice.NetworkService) error {
+				return ErrFakeDetectGeneric
 			},
 			wantErr: ErrFakeDetectGeneric,
 		},
@@ -139,10 +125,10 @@ func TestFakeVulnDetectorDetect(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := NewFakeVulnDetector("test", tc.detectFn)
-			svc := nspb.NetworkService_builder{
+			svc := netservice.FromProto(nspb.NetworkService_builder{
 				ServiceName: "original",
-			}.Build()
-			got, err := fake.Detect(t.Context(), netservice.FromProto(svc))
+			}.Build())
+			err := fake.Detect(t.Context(), svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
@@ -155,8 +141,12 @@ func TestFakeVulnDetectorDetect(t *testing.T) {
 				t.Errorf("Detect() call count = %d, want 1", fake.CountCalls())
 			}
 
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
-				t.Errorf("Detect() diff (-want +got):\n%s", diff)
+			findings := svc.Vulnerabilities()
+			if len(findings) != 1 {
+				t.Fatalf("len(Vulnerabilities()) = %d, want 1", len(findings))
+			}
+			if diff := cmp.Diff(tc.want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+				t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 			}
 		})
 	}

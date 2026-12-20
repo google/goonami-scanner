@@ -37,10 +37,9 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -127,26 +126,26 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect checks whether service terminates HTTP/2 with an unpatched NGINX
 // ngx_http_v2 flow-control window validator vulnerable to CVE-2026-123007.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	if !isSupportedService(service) {
-		return nil, nil
+		return nil
 	}
 
 	opts := goohttp.DefaultClientOptions()
 	if err := opts.LoadAuthorities(service); err != nil {
-		return nil, err
+		return err
 	}
 	if len(opts.AllowedAuthorities) == 0 {
-		return nil, nil
+		return nil
 	}
 
 	port := service.Port()
 	if port == 0 || port > 65535 {
-		return nil, nil
+		return nil
 	}
 
 	// Rely on fp/sslsupport (service.HasTLS) to pick TLS h2 vs cleartext h2c.
@@ -156,23 +155,24 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	}
 	target, ok := buildProbeTarget(mode, opts.AllowedAuthorities, service.Hostname(), port)
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	crawledPaths := crawledCandidatePaths(service, target.baseURL(), opts, maxCrawledCandidates)
 	ev, err := m.probeTarget(ctx, target, opts, crawledPaths)
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
+		return ctxErr
 	}
-	// NOMUTANTS -- diagnostic logging only; probeTarget always returns nil ev on error so ev == nil below returns (nil, nil)
+	// NOMUTANTS -- diagnostic logging only; probeTarget always returns nil ev on error so ev == nil below returns nil
 	if err != nil {
 		log.DebugContextf(ctx, log.DebugLevelService, "HTTP/2 %s flow-control probe on %s did not match: %v", target.mode, target.dialAddr, err)
-		return nil, nil
+		return nil
 	}
 	if ev == nil {
-		return nil, nil
+		return nil
 	}
-	return m.buildDetectionReport(service, ev), nil
+	service.AddVulnerability(buildVulnerability(ev), finding.VulnTypeVerified)
+	return nil
 }
 
 func isSupportedService(service *netservice.NetworkService) bool {
@@ -207,7 +207,7 @@ func hasStaticAssetExtension(p string) bool {
 	return false
 }
 
-func (m *Module) buildDetectionReport(service *netservice.NetworkService, ev *probeMatch) *dpb.DetectionReportList {
+func buildVulnerability(ev *probeMatch) *vpb.Vulnerability {
 	detailText := fmt.Sprintf(
 		"Verified unpatched NGINX ngx_http_v2 flow-control window validation over HTTP/2 (%s) at %s://%s%s "+
 			"(settings_len=%d, max_concurrent_streams=%d, static_body_bytes=%d, burst_streams=%d, tail_refused_streams=%d, "+
@@ -233,16 +233,5 @@ func (m *Module) buildDetectionReport(service *netservice.NetworkService, ev *pr
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.New(m.nowFn()),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }

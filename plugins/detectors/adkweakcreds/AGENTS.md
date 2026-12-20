@@ -27,11 +27,11 @@ before reporting `GENERIC_AGENTIC_WEAK_CREDENTIALS` findings.
     by the detector.
 -   **`(*Module).Detect`**: Evaluates a `*netservice.NetworkService` within
     `config.RunBruteForce` (bounding combined strategy discovery and credential
-    testing to the scan-wide brute-force time limit), returning `(nil, nil)`
-    for non-web services without consuming budget or for services without
-    password/secret authentication. Confirmed credentials produce a verified
-    `HIGH`-severity `*dpb.DetectionReportList` (`GOOGLE` /
-    `GENERIC_AGENTIC_WEAK_CREDENTIALS`) with JSON-serialized
+    testing to the scan-wide brute-force time limit), returning `nil` for
+    non-web services without consuming budget or for services without
+    password/secret authentication. Confirmed credentials record a
+    `finding.VulnTypeVerified` `HIGH`-severity finding on `service`
+    (`GOOGLE` / `GENERIC_AGENTIC_WEAK_CREDENTIALS`) with JSON-serialized
     `valid_credentials`, `login_request`, and `csrf_request` in
     `AdditionalDetails`, and are preserved alongside
     `config.ErrBruteForceTimeout` if the brute-force timeout expires mid-run.
@@ -75,16 +75,16 @@ import (
   "github.com/google/goonami-scanner/core/config"
   _ "github.com/google/goonami-scanner/core/net/http/simpleclient"
   "github.com/google/goonami-scanner/core/net/netservice"
+  "github.com/google/goonami-scanner/core/report/finding"
   "github.com/google/goonami-scanner/plugins/detectors/adkweakcreds"
 
-  dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
   npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
   nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func detectWeakCreds(
     ctx context.Context, cfg *config.Config,
-) (*dpb.DetectionReportList, error) {
+) ([]finding.Finding, error) {
   detector, err := adkweakcreds.New(ctx, cfg)
   if err != nil {
     return nil, err
@@ -100,6 +100,9 @@ func detectWeakCreds(
       }.Build(),
   }.Build())
 
-  return detector.Detect(ctx, svc)
+  if err := detector.Detect(ctx, svc); err != nil {
+    return nil, err
+  }
+  return svc.Vulnerabilities(), nil
 }
 ```

@@ -39,15 +39,13 @@ import (
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -666,7 +664,7 @@ func newWebServiceForServer(t *testing.T, srv *httptest.Server, serviceName stri
 	return netservice.FromProto(builder.Build())
 }
 
-func wantVerifiedReport(service *netservice.NetworkService, fixedTime time.Time, baseURL, projectPath, authMode string) *dpb.DetectionReportList {
+func wantVerifiedVulnerability(baseURL, projectPath, authMode string) *vpb.Vulnerability {
 	vuln := baseVulnerability()
 	detail := fmt.Sprintf(
 		"Verified GitLab CVE-2026-97229 Onigmo 32-bit quantifier length overflow on %s/%s/-/ci/lint (mode=%s): %s",
@@ -683,19 +681,7 @@ func wantVerifiedReport(service *netservice.NetworkService, fixedTime time.Time,
 			}.Build(),
 		}.Build(),
 	})
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{service.Proto().GetNetworkEndpoint()},
-				}.Build(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.New(fixedTime),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }
 
 func TestAllDetectorsRegistration(t *testing.T) {
@@ -840,7 +826,6 @@ func TestNew(t *testing.T) {
 }
 
 func TestDetect_ServiceFilteringAndRootSelection(t *testing.T) {
-	fixedTime := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name                   string
@@ -966,9 +951,8 @@ func TestDetect_ServiceFilteringAndRootSelection(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 			mod := det.(*Module)
-			mod.nowFn = func() time.Time { return fixedTime }
 
-			got, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -992,20 +976,27 @@ func TestDetect_ServiceFilteringAndRootSelection(t *testing.T) {
 				}
 			}
 
+			findings := svc.Vulnerabilities()
 			if !tc.wantFindings {
-				if len(got.GetDetectionReports()) != 0 {
-					t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+				if len(findings) != 0 {
+					t.Errorf("Detect(%v) findings = %v, want none", svc, findings)
 				}
 				return
 			}
 
+			if len(findings) != 1 {
+				t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1", len(findings))
+			}
+			if findings[0].Type != finding.VulnTypeVerified {
+				t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
+			}
 			scheme := "http"
 			if tc.useTLS {
 				scheme = "https"
 			}
 			wantBaseURL := fmt.Sprintf("%s://%s%s", scheme, srv.Listener.Addr().String(), tc.subpathPrefix)
-			want := wantVerifiedReport(svc, fixedTime, wantBaseURL, "root/ci-app", "default_credentials")
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			want := wantVerifiedVulnerability(wantBaseURL, "root/ci-app", "default_credentials")
+			if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
 				t.Errorf("Detect(%v) diff (-want +got):\n%s", svc, diff)
 			}
 		})
@@ -1013,7 +1004,6 @@ func TestDetect_ServiceFilteringAndRootSelection(t *testing.T) {
 }
 
 func TestDetect_DefaultCredentialsAndDifferentialCILint(t *testing.T) {
-	fixedTime := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name                    string
@@ -1267,10 +1257,9 @@ func TestDetect_DefaultCredentialsAndDifferentialCILint(t *testing.T) {
 			}
 			mod := det.(*Module)
 			mod.enableSelfRegistration = tc.enableSelfReg
-			mod.nowFn = func() time.Time { return fixedTime }
 			mod.nonceFn = func() string { return "aabbccdd" }
 
-			got, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -1300,16 +1289,20 @@ func TestDetect_DefaultCredentialsAndDifferentialCILint(t *testing.T) {
 				}
 			}
 
+			findings := svc.Vulnerabilities()
 			if !tc.wantFindings {
-				if len(got.GetDetectionReports()) != 0 {
-					t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+				if len(findings) != 0 {
+					t.Errorf("Detect(%v) findings = %v, want none", svc, findings)
 				}
 				return
 			}
 
+			if len(findings) != 1 {
+				t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1", len(findings))
+			}
 			baseURL := "http://" + srv.Listener.Addr().String()
-			want := wantVerifiedReport(svc, fixedTime, baseURL, tc.wantProjectPath, "default_credentials")
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			want := wantVerifiedVulnerability(baseURL, tc.wantProjectPath, "default_credentials")
+			if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
 				t.Errorf("Detect(%v) diff (-want +got):\n%s", svc, diff)
 			}
 		})
@@ -1317,7 +1310,6 @@ func TestDetect_DefaultCredentialsAndDifferentialCILint(t *testing.T) {
 }
 
 func TestDetect_SelfRegistrationAndCleanup(t *testing.T) {
-	fixedTime := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name                    string
@@ -1529,10 +1521,9 @@ func TestDetect_SelfRegistrationAndCleanup(t *testing.T) {
 			}
 			mod := det.(*Module)
 			mod.enableSelfRegistration = tc.enableSelfReg
-			mod.nowFn = func() time.Time { return fixedTime }
 			mod.nonceFn = func() string { return "11223344" }
 
-			got, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -1562,16 +1553,20 @@ func TestDetect_SelfRegistrationAndCleanup(t *testing.T) {
 				}
 			}
 
+			findings := svc.Vulnerabilities()
 			if !tc.wantFindings {
-				if len(got.GetDetectionReports()) != 0 {
-					t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+				if len(findings) != 0 {
+					t.Errorf("Detect(%v) findings = %v, want none", svc, findings)
 				}
 				return
 			}
 
+			if len(findings) != 1 {
+				t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1", len(findings))
+			}
 			baseURL := "http://" + srv.Listener.Addr().String()
-			want := wantVerifiedReport(svc, fixedTime, baseURL, "glcheck_11223344/glcheck-11223344", "self_registration")
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			want := wantVerifiedVulnerability(baseURL, "glcheck_11223344/glcheck-11223344", "self_registration")
+			if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
 				t.Errorf("Detect(%v) diff (-want +got):\n%s", svc, diff)
 			}
 		})
@@ -1579,7 +1574,6 @@ func TestDetect_SelfRegistrationAndCleanup(t *testing.T) {
 }
 
 func TestDetect_NegativesEdgeCasesAndTokenVariants(t *testing.T) {
-	fixedTime := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name              string
@@ -1748,9 +1742,8 @@ func TestDetect_NegativesEdgeCasesAndTokenVariants(t *testing.T) {
 			}
 			mod := det.(*Module)
 			mod.enableSelfRegistration = tc.enableSelfReg
-			mod.nowFn = func() time.Time { return fixedTime }
 
-			got, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -1762,16 +1755,20 @@ func TestDetect_NegativesEdgeCasesAndTokenVariants(t *testing.T) {
 				}
 			}
 
+			findings := svc.Vulnerabilities()
 			if !tc.wantFindings {
-				if len(got.GetDetectionReports()) != 0 {
-					t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+				if len(findings) != 0 {
+					t.Errorf("Detect(%v) findings = %v, want none", svc, findings)
 				}
 				return
 			}
 
+			if len(findings) != 1 {
+				t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1", len(findings))
+			}
 			baseURL := "http://" + srv.Listener.Addr().String()
-			want := wantVerifiedReport(svc, fixedTime, baseURL, tc.wantProjectPath, "default_credentials")
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			want := wantVerifiedVulnerability(baseURL, tc.wantProjectPath, "default_credentials")
+			if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
 				t.Errorf("Detect(%v) diff (-want +got):\n%s", svc, diff)
 			}
 		})
@@ -1805,15 +1802,15 @@ func TestDetect_EndpointAndClientErrors(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
-			got, err := det.Detect(t.Context(), tc.svc)
+			err = det.Detect(t.Context(), tc.svc)
 			if err == nil {
-				t.Errorf("Detect(%v) = (%v, nil), want non-nil error", tc.svc, got)
+				t.Errorf("Detect(%v) = nil, want non-nil error", tc.svc)
 			}
 			if tc.wantMissing && !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
 				t.Errorf("Detect(%v) error = %v, want errors.Is(_, %v)", tc.svc, err, netendpoint.ErrEndpointMissingAddress)
 			}
-			if got != nil {
-				t.Errorf("Detect(%v) = %v, want nil", tc.svc, got)
+			if len(tc.svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) findings = %v, want none", tc.svc, tc.svc.Vulnerabilities())
 			}
 		})
 	}
@@ -1841,17 +1838,16 @@ func TestDetect_ConfiguredMaxResponseBodySizeBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() unexpected error: %v", err)
 	}
-	got, err := det.Detect(t.Context(), svc)
+	err = det.Detect(t.Context(), svc)
 	if err != nil {
 		t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 	}
-	if len(got.GetDetectionReports()) != 0 {
-		t.Errorf("Detect(%v) = %v, want no findings when probe exceeds configured max body size", svc, got)
+	if len(svc.Vulnerabilities()) != 0 {
+		t.Errorf("Detect(%v) findings = %v, want none when probe exceeds configured max body size", svc, svc.Vulnerabilities())
 	}
 }
 
 func TestDetect_IPHostnamePortEarlyStopAndFallback(t *testing.T) {
-	fixedTime := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name               string
@@ -1903,9 +1899,8 @@ func TestDetect_IPHostnamePortEarlyStopAndFallback(t *testing.T) {
 			}
 			mod := det.(*Module)
 			mod.enableSelfRegistration = tc.enableSelfReg
-			mod.nowFn = func() time.Time { return fixedTime }
 
-			got, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -1927,11 +1922,11 @@ func TestDetect_IPHostnamePortEarlyStopAndFallback(t *testing.T) {
 				}
 			}
 			if tc.wantFindings {
-				if len(got.GetDetectionReports()) != 1 {
-					t.Fatalf("Detect(%v) reports = %d, want 1", svc, len(got.GetDetectionReports()))
+				if len(svc.Vulnerabilities()) != 1 {
+					t.Fatalf("Detect(%v) findings = %d, want 1", svc, len(svc.Vulnerabilities()))
 				}
-			} else if len(got.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+			} else if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) findings = %v, want none", svc, svc.Vulnerabilities())
 			}
 		})
 	}
@@ -2000,7 +1995,7 @@ func TestDetect_RateLimitAndTransportErrorCaps(t *testing.T) {
 			mod := det.(*Module)
 			mod.enableSelfRegistration = tc.enableSelfReg
 
-			got, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
@@ -2012,11 +2007,11 @@ func TestDetect_RateLimitAndTransportErrorCaps(t *testing.T) {
 				t.Errorf("Detect(%v) registeredUsers = %d, want %d", svc, len(regUsers), tc.wantRegCount)
 			}
 			if tc.wantFindings {
-				if len(got.GetDetectionReports()) != 1 {
-					t.Errorf("Detect(%v) reports = %d, want 1", svc, len(got.GetDetectionReports()))
+				if len(svc.Vulnerabilities()) != 1 {
+					t.Errorf("Detect(%v) findings = %d, want 1", svc, len(svc.Vulnerabilities()))
 				}
-			} else if len(got.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+			} else if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) findings = %v, want none", svc, svc.Vulnerabilities())
 			}
 		})
 	}
@@ -2081,12 +2076,12 @@ func TestDetect_PerRequestTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() unexpected error: %v", err)
 	}
-	got, err := det.Detect(t.Context(), svc)
+	err = det.Detect(t.Context(), svc)
 	if err != nil {
 		t.Fatalf("Detect(%v) error = %v, want nil on per-request timeout", svc, err)
 	}
-	if got != nil {
-		t.Errorf("Detect(%v) = %v, want nil", svc, got)
+	if len(svc.Vulnerabilities()) != 0 {
+		t.Errorf("Detect(%v) findings = %v, want none", svc, svc.Vulnerabilities())
 	}
 	requestsMu.Lock()
 	gotReqs := requests
@@ -2189,12 +2184,12 @@ func TestDetect_ContextCancellation(t *testing.T) {
 			mod.enableSelfRegistration = tc.enableSelfReg
 			mod.nonceFn = func() string { return "cancel01" }
 
-			got, err := mod.Detect(ctx, svc)
+			err = mod.Detect(ctx, svc)
 			if !errors.Is(err, context.Canceled) {
 				t.Errorf("Detect(%v) error = %v, want errors.Is(_, %v)", svc, err, context.Canceled)
 			}
-			if got != nil {
-				t.Errorf("Detect(%v) = %v, want nil", svc, got)
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) findings = %v, want none", svc, svc.Vulnerabilities())
 			}
 
 			totalReqs, logins, _, delUsers, _, delProjs, _ := state.snapshot()
@@ -2248,12 +2243,12 @@ func TestDetect_ClosedPort(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
-			got, err := det.Detect(t.Context(), svc)
+			err = det.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error on closed port: %v", svc, err)
 			}
-			if len(got.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) findings = %v, want none", svc, svc.Vulnerabilities())
 			}
 		})
 	}
@@ -2409,12 +2404,12 @@ func TestDetect_HTTPFailureStatuses(t *testing.T) {
 			mod := det.(*Module)
 			mod.enableSelfRegistration = tc.enableSelfReg
 
-			got, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			if len(got.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) findings = %v, want none", svc, svc.Vulnerabilities())
 			}
 			if tc.wantForbiddenPathSuffix != "" {
 				state.mu.Lock()
@@ -2446,10 +2441,10 @@ func TestDetect_PerRegistrationRandomPasswordAndSanitization(t *testing.T) {
 		mod := det.(*Module)
 		mod.enableSelfRegistration = true
 
-		if _, err := mod.Detect(t.Context(), svc); err != nil {
+		if err := mod.Detect(t.Context(), svc); err != nil {
 			t.Fatalf("first Detect() unexpected error: %v", err)
 		}
-		if _, err := mod.Detect(t.Context(), svc); err != nil {
+		if err := mod.Detect(t.Context(), svc); err != nil {
 			t.Fatalf("second Detect() unexpected error: %v", err)
 		}
 
@@ -2482,14 +2477,14 @@ func TestDetect_PerRegistrationRandomPasswordAndSanitization(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() unexpected error: %v", err)
 		}
-		got, err := det.Detect(t.Context(), svc)
+		err = det.Detect(t.Context(), svc)
 		if err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
-		if len(got.GetDetectionReports()) != 1 {
-			t.Fatalf("Detect() reports = %d, want 1", len(got.GetDetectionReports()))
+		if len(svc.Vulnerabilities()) != 1 {
+			t.Fatalf("Detect() findings = %d, want 1", len(svc.Vulnerabilities()))
 		}
-		detail := got.GetDetectionReports()[0].GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+		detail := svc.Vulnerabilities()[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 		if strings.ContainsAny(detail, "\r\n\x1b\x00") || !strings.HasSuffix(detail, "...") {
 			t.Errorf("sanitized detail = %q, want stripped control chars and '...' suffix", detail)
 		}
@@ -2526,12 +2521,12 @@ func TestDetect_PerRegistrationRandomPasswordAndSanitization(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
-			got, err := det.Detect(t.Context(), svc)
+			err = det.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if len(got.GetDetectionReports()) != 1 {
-				t.Errorf("Detect() reports = %d, want 1", len(got.GetDetectionReports()))
+			if len(svc.Vulnerabilities()) != 1 {
+				t.Errorf("Detect() findings = %d, want 1", len(svc.Vulnerabilities()))
 			}
 			state.mu.Lock()
 			gotTokens := append([]string(nil), state.submittedSignInTokens...)
@@ -2554,9 +2549,9 @@ func TestDetect_PerRegistrationRandomPasswordAndSanitization(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() unexpected error: %v", err)
 		}
-		got, err := det.Detect(t.Context(), svc)
-		if err != nil || len(got.GetDetectionReports()) != 0 {
-			t.Errorf("Detect() = (%v, %v), want (nil, nil)", got, err)
+		err = det.Detect(t.Context(), svc)
+		if err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect() = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 		}
 	})
 }
@@ -2694,12 +2689,12 @@ func TestDetect_CleanupFailuresEmitWarnings(t *testing.T) {
 			mod.enableSelfRegistration = true
 			mod.nonceFn = func() string { return "warn01" }
 
-			got, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			if len(got.GetDetectionReports()) != 1 {
-				t.Fatalf("Detect(%v) reports = %d, want 1", svc, len(got.GetDetectionReports()))
+			if len(svc.Vulnerabilities()) != 1 {
+				t.Fatalf("Detect(%v) findings = %d, want 1", svc, len(svc.Vulnerabilities()))
 			}
 
 			_, _, _, delUsers, _, delProjs, _ := state.snapshot()
@@ -2817,12 +2812,12 @@ func TestDetect_PathologicalUnclosedFormHTML(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
-			got, err := det.Detect(t.Context(), svc)
+			err = det.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			if len(got.GetDetectionReports()) != 0 {
-				t.Errorf("Detect(%v) = %v, want no findings", svc, got)
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) findings = %v, want none", svc, svc.Vulnerabilities())
 			}
 		})
 	}

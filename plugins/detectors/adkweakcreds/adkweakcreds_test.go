@@ -320,18 +320,20 @@ func TestDetect(t *testing.T) {
 				svc = tc.customService
 			}
 
-			reports, err := module.Detect(ctx, netservice.FromProto(svc))
+			wrapped := netservice.FromProto(svc)
+			err = module.Detect(ctx, wrapped)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
 
+			findings := wrapped.Vulnerabilities()
 			if tc.wantFindings {
-				if reports == nil || len(reports.GetDetectionReports()) == 0 {
-					t.Errorf("Detect() returned no reports, want some")
+				if len(findings) == 0 {
+					t.Errorf("Detect() recorded no findings, want some")
 				}
 
 				if tc.expectedValidCredentialsCount > 0 {
-					extraDetails := reports.GetDetectionReports()[0].GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+					extraDetails := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 					var parsed struct {
 						ValidCredentials []*credential `json:"valid_credentials"`
 					}
@@ -346,8 +348,8 @@ func TestDetect(t *testing.T) {
 				return
 			}
 
-			if reports != nil && len(reports.GetDetectionReports()) > 0 {
-				t.Errorf("Detect() returned reports, want none")
+			if len(findings) > 0 {
+				t.Errorf("Detect() recorded findings, want none")
 			}
 		})
 	}
@@ -382,12 +384,13 @@ func TestDetect_AgentError(t *testing.T) {
 		return fakellmagent.NewWithError(errors.New("agent error")), nil
 	}
 
-	reports, err := module.Detect(ctx, netservice.FromProto(service))
+	wrapped := netservice.FromProto(service)
+	err := module.Detect(ctx, wrapped)
 	if !errors.Is(err, llm.ErrMaxAttemptsReached) {
 		t.Errorf("Detect() returned error %v, want %v", err, llm.ErrMaxAttemptsReached)
 	}
-	if reports != nil && len(reports.GetDetectionReports()) > 0 {
-		t.Errorf("Detect() returned reports, want none")
+	if len(wrapped.Vulnerabilities()) > 0 {
+		t.Errorf("Detect() recorded findings, want none")
 	}
 }
 
@@ -469,13 +472,14 @@ func TestDetect_CacheHit(t *testing.T) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	reports, err := module.Detect(t.Context(), netservice.FromProto(service))
+	wrapped := netservice.FromProto(service)
+	err = module.Detect(t.Context(), wrapped)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
 
-	if reports == nil || len(reports.GetDetectionReports()) == 0 {
-		t.Error("Detect() returned no reports, expected cache-based finding")
+	if len(wrapped.Vulnerabilities()) == 0 {
+		t.Error("Detect() recorded no findings, expected cache-based finding")
 	}
 }
 
@@ -532,13 +536,14 @@ func TestDetect_CacheMiss_ThenWritesBack(t *testing.T) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	reports, err := module.Detect(t.Context(), netservice.FromProto(service))
+	wrapped := netservice.FromProto(service)
+	err = module.Detect(t.Context(), wrapped)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
 
-	if reports == nil || len(reports.GetDetectionReports()) == 0 {
-		t.Error("Detect() returned no reports, expected finding")
+	if len(wrapped.Vulnerabilities()) == 0 {
+		t.Error("Detect() recorded no findings, expected finding")
 	}
 
 	loadedIdx := cache.Load(t.Context(), cacheDir)
@@ -600,7 +605,8 @@ func TestDetect_NoCachePath_SkipsCache(t *testing.T) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	reports, err := module.Detect(t.Context(), netservice.FromProto(service))
+	wrapped := netservice.FromProto(service)
+	err = module.Detect(t.Context(), wrapped)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -609,8 +615,8 @@ func TestDetect_NoCachePath_SkipsCache(t *testing.T) {
 		t.Error("expected agent to be called when no cache path is set")
 	}
 
-	if reports == nil || len(reports.GetDetectionReports()) == 0 {
-		t.Error("Detect() returned no reports, expected finding")
+	if len(wrapped.Vulnerabilities()) == 0 {
+		t.Error("Detect() recorded no findings, expected finding")
 	}
 }
 
@@ -678,7 +684,7 @@ func TestDetect_PromptEnrichment(t *testing.T) {
 				}), nil
 			}
 
-			_, _ = module.Detect(ctx, netservice.FromProto(tc.service))
+			_ = module.Detect(ctx, netservice.FromProto(tc.service))
 			if capturedPrompt != tc.wantPrompt {
 				t.Errorf("prompt = %q, want %q", capturedPrompt, tc.wantPrompt)
 			}
@@ -1043,7 +1049,8 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 				return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 			}
 
-			reports, err := mod.Detect(t.Context(), netservice.FromProto(webService))
+			wrappedWeb := netservice.FromProto(webService)
+			err = mod.Detect(t.Context(), wrappedWeb)
 			if !errors.Is(err, config.ErrBruteForceTimeout) {
 				t.Fatalf("Detect(webService) error = %v, want errors.Is(_, config.ErrBruteForceTimeout) = true", err)
 			}
@@ -1051,16 +1058,17 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 				t.Fatalf("Detect(webService) error = %v, want errors.Is(_, context.DeadlineExceeded) = true", err)
 			}
 
+			findings := wrappedWeb.Vulnerabilities()
 			if len(tc.wantFoundUsernames) == 0 {
-				if reports != nil && len(reports.GetDetectionReports()) > 0 {
-					t.Errorf("Detect(webService) returned reports %v, want none", reports)
+				if len(findings) > 0 {
+					t.Errorf("Detect(webService) recorded findings %v, want none", findings)
 				}
 			} else {
-				if len(reports.GetDetectionReports()) != 1 {
-					t.Fatalf("len(Detect(webService).GetDetectionReports()) = %d, want 1", len(reports.GetDetectionReports()))
+				if len(findings) != 1 {
+					t.Fatalf("len(wrappedWeb.Vulnerabilities()) = %d, want 1", len(findings))
 				}
-				extraDetails := reports.GetDetectionReports()[0].GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
-				var parsed finding
+				extraDetails := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+				var parsed credentialFinding
 				if err := json.Unmarshal([]byte(extraDetails), &parsed); err != nil {
 					t.Fatalf("json.Unmarshal(%q) unexpected error: %v", extraDetails, err)
 				}
@@ -1074,22 +1082,24 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 			}
 
 			// Once exhausted, another web service fails immediately without calling the discovery agent,
-			// while a non-web service still returns (nil, nil).
+			// while a non-web service still returns nil.
 			callsBeforeSecond := agentCalls
-			secondReports, err := mod.Detect(t.Context(), netservice.FromProto(webService))
+			secondWeb := netservice.FromProto(webService)
+			err = mod.Detect(t.Context(), secondWeb)
 			if !errors.Is(err, config.ErrBruteForceTimeout) || !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("second Detect(webService) error = %v, want ErrBruteForceTimeout + DeadlineExceeded", err)
 			}
-			if secondReports != nil {
-				t.Errorf("second Detect(webService) reports = %v, want nil", secondReports)
+			if len(secondWeb.Vulnerabilities()) != 0 {
+				t.Errorf("second Detect(webService) findings = %v, want none", secondWeb.Vulnerabilities())
 			}
 			if agentCalls != callsBeforeSecond {
 				t.Errorf("agentCalls after budget exhaustion = %d, want %d (no discovery call)", agentCalls, callsBeforeSecond)
 			}
 
-			nonWebReports, err := mod.Detect(t.Context(), netservice.FromProto(nonWebService))
-			if err != nil || nonWebReports != nil {
-				t.Errorf("Detect(nonWebService) = (%v, %v), want (nil, nil)", nonWebReports, err)
+			nonWebWrapped := netservice.FromProto(nonWebService)
+			err = mod.Detect(t.Context(), nonWebWrapped)
+			if err != nil || len(nonWebWrapped.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(nonWebService) = (%d findings, %v), want (0, nil)", len(nonWebWrapped.Vulnerabilities()), err)
 			}
 		})
 	}

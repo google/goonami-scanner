@@ -31,8 +31,8 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	drpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
@@ -878,9 +878,8 @@ func TestDetectorDetect(t *testing.T) {
 				t.Fatalf("NewWithHandler() unexpected error: %v", err)
 			}
 
-			svc := makeTestService(t, tc.serviceName, 6379, npb.TransportProtocol_TCP)
-			reports, err := det.Detect(t.Context(), netservice.FromProto(svc))
-			if err != nil {
+			svc := netservice.FromProto(makeTestService(t, tc.serviceName, 6379, npb.TransportProtocol_TCP))
+			if err := det.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
 			if len(gotReqs) != 1 {
@@ -895,15 +894,16 @@ func TestDetectorDetect(t *testing.T) {
 			if diff := cmp.Diff(tc.wantPasswords, gotReqs[0].Passwords); diff != "" {
 				t.Errorf("req.Passwords mismatch (-want +got):\n%s", diff)
 			}
-			if got := len(reports.GetDetectionReports()); got != tc.wantFindings {
-				t.Fatalf("len(DetectionReports) = %d, want %d", got, tc.wantFindings)
+			findings := svc.Vulnerabilities()
+			if got := len(findings); got != tc.wantFindings {
+				t.Fatalf("len(Vulnerabilities) = %d, want %d", got, tc.wantFindings)
 			}
 			if tc.wantFindings > 0 {
-				rep := reports.GetDetectionReports()[0]
-				if rep.GetDetectionStatus() != drpb.DetectionStatus_VULNERABILITY_VERIFIED {
-					t.Errorf("DetectionStatus = %v, want VULNERABILITY_VERIFIED", rep.GetDetectionStatus())
+				f := findings[0]
+				if f.Type != finding.VulnTypeVerified {
+					t.Errorf("finding Type = %v, want %v", f.Type, finding.VulnTypeVerified)
 				}
-				if gotID := rep.GetVulnerability().GetMainId().GetValue(); gotID != tc.wantVulnID {
+				if gotID := f.Vulnerability.GetMainId().GetValue(); gotID != tc.wantVulnID {
 					t.Errorf("Vulnerability MainId.Value = %q, want %q", gotID, tc.wantVulnID)
 				}
 			}

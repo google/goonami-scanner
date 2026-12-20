@@ -29,7 +29,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -58,8 +57,8 @@ func (d *dummyDetector) Advisories() []*vulnpb.Vulnerability {
 	return nil
 }
 
-func (d *dummyDetector) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-	return nil, nil
+func (d *dummyDetector) Detect(ctx context.Context, service *netservice.NetworkService) error {
+	return nil
 }
 
 func TestGetPortScanner(t *testing.T) {

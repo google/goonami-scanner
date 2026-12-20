@@ -541,8 +541,7 @@ func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 				if err != nil {
 					return
 				}
-				_, err = detector.Detect(ctx, service)
-				if err == nil {
+				if err = detector.Detect(ctx, service); err == nil {
 					t.Fatalf("Expected detection or detector creation to error, got nil")
 				}
 				return
@@ -557,20 +556,20 @@ func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 				t.Errorf("Expected detector name %q, got %q", expectedName, detector.Name())
 			}
 
-			reports, err := detector.Detect(ctx, service)
-			if err != nil {
+			if err := detector.Detect(ctx, service); err != nil {
 				t.Fatalf("Detect failed: %v", err)
 			}
 
-			hasVob := reports != nil && len(reports.GetDetectionReports()) > 0
+			findings := service.Vulnerabilities()
+			hasVob := len(findings) > 0
 			if hasVob != tc.expectVulnerability {
 				t.Errorf("Detect() hasVulnerability = %v, want %v", hasVob, tc.expectVulnerability)
 			}
 
 			if tc.wantDetails != nil {
 				var gotDetails []string
-				for _, r := range reports.GetDetectionReports() {
-					for _, ad := range r.GetVulnerability().GetAdditionalDetails() {
+				for _, f := range findings {
+					for _, ad := range f.Vulnerability.GetAdditionalDetails() {
 						gotDetails = append(gotDetails, ad.GetTextData().GetText())
 					}
 				}
@@ -750,12 +749,11 @@ func runTestCase(t *testing.T, plugin *tpb.TemplatedPlugin, tc *ttpb.TemplatedPl
 		t.Fatalf("Failed to create detector: %v", err)
 	}
 
-	reports, err := detector.Detect(ctx, service)
-	if err != nil {
+	if err := detector.Detect(ctx, service); err != nil {
 		t.Fatalf("%s Detect() failed: %v", plugin.GetInfo().GetName(), err)
 	}
 
-	hasVulnerability := len(reports.GetDetectionReports()) > 0
+	hasVulnerability := len(service.Vulnerabilities()) > 0
 	if hasVulnerability != tc.GetExpectVulnerability() {
 		t.Errorf("Detect() hasVulnerability = %v, want %v", hasVulnerability, tc.GetExpectVulnerability())
 	}

@@ -34,13 +34,12 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -176,44 +175,55 @@ func (d *TemplatedDetector) Advisories() []*vulnpb.Vulnerability {
 }
 
 // Detect performs the vulnerability detection.
-func (d *TemplatedDetector) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-	reports, err := d.DetectWithVariables(ctx, service, nil)
-	if err != nil {
+func (d *TemplatedDetector) Detect(ctx context.Context, service *netservice.NetworkService) error {
+	if err := d.DetectWithVariables(ctx, service, nil); err != nil {
 		// Note: action failures are ignored as they generally indicate no vulnerability.
 		if errors.Is(err, actions.ErrActionFailed) {
 			log.DebugContextf(ctx, log.DebugLevelService, "vulnerability not found: %v", err)
-			return nil, nil
+			return nil
 		}
 
 		// Failure to find a valid workflow is not reported up.
 		if errors.Is(err, ErrNoCompatibleWorkflow) {
 			log.WarnContextf(ctx, "no compatible workflow: %v", err)
-			return nil, nil
+			return nil
 		}
 
 		// Any other error is probably coming from an issue with the plugin or the core engine.
-		return nil, err
+		return err
 	}
 
-	return reports, nil
+	return nil
 }
 
 // DetectWithVariables performs the vulnerability detection and allows injecting extra variables.
-// extraVars are injected into the environment before evaluating the workflow variables.
+// extraVars are injected into the environment before evaluating the workflow variables. When a
+// workflow succeeds, the finding is added to service.
 //
 // Caller is responsible for handling errors.
-func (d *TemplatedDetector) DetectWithVariables(ctx context.Context, service *netservice.NetworkService, extraVars map[string]string) (*dpb.DetectionReportList, error) {
-	return d.DetectForPhase(ctx, service, tpb.PluginAction_ACTION_PHASE_UNDEFINED, extraVars)
+func (d *TemplatedDetector) DetectWithVariables(ctx context.Context, service *netservice.NetworkService, extraVars map[string]string) error {
+	matched, err := d.DetectForPhase(ctx, service, tpb.PluginAction_ACTION_PHASE_UNDEFINED, extraVars)
+	if err != nil {
+		return err
+	}
+	if matched {
+		vuln := d.proto.GetFinding()
+		if vuln == nil {
+			vuln = &vulnpb.Vulnerability{}
+		}
+		service.AddVulnerability(vuln, finding.VulnTypeVerified)
+	}
+	return nil
 }
 
 // DetectForPhase performs the vulnerability detection for a specific action phase and allows
 // injecting extra variables. Actions with a lower phase than targetPhase are ignored, and
-// execution stops with success once an action with a higher phase is reached. If targetPhase is
-// ACTION_PHASE_UNDEFINED, all actions in the workflow are executed regardless of phase.
+// execution stops with (false, nil) once an action with a higher phase is reached. If targetPhase
+// is ACTION_PHASE_UNDEFINED, all actions in the workflow are executed regardless of phase.
 // extraVars are injected into the environment before evaluating the workflow variables.
 //
 // Caller is responsible for handling errors.
-func (d *TemplatedDetector) DetectForPhase(ctx context.Context, service *netservice.NetworkService, targetPhase tpb.PluginAction_ActionPhase, extraVars map[string]string) (*dpb.DetectionReportList, error) {
+func (d *TemplatedDetector) DetectForPhase(ctx context.Context, service *netservice.NetworkService, targetPhase tpb.PluginAction_ActionPhase, extraVars map[string]string) (bool, error) {
 	for _, workflow := range d.proto.GetWorkflows() {
 		if !d.workflowMeetsConditions(ctx, workflow) {
 			continue
@@ -222,7 +232,7 @@ func (d *TemplatedDetector) DetectForPhase(ctx context.Context, service *netserv
 		return d.runWorkflowForService(ctx, service, workflow, targetPhase, extraVars)
 	}
 
-	return nil, ErrNoCompatibleWorkflow
+	return false, ErrNoCompatibleWorkflow
 }
 
 func (d *TemplatedDetector) workflowMeetsConditions(ctx context.Context, workflow *tpb.PluginWorkflow) bool {
@@ -263,10 +273,10 @@ func (d *TemplatedDetector) dispatchAction(ctx context.Context, service *netserv
 	return runner.Run(ctx, service, action, env)
 }
 
-func (d *TemplatedDetector) runWorkflowForService(ctx context.Context, service *netservice.NetworkService, workflow *tpb.PluginWorkflow, targetPhase tpb.PluginAction_ActionPhase, extraVars map[string]string) (*dpb.DetectionReportList, error) {
+func (d *TemplatedDetector) runWorkflowForService(ctx context.Context, service *netservice.NetworkService, workflow *tpb.PluginWorkflow, targetPhase tpb.PluginAction_ActionPhase, extraVars map[string]string) (bool, error) {
 	env := environment.New(d.cfg)
 	if err := env.InitializeFor(ctx, service); err != nil {
-		return nil, err
+		return false, err
 	}
 
 	// Override for testing.
@@ -290,13 +300,13 @@ func (d *TemplatedDetector) runWorkflowForService(ctx context.Context, service *
 				continue
 			}
 			if phase > targetPhase {
-				return nil, nil
+				return false, nil
 			}
 		}
 
 		cleanups, err := d.runActionFromName(ctx, service, actionName, env)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 
 		defer func() {
@@ -310,16 +320,7 @@ func (d *TemplatedDetector) runWorkflowForService(ctx context.Context, service *
 		}()
 	}
 
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      d.proto.GetFinding(),
-			}.Build(),
-		},
-	}.Build(), nil
+	return true, nil
 }
 
 // runActionFromName executes an action by name and returns its associated cleanup actions and any error encountered.

@@ -30,7 +30,6 @@ import (
 	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/core/runner/simplerunner"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -392,7 +391,7 @@ func (d *trackedDetector) Advisories() []*vulnpb.Vulnerability {
 	return d.VulnDetector.Advisories()
 }
 
-func (d *trackedDetector) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (d *trackedDetector) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	id := d.tracker.start(d.Name(), formatServiceTarget(service))
 	defer d.tracker.stop(id)
 	return d.VulnDetector.Detect(ctx, service)

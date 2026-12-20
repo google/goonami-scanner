@@ -36,11 +36,10 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/net/http2/hpack"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -68,7 +67,6 @@ type Module struct {
 	*module.BaseModule
 	timeout time.Duration
 	dial    dialFunc
-	nowFn   func() time.Time
 	nonceFn func() string
 }
 
@@ -88,7 +86,6 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 		BaseModule: module.NewBaseModule(moduleName),
 		timeout:    timeout,
 		dial:       defaultDial,
-		nowFn:      time.Now,
 		nonceFn:    randomHexNonce,
 	}, nil
 }
@@ -127,18 +124,18 @@ type detectionEvidence struct {
 // Detect probes the target network service for unpatched Apache mod_http2
 // assign_headers() behavior (CVE-2026-119618) using a non-destructive 3-stream
 // sequential HTTP/2 causal-ablation check.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	if !service.IsTCP() {
-		return nil, nil
+		return nil
 	}
 
 	if _, err := service.URIAuthority(); err != nil {
-		return nil, err
+		return err
 	}
 
 	mode := selectTransport(service)
@@ -152,23 +149,23 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 
 	target, ok := resolveServiceTarget(service, defaultPort)
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	candidatePaths := extractCandidatePaths(service, maxCrawledFallbacks)
 	ev, err := m.probeTransport(ctx, mode, target, candidatePaths)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return ctxErr
 		}
 		log.DebugContextf(ctx, log.DebugLevelService, "HTTP/2 %s probe on %s did not match: %v", mode, target.dialAddr, err) // NOMUTANTS -- diagnostic logging
-		return nil, nil
+		return nil
 	}
 	if ev != nil {
-		return m.buildDetectionReport(service, ev), nil
+		service.AddVulnerability(buildVulnerability(ev), finding.VulnTypeVerified)
 	}
 
-	return nil, nil
+	return nil
 }
 
 func selectTransport(service *netservice.NetworkService) transportMode {
@@ -325,7 +322,7 @@ func verifyStream5BodyControl(resp h2Response, reqPath, authority, nonce string)
 	return "HTTP 200 echoed 1-byte body (TraceEnable extended)", true
 }
 
-func (m *Module) buildDetectionReport(service *netservice.NetworkService, ev *detectionEvidence) *dpb.DetectionReportList {
+func buildVulnerability(ev *detectionEvidence) *vpb.Vulnerability {
 	scheme := "http"
 	if ev.mode == transportH2TLS {
 		scheme = "https"
@@ -345,18 +342,7 @@ func (m *Module) buildDetectionReport(service *netservice.NetworkService, ev *de
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.New(m.nowFn()),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }
 
 func randomHexNonce() string {

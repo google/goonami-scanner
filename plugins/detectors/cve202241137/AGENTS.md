@@ -27,8 +27,8 @@ Thrift `get_partitions_by_expr` RPC (`CVE-2022-41137` / `HIVE-26539`).
     instantiates `java.util.TreeMap` at `classCounter > 0` and returns a Thrift
     `MetaException` containing `java.lang.ClassCastException:
     java.util.ArrayList cannot be cast to java.lang.Comparable` and
-    `ExprNodeGenericFuncDesc`, returns a `*dpb.DetectionReportList` with
-    `DetectionStatus_VULNERABILITY_VERIFIED`.
+    `ExprNodeGenericFuncDesc`, records a `finding.VulnTypeVerified` finding
+    on `service`.
 
 ## Usage
 

@@ -27,16 +27,15 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -153,8 +152,6 @@ func TestAdvisories(t *testing.T) {
 }
 
 func TestDetect(t *testing.T) {
-	fixedTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
 	tests := []struct {
 		name            string
 		setup           func(t *testing.T) (context.Context, *nspb.NetworkService, string)
@@ -629,22 +626,23 @@ func TestDetect(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 			mod := m.(*Module)
-			mod.nowFn = func() time.Time { return fixedTime }
 
-			reports, err := mod.Detect(ctx, netservice.FromProto(svc))
+			wrapped := netservice.FromProto(svc)
+			err = mod.Detect(ctx, wrapped)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
 
+			findings := wrapped.Vulnerabilities()
 			if tc.wantFindings {
-				if reports == nil || len(reports.GetDetectionReports()) != 1 {
-					t.Fatalf("Detect() reports = %v, want 1 report", reports)
+				if len(findings) != 1 {
+					t.Fatalf("len(Vulnerabilities()) = %d, want 1", len(findings))
 				}
-				report := reports.GetDetectionReports()[0]
-				if got := report.GetDetectionStatus(); got != dpb.DetectionStatus_VULNERABILITY_VERIFIED {
-					t.Errorf("report.GetDetectionStatus() = %v, want %v", got, dpb.DetectionStatus_VULNERABILITY_VERIFIED)
+				gotFinding := findings[0]
+				if gotFinding.Type != finding.VulnTypeVerified {
+					t.Errorf("gotFinding.Type = %v, want %v", gotFinding.Type, finding.VulnTypeVerified)
 				}
-				vuln := report.GetVulnerability()
+				vuln := gotFinding.Vulnerability
 				if got := vuln.GetSeverity(); got != vpb.Severity_CRITICAL {
 					t.Errorf("vuln.GetSeverity() = %v, want %v", got, vpb.Severity_CRITICAL)
 				}
@@ -659,8 +657,8 @@ func TestDetect(t *testing.T) {
 				return
 			}
 
-			if reports != nil && len(reports.GetDetectionReports()) > 0 {
-				t.Errorf("Detect() returned unexpected reports: %v", reports)
+			if len(findings) > 0 {
+				t.Errorf("Detect() recorded unexpected findings: %v", findings)
 			}
 		})
 	}

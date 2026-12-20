@@ -30,12 +30,11 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var (
@@ -122,26 +121,26 @@ func (d *Detector) Advisories() []*vpb.Vulnerability {
 }
 
 // Detect fingerprints the target service and brute-forces credentials up to the
-// configured budget, reporting discovered weak credentials.
-func (d *Detector) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+// configured budget, recording discovered weak credentials on service.
+func (d *Detector) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, d.Name(), service)
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	matched, err := d.handler.Fingerprint(ctx, service)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !matched {
 		log.DebugContextf(ctx, log.DebugLevelService, "service fingerprinting did not match for %q, skipping brute-forcing", d.Name())
-		return nil, nil
+		return nil
 	}
 
 	creds := d.candidates()
 	if len(creds) == 0 {
 		log.DebugContextf(ctx, log.DebugLevelService, "no candidate credentials to test, skipping brute-forcing")
-		return nil, nil
+		return nil
 	}
 	log.DebugContextf(ctx, log.DebugLevelService, "%d credentials generated (max attempts: %d) and will be used against the service", len(creds), d.config.GetMaxAttemptsPerService())
 
@@ -157,9 +156,9 @@ func (d *Detector) Detect(ctx context.Context, service *netservice.NetworkServic
 	})
 	if err != nil {
 		if len(res.validCreds) > 0 {
-			return d.buildDetectionReportList(service, res.validCreds), err
+			d.recordVulnerability(service, res.validCreds)
 		}
-		return nil, err
+		return err
 	}
 
 	if res.budgetExhausted {
@@ -168,10 +167,11 @@ func (d *Detector) Detect(ctx context.Context, service *netservice.NetworkServic
 
 	if len(res.validCreds) == 0 {
 		log.DebugContextf(ctx, log.DebugLevelService, "no valid credentials found after %d attempt(s)", res.attempts)
-		return nil, nil
+		return nil
 	}
 
-	return d.buildDetectionReportList(service, res.validCreds), nil
+	d.recordVulnerability(service, res.validCreds)
+	return nil
 }
 
 func (d *Detector) recordBudgetExhausted(ctx context.Context) {
@@ -195,7 +195,7 @@ func (d *Detector) candidates() []Credential {
 	return creds
 }
 
-func (d *Detector) buildDetectionReportList(service *netservice.NetworkService, validCreds []Credential) *dpb.DetectionReportList {
+func (d *Detector) recordVulnerability(service *netservice.NetworkService, validCreds []Credential) {
 	vuln := proto.CloneOf(d.handler.Vulnerability())
 
 	details := vuln.GetAdditionalDetails()
@@ -209,15 +209,5 @@ func (d *Detector) buildDetectionReportList(service *netservice.NetworkService, 
 	}
 	vuln.SetAdditionalDetails(details)
 
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	service.AddVulnerability(vuln, finding.VulnTypeVerified)
 }

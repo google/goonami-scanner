@@ -35,7 +35,6 @@ import (
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -116,10 +115,10 @@ func testService() *netservice.NetworkService {
 	}.Build())
 }
 
-func additionalDetailTexts(reports *dpb.DetectionReportList) []string {
+func additionalDetailTexts(service *netservice.NetworkService) []string {
 	var details []string
-	for _, r := range reports.GetDetectionReports() {
-		for _, ad := range r.GetVulnerability().GetAdditionalDetails() {
+	for _, f := range service.Vulnerabilities() {
+		for _, ad := range f.Vulnerability.GetAdditionalDetails() {
 			details = append(details, ad.GetTextData().GetText())
 		}
 	}
@@ -708,7 +707,8 @@ func TestDetector_Detect(t *testing.T) {
 				cancel()
 			}
 
-			reports, err := d.Detect(ctx, testService())
+			svc := testService()
+			err = d.Detect(ctx, svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
@@ -716,7 +716,7 @@ func TestDetector_Detect(t *testing.T) {
 				return
 			}
 
-			gotDetails := additionalDetailTexts(reports)
+			gotDetails := additionalDetailTexts(svc)
 			if diff := cmp.Diff(tc.wantDetails, gotDetails); diff != "" {
 				t.Errorf("Detect() AdditionalDetails mismatch (-want +got):\n%s", diff)
 			}
@@ -861,8 +861,9 @@ func TestDetector_Detect_RateLimiting(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 
+			svc := testService()
 			start := time.Now()
-			reports, err := d.Detect(ctx, testService())
+			err = d.Detect(ctx, svc)
 			elapsed := time.Since(start)
 
 			if !errors.Is(err, tc.wantErr) {
@@ -877,7 +878,7 @@ func TestDetector_Detect_RateLimiting(t *testing.T) {
 			if tc.wantMinElapsed > 0 && elapsed < tc.wantMinElapsed {
 				t.Errorf("Detect() elapsed = %v, want >= %v", elapsed, tc.wantMinElapsed)
 			}
-			if got := len(additionalDetailTexts(reports)); got != tc.wantReportCount {
+			if got := len(additionalDetailTexts(svc)); got != tc.wantReportCount {
 				t.Errorf("reported credential count = %d, want %d", got, tc.wantReportCount)
 			}
 			budget := collector.Value(t.Context(), metrics.BudgetExhausted,
@@ -933,8 +934,8 @@ func TestDetector_Detect_StatefulWorkerRenegotiation(t *testing.T) {
 		t.Fatalf("New() unexpected error: %v", err)
 	}
 
-	reports, err := d.Detect(t.Context(), testService())
-	if err != nil {
+	svc := testService()
+	if err := d.Detect(t.Context(), svc); err != nil {
 		t.Fatalf("Detect() unexpected error: %v", err)
 	}
 
@@ -942,7 +943,7 @@ func TestDetector_Detect_StatefulWorkerRenegotiation(t *testing.T) {
 		t.Errorf("worker.closed = false, want true")
 	}
 
-	gotDetails := additionalDetailTexts(reports)
+	gotDetails := additionalDetailTexts(svc)
 	wantDetails := []string{"u1:p5"}
 	if diff := cmp.Diff(wantDetails, gotDetails); diff != "" {
 		t.Errorf("Detect() AdditionalDetails mismatch (-want +got):\n%s", diff)
@@ -1085,7 +1086,8 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 
-			reports, err := d.Detect(t.Context(), testService())
+			svc := testService()
+			err = d.Detect(t.Context(), svc)
 			if !errors.Is(err, config.ErrBruteForceTimeout) {
 				t.Fatalf("Detect() error = %v, want errors.Is(_, config.ErrBruteForceTimeout) = true", err)
 			}
@@ -1093,7 +1095,7 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 				t.Fatalf("Detect() error = %v, want errors.Is(_, context.DeadlineExceeded) = true", err)
 			}
 
-			gotDetails := additionalDetailTexts(reports)
+			gotDetails := additionalDetailTexts(svc)
 			if diff := cmp.Diff(tc.wantDetails, gotDetails); diff != "" {
 				t.Errorf("Detect() AdditionalDetails mismatch (-want +got):\n%s", diff)
 			}
@@ -1112,9 +1114,9 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New(nonMatchDetector) unexpected error: %v", err)
 			}
-			nonMatchReports, err := nonMatchDetector.Detect(t.Context(), testService())
-			if err != nil || nonMatchReports != nil {
-				t.Errorf("nonMatchDetector.Detect() = (%v, %v), want (nil, nil)", nonMatchReports, err)
+			nonMatchSvc := testService()
+			if err := nonMatchDetector.Detect(t.Context(), nonMatchSvc); err != nil || len(nonMatchSvc.Vulnerabilities()) > 0 {
+				t.Errorf("nonMatchDetector.Detect() = (%v, %v), want (nil, no findings)", len(nonMatchSvc.Vulnerabilities()), err)
 			}
 
 			// A matching detector sharing cfg immediately fails with ErrBruteForceTimeout without probing.
@@ -1128,12 +1130,13 @@ func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New(matchDetector) unexpected error: %v", err)
 			}
-			matchReports, err := matchDetector.Detect(t.Context(), testService())
+			matchSvc := testService()
+			err = matchDetector.Detect(t.Context(), matchSvc)
 			if !errors.Is(err, config.ErrBruteForceTimeout) || !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("matchDetector.Detect() error = %v, want ErrBruteForceTimeout + DeadlineExceeded", err)
 			}
-			if matchReports != nil {
-				t.Errorf("matchDetector.Detect() reports = %v, want nil", matchReports)
+			if len(matchSvc.Vulnerabilities()) > 0 {
+				t.Errorf("matchDetector.Detect() findings = %d, want 0", len(matchSvc.Vulnerabilities()))
 			}
 		})
 	}
@@ -1296,14 +1299,15 @@ func TestDetector_Detect_BatchHandler(t *testing.T) {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
 
-			reports, err := d.Detect(t.Context(), testService())
+			svc := testService()
+			err = d.Detect(t.Context(), svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
 			if diff := cmp.Diff(tc.wantPassedCreds, gotPassedCreds); diff != "" {
 				t.Errorf("TestCredentials() creds mismatch (-want +got):\n%s", diff)
 			}
-			gotDetails := additionalDetailTexts(reports)
+			gotDetails := additionalDetailTexts(svc)
 			if diff := cmp.Diff(tc.wantDetails, gotDetails); diff != "" {
 				t.Errorf("Detect() AdditionalDetails mismatch (-want +got):\n%s", diff)
 			}

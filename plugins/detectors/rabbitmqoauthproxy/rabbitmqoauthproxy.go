@@ -53,10 +53,9 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tpb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -198,44 +197,44 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes web services for unauthenticated OAuth2 token minting via the RabbitMQ
 // Management Plugin token proxy endpoint.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	if !service.IsWebService() {
-		return nil, nil
+		return nil
 	}
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic context tag only
 
 	svcOpts := goohttp.DefaultClientOptions()
 	if err := svcOpts.LoadAuthorities(service); err != nil {
-		return nil, nil
+		return nil
 	}
 	rootURLs, err := candidateRootURLs(service, svcOpts)
 	if err != nil {
-		return nil, nil
+		return nil
 	}
 
 	client, err := m.getClient()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	for _, rootURL := range rootURLs {
 		discoveryURL, targets, err := discoverOAuthProxyTargets(ctx, client, rootURL)
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return ctx.Err()
 			}
 			log.DebugContextf(ctx, log.DebugLevelService, "HTTP bootstrap probe failed for %s: %v", rootURL, err) // NOMUTANTS -- debug log only
-			return nil, nil
+			return nil
 		}
 		if len(targets) == 0 {
 			continue
 		}
 		evidence := probeProxyTargets(ctx, client, svcOpts, rootURL, discoveryURL, targets, m.nowFn())
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 		if evidence != nil {
 			log.InfoContextf( // NOMUTANTS -- informational log only
@@ -244,12 +243,13 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 				sanitizeDetailURL(evidence.tokenEndpointURL),
 				sanitizeDetailField(evidence.resourceID, maxDetailFieldRunes),
 			)
-			return buildDetectionReport(service, evidence), nil
+			service.AddVulnerability(buildVulnerability(evidence), finding.VulnTypeVerified)
+			return nil
 		}
-		return nil, nil
+		return nil
 	}
 
-	return nil, nil
+	return nil
 }
 
 func candidateRootURLs(service *netservice.NetworkService, opts *goohttp.ClientOptions) ([]string, error) {
@@ -1030,7 +1030,7 @@ func formatSanitizedTags(tags []string) string {
 	return "[" + strings.Join(formatted, ", ") + "]"
 }
 
-func buildDetectionReport(service *netservice.NetworkService, ev *mintedTokenEvidence) *dpb.DetectionReportList {
+func buildVulnerability(ev *mintedTokenEvidence) *vpb.Vulnerability {
 	detail := fmt.Sprintf(
 		`Unauthenticated OAuth2 client_credentials token minted via %s (bootstrap %s, `+
 			`resource_server_id="%s", oauth_client_id="%s", jws_alg="%s", subject="%s"`,
@@ -1059,16 +1059,5 @@ func buildDetectionReport(service *netservice.NetworkService, ev *mintedTokenEvi
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tpb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }

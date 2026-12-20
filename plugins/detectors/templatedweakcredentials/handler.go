@@ -93,7 +93,7 @@ func (h *Handler) TestCredential(ctx context.Context, service *netservice.Networ
 		extraVars[environment.VarWeakCredsUsername] = username
 	}
 
-	reports, err := h.baseDetector.DetectForPhase(ctx, service, tpb.PluginAction_ACTION_PHASE_DETECTION, extraVars)
+	matched, err := h.baseDetector.DetectForPhase(ctx, service, tpb.PluginAction_ACTION_PHASE_DETECTION, extraVars)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return false, ctxErr
@@ -107,7 +107,7 @@ func (h *Handler) TestCredential(ctx context.Context, service *netservice.Networ
 		return false, err
 	}
 
-	return len(reports.GetDetectionReports()) > 0, nil
+	return matched, nil
 }
 
 // Vulnerability returns the finding metadata defined by the templated plugin.

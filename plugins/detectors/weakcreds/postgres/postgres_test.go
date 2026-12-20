@@ -36,7 +36,7 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
-	drpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
+	"github.com/google/goonami-scanner/core/report/finding"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -452,18 +452,17 @@ func TestDetector_Detect(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			svc := makePostgresService(t, addr, npb.TransportProtocol_TCP)
-			reports, err := det.Detect(ctx, netservice.FromProto(svc))
-			if err != nil {
+			svc := netservice.FromProto(makePostgresService(t, addr, npb.TransportProtocol_TCP))
+			if err := det.Detect(ctx, svc); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if len(reports.GetDetectionReports()) != tc.wantFindings {
-				t.Fatalf("Detect() findings = %d, want %d", len(reports.GetDetectionReports()), tc.wantFindings)
+			findings := svc.Vulnerabilities()
+			if len(findings) != tc.wantFindings {
+				t.Fatalf("Detect() findings = %d, want %d", len(findings), tc.wantFindings)
 			}
 			if tc.wantFindings > 0 {
-				rep := reports.GetDetectionReports()[0]
-				if rep.GetDetectionStatus() != drpb.DetectionStatus_VULNERABILITY_VERIFIED {
-					t.Errorf("DetectionStatus = %v, want VULNERABILITY_VERIFIED", rep.GetDetectionStatus())
+				if findings[0].Type != finding.VulnTypeVerified {
+					t.Errorf("finding Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
 				}
 			}
 		})
@@ -505,13 +504,12 @@ func TestDetector_Detect(t *testing.T) {
 			t.Fatalf("NewWithOptions() unexpected error: %v", err)
 		}
 
-		svc := makePostgresService(t, addr, npb.TransportProtocol_TCP)
-		reports, err := det.Detect(ctx, netservice.FromProto(svc))
-		if err != nil {
+		svc := netservice.FromProto(makePostgresService(t, addr, npb.TransportProtocol_TCP))
+		if err := det.Detect(ctx, svc); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
-		if len(reports.GetDetectionReports()) != 0 {
-			t.Errorf("Detect() findings = %d, want 0", len(reports.GetDetectionReports()))
+		if len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect() findings = %d, want 0", len(svc.Vulnerabilities()))
 		}
 		if got := nonSSLConns.Load(); got != 2 {
 			t.Errorf("non-SSL connections = %d, want 2 (1 fingerprint + 1 aborted credential attempt)", got)

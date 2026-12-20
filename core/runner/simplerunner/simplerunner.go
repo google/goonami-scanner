@@ -32,8 +32,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report"
 	"golang.org/x/sync/errgroup"
-
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 )
 
 var (
@@ -348,11 +346,9 @@ func (r *SimpleRunner) detectService(ctx context.Context, svc *netservice.Networ
 
 		ctx = log.ContextForModuleAndService(ctx, dt.Name(), svc)
 
-		var res *dpb.DetectionReportList
+		before := len(svc.Vulnerabilities())
 		err := r.runModule(ctx, dt, func(pluginCtx context.Context) error {
-			var dtErr error
-			res, dtErr = dt.Detect(pluginCtx, svc)
-			return dtErr
+			return dt.Detect(pluginCtx, svc)
 		})
 
 		if err != nil {
@@ -360,16 +356,14 @@ func (r *SimpleRunner) detectService(ctx context.Context, svc *netservice.Networ
 			log.ErrorContextf(ctx, "detector %s failed, continuing without it: %s", dt.Name(), err)
 		}
 
-		for range res.GetDetectionReports() {
+		added := svc.Vulnerabilities()[before:]
+		for _, finding := range added {
 			metrics.Findings.Add(ctx, 1, metrics.Module(dt.Name()))
+			reports = append(reports, report.DetectionFromFinding(svc, finding))
 		}
 
-		if len(res.GetDetectionReports()) > 0 {
+		if len(added) > 0 {
 			log.VulnContextf(ctx, "module %s has reported at least one vulnerability", dt.Name())
-		}
-
-		for _, dr := range res.GetDetectionReports() {
-			reports = append(reports, report.DetectionFromProto(dr))
 		}
 	}
 

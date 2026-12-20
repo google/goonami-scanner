@@ -28,18 +28,19 @@ helpers to register and run full or phase-targeted detection workflows against
 -   **`(*TemplatedDetector).Detect`**: Selects the first workflow whose runtime
     condition (such as `REQUIRES_CALLBACK_SERVER`) is satisfied, runs all
     workflow actions against the target `*netservice.NetworkService` (scheduling
-    registered cleanup actions via `defer`), and returns a
-    `VULNERABILITY_VERIFIED` `DetectionReportList` on success. Suppresses
+    registered cleanup actions via `defer`), and records a
+    `finding.VulnTypeVerified` finding on `service` on success. Suppresses
     non-fatal `actions.ErrActionFailed` and `ErrNoCompatibleWorkflow` outcomes
-    by returning `(nil, nil)` while propagating engine or plugin errors.
+    by returning `nil` while propagating engine or plugin errors.
 -   **`(*TemplatedDetector).DetectWithVariables` /
     `(*TemplatedDetector).DetectForPhase`**: Execute the first compatible
     workflow after injecting `extraVars` into the service environment prior to
     workflow variable substitution, returning `actions.ErrActionFailed` and
     `ErrNoCompatibleWorkflow` directly to the caller. `DetectWithVariables` runs
-    all phases (`ACTION_PHASE_UNDEFINED`), whereas `DetectForPhase` skips
-    actions below `targetPhase` and stops early returning `(nil, nil)` upon
-    reaching an action above `targetPhase`.
+    all phases (`ACTION_PHASE_UNDEFINED`) and calls `service.AddVulnerability`
+    on success, whereas `DetectForPhase` skips actions below `targetPhase` and
+    stops early returning `(false, nil)` upon reaching an action above
+    `targetPhase`.
 -   **`LoadPluginsFromFS` / `LoadPlugins` / `Registry`**: `LoadPluginsFromFS`
     recursively walks an `fs.FS` to unmarshal `.textproto` plugin definitions
     into `[]*tpb.TemplatedPlugin`, skipping `*_test.textproto` files and plugins
@@ -98,7 +99,6 @@ import (
     "github.com/google/goonami-scanner/common/templatedengine/actions"
     "github.com/google/goonami-scanner/common/templatedengine"
     "github.com/google/goonami-scanner/core/net/netservice"
-    dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 )
 
 func runWithCredentials(
@@ -106,16 +106,16 @@ func runWithCredentials(
     detector *templatedengine.TemplatedDetector,
     service *netservice.NetworkService,
     user, pass string,
-) (*dpb.DetectionReportList, error) {
+) error {
     vars := map[string]string{
         "T_USERNAME": user,
         "T_PASSWORD": pass,
     }
-    reports, err := detector.DetectWithVariables(ctx, service, vars)
+    err := detector.DetectWithVariables(ctx, service, vars)
     if errors.Is(err, actions.ErrActionFailed) ||
         errors.Is(err, templatedengine.ErrNoCompatibleWorkflow) {
-        return nil, nil
+        return nil
     }
-    return reports, err
+    return err
 }
 ```

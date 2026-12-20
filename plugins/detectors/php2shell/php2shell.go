@@ -35,11 +35,10 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -125,7 +124,6 @@ var (
 type Module struct {
 	*module.BaseModule
 	config *config.Config
-	nowFn  func() time.Time
 }
 
 func init() {
@@ -137,7 +135,6 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 	return &Module{
 		BaseModule: module.NewBaseModule(moduleName),
 		config:     cfg,
-		nowFn:      time.Now,
 	}, nil
 }
 
@@ -177,37 +174,38 @@ type verificationResult struct {
 
 // Detect probes the target web service for unpatched PHP session.upload_progress
 // startup session-flush behavior (CVE-2026-109618 / CVE-2026-109619).
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service)
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	if !isWebService(service) {
-		return nil, nil
+		return nil
 	}
 
 	targetURLs, err := getTargetURLs(service)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	opts := goohttp.DefaultClientOptions()
 	opts.DisableFollowRedirects = true
 	client, err := goohttp.NewClient(m.config, opts)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	res, err := m.probeService(ctx, client, service, targetURLs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if res == nil {
-		return nil, nil
+		return nil
 	}
 
-	return m.buildDetectionReport(service, res), nil
+	service.AddVulnerability(buildVulnerability(res), finding.VulnTypeVerified)
+	return nil
 }
 
 func isWebService(service *netservice.NetworkService) bool {
@@ -532,7 +530,7 @@ func (m *Module) sendMultipartProbe(
 	sessionName string,
 	includeUploadProgress bool,
 ) (int, http.Header, string, bool, error) {
-	tsMillis := m.nowFn().UnixMilli()
+	tsMillis := time.Now().UnixMilli()
 	boundary := fmt.Sprintf("----TsunamiPhp2ShellBoundary%d", tsMillis)
 	invalidSid := fmt.Sprintf("tsunami/invalid_sid_%d_%s", tsMillis, invalidSidPadding)
 
@@ -616,7 +614,7 @@ func stripSessionQueryParam(targetURL string, sessionName string) string {
 	return u.String()
 }
 
-func (m *Module) buildDetectionReport(service *netservice.NetworkService, res *verificationResult) *dpb.DetectionReportList {
+func buildVulnerability(res *verificationResult) *vpb.Vulnerability {
 	detailText := fmt.Sprintf(
 		"Vulnerable endpoint: %s\nSession parameter: %s\nMatched startup warning: %s",
 		res.targetURL, res.sessionName, res.matchedWarning)
@@ -630,16 +628,5 @@ func (m *Module) buildDetectionReport(service *netservice.NetworkService, res *v
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.New(m.nowFn()),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }

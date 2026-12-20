@@ -274,13 +274,13 @@ func TestTemplatedDetector_Detect(t *testing.T) {
 		}
 	})
 
-	service := netservice.FromProto(nspb.NetworkService_builder{
+	serviceProto := nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
 			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
 		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	}.Build()
 
 	tests := []struct {
 		name          string
@@ -356,8 +356,8 @@ func TestTemplatedDetector_Detect(t *testing.T) {
 				t.Fatalf("Failed to create detector: %v", err)
 			}
 
-			reports, err := detector.Detect(t.Context(), service)
-			if !errors.Is(err, tc.wantErr) {
+			service := netservice.FromProto(serviceProto)
+			if err := detector.Detect(t.Context(), service); !errors.Is(err, tc.wantErr) {
 				t.Errorf("Detect() returned unexpected error: %v, want: %v", err, tc.wantErr)
 			}
 
@@ -365,7 +365,7 @@ func TestTemplatedDetector_Detect(t *testing.T) {
 				return
 			}
 
-			hasReports := len(reports.GetDetectionReports()) > 0
+			hasReports := len(service.Vulnerabilities()) > 0
 			if hasReports != tc.wantDetection {
 				t.Errorf("Detect() hasReports = %v, want %v", hasReports, tc.wantDetection)
 			}
@@ -511,13 +511,12 @@ func TestTemplatedDetector_Detect_NonWebService(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Failed to create detector: %v", err)
 			}
-			reports, err := detector.Detect(t.Context(), tc.service)
-			if err != nil {
+			if err := detector.Detect(t.Context(), tc.service); err != nil {
 				t.Fatalf("Detect failed: %v", err)
 			}
 
-			if len(reports.GetDetectionReports()) > 0 {
-				t.Errorf("Detect() returned reports for non-web service, want none")
+			if len(tc.service.Vulnerabilities()) > 0 {
+				t.Errorf("Detect() recorded findings for non-web service, want none")
 			}
 		})
 	}
@@ -542,13 +541,13 @@ func TestTemplatedDetector_DetectForPhase(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := netservice.FromProto(nspb.NetworkService_builder{
+	serviceProto := nspb.NetworkService_builder{
 		NetworkEndpoint: npb.NetworkEndpoint_builder{
 			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
 			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
 		}.Build(),
 		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	}.Build()
 
 	tests := []struct {
 		name            string
@@ -729,7 +728,8 @@ func TestTemplatedDetector_DetectForPhase(t *testing.T) {
 				t.Fatalf("New() failed: %v", err)
 			}
 
-			reports, err := detector.DetectForPhase(t.Context(), service, tc.targetPhase, nil)
+			service := netservice.FromProto(serviceProto)
+			matched, err := detector.DetectForPhase(t.Context(), service, tc.targetPhase, nil)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("DetectForPhase() error = %v, want %v", err, tc.wantErr)
 			}
@@ -737,9 +737,8 @@ func TestTemplatedDetector_DetectForPhase(t *testing.T) {
 				return
 			}
 
-			hasReports := len(reports.GetDetectionReports()) > 0
-			if hasReports != tc.wantDetection {
-				t.Errorf("DetectForPhase() hasReports = %v, want %v", hasReports, tc.wantDetection)
+			if matched != tc.wantDetection {
+				t.Errorf("DetectForPhase() matched = %v, want %v", matched, tc.wantDetection)
 			}
 		})
 	}

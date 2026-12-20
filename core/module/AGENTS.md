@@ -36,7 +36,7 @@ detectors.
 -   **`VulnDetector` / `InitVulnDetectorFn`**: Interface for vulnerability
     detection modules exposing `Name()`,
     `Advisories() []*vulnpb.Vulnerability`, and
-    `Detect(ctx, service) (*dpb.DetectionReportList, error)` against a target
+    `Detect(ctx, service) error` against a target
     `*netservice.NetworkService`. `InitVulnDetectorFn`
     (`func(context.Context, *config.Config) (VulnDetector, error)`) is the
     constructor callback signature accepted by the registry.
@@ -80,7 +80,6 @@ import (
   "github.com/google/goonami-scanner/core/module"
   "github.com/google/goonami-scanner/core/net/netservice"
 
-  dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
   vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -102,8 +101,8 @@ func (d *customDetector) Advisories() []*vulnpb.Vulnerability {
 
 func (d *customDetector) Detect(
     ctx context.Context, service *netservice.NetworkService,
-) (*dpb.DetectionReportList, error) {
-  return dpb.DetectionReportList_builder{}.Build(), nil
+) error {
+  return nil
 }
 
 func init() {

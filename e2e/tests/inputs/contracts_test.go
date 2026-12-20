@@ -35,7 +35,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	fpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/fingerprint_go_proto"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
@@ -52,11 +51,11 @@ func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
 		module.RegisterDetector(inspectorName, fakemodule.InitFakeVulnDetector(
 			inspectorName,
 			nil,
-			func(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+			func(ctx context.Context, service *netservice.NetworkService) error {
 				capturedMu.Lock()
 				capturedServices = append(capturedServices, proto.Clone(service.Proto()).(*nspb.NetworkService))
 				capturedMu.Unlock()
-				return &dpb.DetectionReportList{}, nil
+				return nil
 			},
 		))
 	})

@@ -29,10 +29,9 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -89,27 +88,28 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes the target service for unauthenticated Dask Distributed RCE
 // across raw TCP/TLS Comm endpoints and WebSocket Comm endpoints.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	if !service.IsTCP() {
-		return nil, nil
+		return nil
 	}
 
 	authority, err := service.URIAuthority()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	res, err := m.probeCommService(ctx, service, authority)
 	if err != nil || res == nil {
-		return nil, err
+		return err
 	}
 
-	return buildDetectionReport(service, res), nil
+	service.AddVulnerability(buildVulnerability(res), finding.VulnTypeVerified)
+	return nil
 }
 
 func (m *Module) probeCommService(ctx context.Context, service *netservice.NetworkService, authority string) (*commResult, error) {
@@ -151,7 +151,7 @@ func randomOperandPairFrom(r io.Reader) (int32, int32, error) {
 	return a, b, nil
 }
 
-func buildDetectionReport(service *netservice.NetworkService, res *commResult) *dpb.DetectionReportList {
+func buildVulnerability(res *commResult) *vpb.Vulnerability {
 	evidence := fmt.Sprintf(
 		"Verified unauthenticated Dask %s (%s) code execution on %s via %s RPC handler: operator.add(%d, %d) returned %d.",
 		res.daemonType, res.daemonID, res.commAddr, res.handler, res.operandA, res.operandB, res.computedSum,
@@ -166,16 +166,5 @@ func buildDetectionReport(service *netservice.NetworkService, res *commResult) *
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }

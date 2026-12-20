@@ -40,11 +40,10 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/net/html"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -119,7 +118,6 @@ type Module struct {
 	coreConfig             *config.Config
 	httpClient             goohttp.Client
 	enableSelfRegistration bool
-	nowFn                  func() time.Time
 	nonceFn                func() string
 }
 
@@ -144,7 +142,6 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 		coreConfig:             cfg,
 		httpClient:             client,
 		enableSelfRegistration: *EnableSelfRegistrationFlag,
-		nowFn:                  time.Now,
 		nonceFn:                randomHexNonce,
 	}, nil
 }
@@ -181,43 +178,44 @@ type detectionEvidence struct {
 
 // Detect probes web services for the GitLab CI/CD Onigmo integer overflow (CVE-2026-97229)
 // using a non-destructive two-probe regex compilation differential.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	if !service.IsWebService() {
-		return nil, nil
+		return nil
 	}
 
 	opts := goohttp.DefaultClientOptions()
 	if err := opts.LoadAuthorities(service); err != nil {
-		return nil, err
+		return err
 	}
 
 	roots, err := candidateWebRoots(service, opts)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	for _, baseURL := range roots {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 
 		evidence, matchedGitLab, err := m.probeGitLabRoot(ctx, opts, baseURL)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if evidence != nil {
-			return m.buildDetectionReport(service, baseURL, evidence), nil
+			service.AddVulnerability(buildVulnerability(baseURL, evidence), finding.VulnTypeVerified)
+			return nil
 		}
 		if matchedGitLab {
-			return nil, nil
+			return nil
 		}
 	}
 
-	return nil, nil
+	return nil
 }
 
 func candidateWebRoots(service *netservice.NetworkService, opts *goohttp.ClientOptions) ([]string, error) {
@@ -1067,7 +1065,7 @@ func sanitizeErrorDetail(raw string) string {
 	return truncateWithEllipsis(strings.TrimSpace(b.String()), maxErrorDetailLength)
 }
 
-func (m *Module) buildDetectionReport(service *netservice.NetworkService, baseURL string, evidence *detectionEvidence) *dpb.DetectionReportList {
+func buildVulnerability(baseURL string, evidence *detectionEvidence) *vpb.Vulnerability {
 	vuln := baseVulnerability()
 	detail := fmt.Sprintf(
 		"Verified GitLab CVE-2026-97229 Onigmo 32-bit quantifier length overflow on %s/%s/-/ci/lint (mode=%s): %s",
@@ -1085,15 +1083,5 @@ func (m *Module) buildDetectionReport(service *netservice.NetworkService, baseUR
 		}.Build(),
 	})
 
-	report := dpb.DetectionReport_builder{
-		TargetInfo:         service.TargetInfo(),
-		NetworkService:     service.Proto(),
-		DetectionTimestamp: tspb.New(m.nowFn()),
-		DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-		Vulnerability:      vuln,
-	}.Build()
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{report},
-	}.Build()
+	return vuln
 }

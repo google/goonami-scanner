@@ -39,11 +39,11 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -333,20 +333,21 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				}
 			}
 
-			reports, err := mod.Detect(t.Context(), svc)
+			err = mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if reports == nil || len(reports.GetDetectionReports()) != 1 {
-				t.Fatalf("Detect() reports = %v, want 1 report", reports)
+			findings := svc.Vulnerabilities()
+			if len(findings) != 1 {
+				t.Fatalf("len(svc.Vulnerabilities()) = %d, want 1", len(findings))
 			}
 
 			if tc.wantExactEvidence {
 				wantEvidence := fmt.Sprintf(
-					"Verified unauthenticated Dask Scheduler (Scheduler-tcp-1) code execution on 127.0.0.1:%d via run_function RPC handler: operator.add(12345678, 23456789) returned 35802467.",
-					srv.port,
+					"Verified unauthenticated Dask %s (%s) code execution on 127.0.0.1:%d via %s RPC handler: operator.add(12345678, 23456789) returned 35802467.",
+					"Scheduler", "Scheduler-tcp-1", srv.port, "run_function",
 				)
-				want := buildDetectionReport(svc, &commResult{
+				want := buildVulnerability(&commResult{
 					commAddr:    fmt.Sprintf("127.0.0.1:%d", srv.port),
 					daemonType:  "Scheduler",
 					daemonID:    "Scheduler-tcp-1",
@@ -355,19 +356,19 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 					operandB:    23456789,
 					computedSum: 35802467,
 				})
-				if diff := cmp.Diff(want, reports, protocmp.Transform(), protocmp.IgnoreFields(&dpb.DetectionReport{}, "detection_timestamp")); diff != "" {
-					t.Errorf("Detect() report mismatch (-want +got):\n%s", diff)
+				if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+					t.Errorf("Detect() vulnerability mismatch (-want +got):\n%s", diff)
 				}
-				if gotText := reports.GetDetectionReports()[0].GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText(); gotText != wantEvidence {
+				if gotText := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText(); gotText != wantEvidence {
 					t.Errorf("evidence text = %q, want %q", gotText, wantEvidence)
 				}
 			}
 
-			gotReport := reports.GetDetectionReports()[0]
-			if got := gotReport.GetDetectionStatus(); got != dpb.DetectionStatus_VULNERABILITY_VERIFIED {
-				t.Errorf("GetDetectionStatus() = %v, want %v", got, dpb.DetectionStatus_VULNERABILITY_VERIFIED)
+			gotFinding := findings[0]
+			if gotFinding.Type != finding.VulnTypeVerified {
+				t.Errorf("finding.Type = %v, want %v", gotFinding.Type, finding.VulnTypeVerified)
 			}
-			gotEvidence := gotReport.GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+			gotEvidence := gotFinding.Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 			for _, sub := range tc.wantEvidenceSubstr {
 				if !strings.Contains(gotEvidence, sub) {
 					t.Errorf("evidence = %q, want substring %q", gotEvidence, sub)
@@ -444,12 +445,12 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
-			reports, err := detector.Detect(t.Context(), svc)
+			err = detector.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if got := len(reports.GetDetectionReports()); got != 0 {
-				t.Errorf("len(Detect().GetDetectionReports()) = %d, want 0", got)
+			if got := len(svc.Vulnerabilities()); got != 0 {
+				t.Errorf("len(svc.Vulnerabilities()) = %d, want 0", got)
 			}
 			if got := srv.connCount.Load(); got != tc.wantConns {
 				t.Errorf("srv.connCount.Load() = %d, want %d", got, tc.wantConns)
@@ -489,12 +490,13 @@ func TestDetect_EchoAndNonDaskServices(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() unexpected error: %v", err)
 		}
-		reports, err := detector.Detect(t.Context(), newService("127.0.0.1", port, "unknown", nil, nil))
+		svc := newService("127.0.0.1", port, "unknown", nil, nil)
+		err = detector.Detect(t.Context(), svc)
 		if err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
-		if got := len(reports.GetDetectionReports()); got != 0 {
-			t.Errorf("len(Detect().GetDetectionReports()) = %d, want 0", got)
+		if got := len(svc.Vulnerabilities()); got != 0 {
+			t.Errorf("len(svc.Vulnerabilities()) = %d, want 0", got)
 		}
 		if got := stepCount.Load(); got != 2 {
 			t.Errorf("echo server frame exchanges = %d, want 2", got)
@@ -510,12 +512,12 @@ func TestDetect_EchoAndNonDaskServices(t *testing.T) {
 			t.Fatalf("New() unexpected error: %v", err)
 		}
 		svc := newService("127.0.0.1", serverPort(t, srv.Listener.Addr().String()), "http", []string{"GET"}, nil)
-		reports, err := detector.Detect(t.Context(), svc)
+		err = detector.Detect(t.Context(), svc)
 		if err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
-		if got := len(reports.GetDetectionReports()); got != 0 {
-			t.Errorf("len(Detect().GetDetectionReports()) = %d, want 0", got)
+		if got := len(svc.Vulnerabilities()); got != 0 {
+			t.Errorf("len(svc.Vulnerabilities()) = %d, want 0", got)
 		}
 	})
 
@@ -543,12 +545,13 @@ func TestDetect_EchoAndNonDaskServices(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() unexpected error: %v", err)
 			}
-			reports, err := detector.Detect(t.Context(), newService("127.0.0.1", port, tc.serviceName, tc.httpMethods, nil))
+			svc := newService("127.0.0.1", port, tc.serviceName, tc.httpMethods, nil)
+			err = detector.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if got := len(reports.GetDetectionReports()); got != 0 {
-				t.Errorf("len(Detect().GetDetectionReports()) = %d, want 0", got)
+			if got := len(svc.Vulnerabilities()); got != 0 {
+				t.Errorf("len(svc.Vulnerabilities()) = %d, want 0", got)
 			}
 		})
 	}
@@ -611,12 +614,12 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 					return 0, 0, tc.operandErr
 				}
 			}
-			reports, err := mod.Detect(ctx, tc.svc)
+			err = mod.Detect(ctx, tc.svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want errors.Is(_, %v)", err, tc.wantErr)
 			}
-			if got := len(reports.GetDetectionReports()); got != 0 {
-				t.Errorf("len(Detect().GetDetectionReports()) = %d, want 0", got)
+			if got := len(tc.svc.Vulnerabilities()); got != 0 {
+				t.Errorf("len(svc.Vulnerabilities()) = %d, want 0", got)
 			}
 		})
 	}
@@ -709,7 +712,7 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 			}
 
 			start := time.Now()
-			reports, err := detector.Detect(detectCtx, svc)
+			err = detector.Detect(detectCtx, svc)
 			elapsed := time.Since(start)
 			if elapsed > tc.maxElapsed {
 				t.Errorf("Detect() elapsed = %v, want <= %v", elapsed, tc.maxElapsed)
@@ -721,8 +724,8 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 			} else if err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
-			if got := len(reports.GetDetectionReports()); got != 0 {
-				t.Errorf("len(Detect().GetDetectionReports()) = %d, want 0", got)
+			if got := len(svc.Vulnerabilities()); got != 0 {
+				t.Errorf("len(svc.Vulnerabilities()) = %d, want 0", got)
 			}
 		})
 	}
@@ -740,12 +743,12 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 			t.Fatalf("New() unexpected error: %v", err)
 		}
 		svc := newService("127.0.0.1", serverPort(t, srv.Listener.Addr().String()), "http", []string{"GET"}, nil)
-		reports, err := detector.Detect(ctx, svc)
+		err = detector.Detect(ctx, svc)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Detect() error = %v, want errors.Is(_, %v)", err, context.Canceled)
 		}
-		if got := len(reports.GetDetectionReports()); got != 0 {
-			t.Errorf("len(Detect().GetDetectionReports()) = %d, want 0", got)
+		if got := len(svc.Vulnerabilities()); got != 0 {
+			t.Errorf("len(svc.Vulnerabilities()) = %d, want 0", got)
 		}
 	})
 }

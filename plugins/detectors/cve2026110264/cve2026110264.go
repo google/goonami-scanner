@@ -36,11 +36,10 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/net/html"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tpb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -171,31 +170,31 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes the target web service for CVE-2026-110264 by discovering a public GitLab project
 // and sending a zero-side-effect 32,768-quantifier Org-mode #+TODO: preview request.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if !service.IsWebService() {
-		return nil, nil
+		return nil
 	}
 
 	webRoot, err := service.BuildWebRoot()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	opts := goohttp.DefaultClientOptions()
 	if err := opts.LoadAuthorities(service); err != nil {
-		return nil, err // NOMUTANTS -- BuildWebRoot already validates the endpoint address.
+		return err // NOMUTANTS -- BuildWebRoot already validates the endpoint address.
 	}
 
 	rawAppRoot := service.ApplicationRoot()
 	root, ok := validateTargetRoot(webRoot, rawAppRoot, opts)
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	session, ok := fetchSignInSession(ctx, m.httpClient, root.baseURL+"/users/sign_in")
 	if !ok {
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 
 	projects := discoverPublicProjects(ctx, m.httpClient, root.baseURL, root.appRootPrefix)
@@ -212,24 +211,25 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		}
 		outcome := probeOrgPreview(ctx, m.httpClient, previewURL, session)
 		if ctx.Err() != nil { // NOMUTANTS -- short-circuits remaining projects on cancellation; client.Do also aborts when ctx is canceled.
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 		switch outcome {
 		case probeOutcomeVulnerable:
-			return buildDetectionReport(service, previewURL), nil
+			service.AddVulnerability(buildVulnerability(previewURL), finding.VulnTypeVerified)
+			return nil
 		case probeOutcomeStop, probeOutcomePatched:
-			return nil, nil
+			return nil
 		case probeOutcomeTransportError:
 			consecutiveTransportErrs++
 			if consecutiveTransportErrs >= maxConsecutiveTransportErrs {
-				return nil, nil
+				return nil
 			}
 		case probeOutcomeNotFound:
 			consecutiveTransportErrs = 0
 		}
 	}
 
-	return nil, ctx.Err()
+	return ctx.Err()
 }
 
 func validateTargetRoot(webRoot, rawAppRoot string, opts *goohttp.ClientOptions) (targetRoot, bool) {
@@ -617,7 +617,7 @@ func buildOrgProbePayload() string {
 	return form.Encode()
 }
 
-func buildDetectionReport(service *netservice.NetworkService, verifiedURL string) *dpb.DetectionReportList {
+func buildVulnerability(verifiedURL string) *vpb.Vulnerability {
 	vuln := baseVulnerability()
 	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
 		vpb.AdditionalDetail_builder{
@@ -629,16 +629,5 @@ func buildDetectionReport(service *netservice.NetworkService, verifiedURL string
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tpb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }

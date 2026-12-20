@@ -43,10 +43,9 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -121,99 +120,100 @@ func baseVulnerability() *vpb.Vulnerability {
 // Note: This detector intentionally does not open a weight-update session via
 // POST /begin_weight_update because begin_weight_update mutates in-place
 // quantized model weights and engine session state on live serving workers.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	if !service.IsTCP() {
-		return nil, nil
+		return nil
 	}
 	if !service.IsWebService() {
-		return nil, nil
+		return nil
 	}
 
 	if m.config == nil || !m.config.ClientsConfig().HasCallbackServer() {
 		log.InfoContextf(ctx, "Callback server is disabled; skipping SGLang /update_weights_from_tensor check.") // NOMUTANTS -- diagnostic logging
-		return nil, nil
+		return nil
 	}
 	cbsClient := callbackserver.DefaultClient()
 	if !cbsClient.IsCallbackServerEnabled() {
 		log.InfoContextf(ctx, "Callback server is disabled; skipping SGLang /update_weights_from_tensor check.") // NOMUTANTS -- diagnostic logging
-		return nil, nil
+		return nil
 	}
 
 	opts := goohttp.DefaultClientOptions()
 	opts.DisableFollowRedirects = true
 	if err := opts.LoadAuthorities(service); err != nil { // NOMUTANTS -- BuildWebRoot also validates service.GetNetworkEndpoint()
-		return nil, err
+		return err
 	}
 
 	webRoot, err := buildWebRootURL(service, opts)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	client, err := goohttp.NewClient(m.config, opts)
 	if err != nil { // NOMUTANTS -- DefaultClientOptions only fails if custom TLS config is invalid
-		return nil, err
+		return err
 	}
 
 	modelPath, isSglang, err := m.preflightSglang(ctx, client, webRoot)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return ctxErr
 		}
 		log.DebugContextf(ctx, log.DebugLevelService, "SGLang preflight failed on %q: %v", webRoot, err) // NOMUTANTS -- diagnostic logging
-		return nil, nil
+		return nil
 	}
 	if !isSglang {
-		return nil, nil
+		return nil
 	}
 
 	tpSize, hasTPSize, err := m.fetchTensorParallelSize(ctx, client, webRoot)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !hasTPSize {
-		return nil, nil
+		return nil
 	}
 
 	secret, err := m.secretGenFn()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	callbackURI, err := cbsClient.GetHTTPCallbackURI(secret)
 	if err != nil { // NOMUTANTS -- IsCallbackServerEnabled was verified above and sha3.New224 never fails
-		return nil, err
+		return err
 	}
 
 	endpointURL := webRoot + "/update_weights_from_tensor"
 	timedOut, err := m.sendVerificationProbe(ctx, client, endpointURL, callbackURI, tpSize)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return ctxErr
 		}
 		if !timedOut {
 			log.DebugContextf(ctx, log.DebugLevelService, "SGLang verification POST failed on %q: %v", endpointURL, err) // NOMUTANTS -- diagnostic logging
-			return nil, nil
+			return nil
 		}
 	}
 
 	hasInteraction, err := cbsClient.HasInteraction(ctx, secret)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return ctxErr
 		}
 		log.DebugContextf(ctx, log.DebugLevelService, "TCS polling error for %q: %v", endpointURL, err) // NOMUTANTS -- diagnostic logging
-		return nil, nil
+		return nil
 	}
 	if !hasInteraction {
-		return nil, nil
+		return nil
 	}
 
-	return buildDetectionReport(service, endpointURL, modelPath, tpSize), nil
+	service.AddVulnerability(buildVulnerability(endpointURL, modelPath, tpSize), finding.VulnTypeVerified)
+	return nil
 }
 
 func buildWebRootURL(service *netservice.NetworkService, opts *goohttp.ClientOptions) (string, error) {
@@ -470,7 +470,7 @@ func generateSecret() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func buildDetectionReport(service *netservice.NetworkService, endpointURL, modelPath string, tpSize int) *dpb.DetectionReportList {
+func buildVulnerability(endpointURL, modelPath string, tpSize int) *vpb.Vulnerability {
 	evidence := fmt.Sprintf(
 		"Verified unauthenticated SGLang deserialization RCE at %s (model_path=%q, tp_size=%d) via out-of-band HTTP callback.",
 		endpointURL, modelPath, tpSize,
@@ -485,16 +485,5 @@ func buildDetectionReport(service *netservice.NetworkService, endpointURL, model
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }

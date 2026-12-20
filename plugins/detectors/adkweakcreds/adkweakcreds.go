@@ -30,21 +30,20 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/plugins/detectors/adkweakcreds/cache"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/genai"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tpb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
 	moduleName = "dt/adkweakcreds"
 )
 
-// finding contains the valid credentials discovered and the requests used.
-type finding struct {
+// credentialFinding contains the valid credentials discovered and the requests used.
+type credentialFinding struct {
 	ValidCredentials []*credential `json:"valid_credentials"`
 	LoginRequest     *request      `json:"login_request"`
 	CsrfRequest      *request      `json:"csrf_request"`
@@ -106,12 +105,12 @@ func baseVulnerability() *vpb.Vulnerability {
 }
 
 // Detect performs the vulnerability detection process by interacting with the LLM agent and executing the brute-force strategy.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	if !service.IsWebService() {
-		return nil, nil
+		return nil
 	}
 
-	var found *finding
+	var found *credentialFinding
 	err := m.coreConfig.RunBruteForce(ctx, func(bfCtx context.Context) error {
 		strategy, err := m.getStrategy(bfCtx, service)
 		if err != nil || strategy == nil {
@@ -124,16 +123,13 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	})
 
 	if found != nil {
-		report, buildErr := m.buildDetectionReport(ctx, service, *found)
+		vuln, buildErr := buildVulnerability(*found)
 		if buildErr != nil {
-			return nil, errors.Join(err, buildErr)
+			return errors.Join(err, buildErr)
 		}
-		return report, err
+		service.AddVulnerability(vuln, finding.VulnTypeVerified)
 	}
-	if err != nil {
-		return nil, err
-	}
-	return nil, nil
+	return err
 }
 
 func (m *Module) getStrategy(ctx context.Context, service *netservice.NetworkService) (*authStrategy, error) {
@@ -218,9 +214,9 @@ func (m *Module) assertStrategyQuality(ctx context.Context, service *netservice.
 	return nil
 }
 
-// buildDetectionReport constructs the final vulnerability detection report with the valid credentials.
-func (m *Module) buildDetectionReport(ctx context.Context, service *netservice.NetworkService, finding finding) (*dpb.DetectionReportList, error) {
-	extraDetails, err := json.Marshal(finding)
+// buildVulnerability constructs the final vulnerability with the valid credentials.
+func buildVulnerability(f credentialFinding) (*vpb.Vulnerability, error) {
+	extraDetails, err := json.Marshal(f)
 	if err != nil {
 		return nil, err
 	}
@@ -234,15 +230,5 @@ func (m *Module) buildDetectionReport(ctx context.Context, service *netservice.N
 		}.Build(),
 	})
 
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tpb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build(), nil
+	return vuln, nil
 }

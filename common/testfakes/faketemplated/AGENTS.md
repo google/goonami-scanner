@@ -91,11 +91,10 @@ func TestTemplatedPlugins(t *testing.T) {
         if err != nil {
           t.Fatalf("NewForTesting() unexpected error: %v", err)
         }
-        reports, err := det.Detect(ctx, svc)
-        if err != nil {
+        if err := det.Detect(ctx, svc); err != nil {
           t.Fatalf("Detect() unexpected error: %v", err)
         }
-        got := len(reports.GetDetectionReports()) > 0
+        got := len(svc.Vulnerabilities()) > 0
         if got != tc.GetExpectVulnerability() {
           t.Errorf("got vuln = %v, want %v", got, tc.GetExpectVulnerability())
         }

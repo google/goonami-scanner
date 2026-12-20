@@ -35,9 +35,9 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
@@ -572,7 +572,7 @@ func TestDetect(t *testing.T) {
 				t.Fatalf("New() failed: %v", err)
 			}
 
-			reports, err := mod.Detect(t.Context(), service)
+			err = mod.Detect(t.Context(), service)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("Detect() returned nil error, want non-nil error")
@@ -583,28 +583,29 @@ func TestDetect(t *testing.T) {
 				t.Fatalf("Detect() returned unexpected error: %v", err)
 			}
 
+			findings := service.Vulnerabilities()
 			if !tc.wantFinding {
-				if len(reports.GetDetectionReports()) != 0 {
-					t.Fatalf("Detect() returned %d reports, want 0", len(reports.GetDetectionReports()))
+				if len(findings) != 0 {
+					t.Fatalf("Detect() recorded %d findings, want 0", len(findings))
 				}
 				return
 			}
 
-			if len(reports.GetDetectionReports()) != 1 {
-				t.Fatalf("Detect() returned %d reports, want 1", len(reports.GetDetectionReports()))
+			if len(findings) != 1 {
+				t.Fatalf("Detect() recorded %d findings, want 1", len(findings))
 			}
-			got := reports.GetDetectionReports()[0]
-			if got.GetDetectionStatus() != dpb.DetectionStatus_VULNERABILITY_VERIFIED {
-				t.Errorf("DetectionStatus = %v, want VULNERABILITY_VERIFIED", got.GetDetectionStatus())
+			got := findings[0]
+			if got.Type != finding.VulnTypeVerified {
+				t.Errorf("finding.Type = %v, want %v", got.Type, finding.VulnTypeVerified)
 			}
-			details := got.GetVulnerability().GetAdditionalDetails()
+			details := got.Vulnerability.GetAdditionalDetails()
 			if len(details) != 1 || !strings.Contains(details[0].GetTextData().GetText(), "/-/preview/") {
 				t.Errorf("AdditionalDetails = %v, want 1 entry containing preview URL", details)
 			}
 			wantVuln := baseVulnerability()
 			if diff := cmp.Diff(
 				wantVuln,
-				got.GetVulnerability(),
+				got.Vulnerability,
 				protocmp.Transform(),
 				protocmp.IgnoreFields(&vpb.Vulnerability{}, "additional_details"),
 			); diff != "" {
@@ -635,7 +636,7 @@ func TestDetect_DoesNotLeakCookiesAcrossTargets(t *testing.T) {
 	}))
 	defer srvWithCookie.Close()
 
-	if _, err := mod.Detect(t.Context(), serviceFromServer(t, srvWithCookie)); err != nil {
+	if err := mod.Detect(t.Context(), serviceFromServer(t, srvWithCookie)); err != nil {
 		t.Fatalf("first Detect() failed: %v", err)
 	}
 
@@ -660,9 +661,10 @@ func TestDetect_DoesNotLeakCookiesAcrossTargets(t *testing.T) {
 	}))
 	defer srvNoCookie.Close()
 
-	reports, err := mod.Detect(t.Context(), serviceFromServer(t, srvNoCookie))
-	if err != nil || len(reports.GetDetectionReports()) != 1 {
-		t.Fatalf("second Detect() = (%v, %v), want 1 finding", reports, err)
+	noCookieSvc := serviceFromServer(t, srvNoCookie)
+	err = mod.Detect(t.Context(), noCookieSvc)
+	if err != nil || len(noCookieSvc.Vulnerabilities()) != 1 {
+		t.Fatalf("second Detect() = (%d findings, %v), want (1, nil)", len(noCookieSvc.Vulnerabilities()), err)
 	}
 	if leakedCookie.Load() {
 		t.Errorf("second target received leaked Cookie header from first Detect call")
@@ -706,9 +708,10 @@ func TestDetect_DeduplicatesAndShortCircuitsPreviewLoop(t *testing.T) {
 				if err != nil {
 					t.Fatalf("New() failed: %v", err)
 				}
-				reports, err := mod.Detect(t.Context(), serviceFromServer(t, srv))
-				if err != nil || reports != nil {
-					t.Fatalf("Detect() = (%v, %v), want (nil, nil)", reports, err)
+				svc := serviceFromServer(t, srv)
+				err = mod.Detect(t.Context(), svc)
+				if err != nil || len(svc.Vulnerabilities()) != 0 {
+					t.Fatalf("Detect() = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 				}
 				if got := previewCalls.Load(); got != 1 {
 					t.Errorf("preview POST count = %d, want 1", got)
@@ -745,9 +748,10 @@ func TestDetect_DeduplicatesAndShortCircuitsPreviewLoop(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() failed: %v", err)
 		}
-		reports, err := mod.Detect(t.Context(), serviceFromServer(t, srv))
-		if err != nil || reports != nil {
-			t.Fatalf("Detect() = (%v, %v), want (nil, nil)", reports, err)
+		svc := serviceFromServer(t, srv)
+		err = mod.Detect(t.Context(), svc)
+		if err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Fatalf("Detect() = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 		}
 		if previewCalls.Load() != 1 || redirectedCalls.Load() != 0 {
 			t.Errorf("previewCalls=%d redirectedCalls=%d, want 1 and 0", previewCalls.Load(), redirectedCalls.Load())
@@ -774,9 +778,10 @@ func TestDetect_DeduplicatesAndShortCircuitsPreviewLoop(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() failed: %v", err)
 		}
-		reports, err := mod.Detect(t.Context(), serviceFromServer(t, srv))
-		if err != nil || reports != nil {
-			t.Fatalf("Detect() = (%v, %v), want (nil, nil)", reports, err)
+		svc := serviceFromServer(t, srv)
+		err = mod.Detect(t.Context(), svc)
+		if err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Fatalf("Detect() = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 		}
 		if p3Called.Load() {
 			t.Errorf("p3 was probed after %d consecutive transport errors", maxConsecutiveTransportErrs)
@@ -797,9 +802,10 @@ func TestDetect_DeduplicatesAndShortCircuitsPreviewLoop(t *testing.T) {
 		})
 		defer srvReset.Close()
 
-		reports, err = mod.Detect(t.Context(), serviceFromServer(t, srvReset))
-		if err != nil || len(reports.GetDetectionReports()) != 1 {
-			t.Fatalf("Detect() after single transient error + 404 = (%v, %v), want 1 finding", reports, err)
+		resetSvc := serviceFromServer(t, srvReset)
+		err = mod.Detect(t.Context(), resetSvc)
+		if err != nil || len(resetSvc.Vulnerabilities()) != 1 {
+			t.Fatalf("Detect() after single transient error + 404 = (%d findings, %v), want (1, nil)", len(resetSvc.Vulnerabilities()), err)
 		}
 	})
 }
@@ -954,8 +960,8 @@ func TestHelperErrorBranches(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() failed: %v", err)
 		}
-		if reports, err := mod.Detect(t.Context(), service); err != nil || reports != nil {
-			t.Errorf("Detect() on closed server = (%v, %v), want (nil, nil)", reports, err)
+		if err := mod.Detect(t.Context(), service); err != nil || len(service.Vulnerabilities()) != 0 {
+			t.Errorf("Detect() on closed server = (%d findings, %v), want (0, nil)", len(service.Vulnerabilities()), err)
 		}
 	})
 
@@ -994,9 +1000,10 @@ func TestHelperErrorBranches(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() failed: %v", err)
 		}
-		reports, err := mod.Detect(t.Context(), serviceFromServer(t, stalledSrv))
-		if err != nil || reports != nil {
-			t.Errorf("Detect() on timed-out server = (%v, %v), want (nil, nil)", reports, err)
+		stalledSvc := serviceFromServer(t, stalledSrv)
+		err = mod.Detect(t.Context(), stalledSvc)
+		if err != nil || len(stalledSvc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect() on timed-out server = (%d findings, %v), want (0, nil)", len(stalledSvc.Vulnerabilities()), err)
 		}
 	})
 
@@ -1008,8 +1015,8 @@ func TestHelperErrorBranches(t *testing.T) {
 
 		ctxSignIn, cancelSignIn := context.WithCancel(t.Context())
 		cancelSignIn()
-		if reports, err := mod.Detect(ctxSignIn, service); !errors.Is(err, context.Canceled) || reports != nil {
-			t.Errorf("Detect() with canceled context on sign-in = (%v, %v), want (nil, context.Canceled)", reports, err)
+		if err := mod.Detect(ctxSignIn, service); !errors.Is(err, context.Canceled) || len(service.Vulnerabilities()) != 0 {
+			t.Errorf("Detect() with canceled context on sign-in = (%d findings, %v), want (0, context.Canceled)", len(service.Vulnerabilities()), err)
 		}
 
 		ctxAPI, cancelAPI := context.WithCancel(t.Context())
@@ -1031,8 +1038,9 @@ func TestHelperErrorBranches(t *testing.T) {
 		}))
 		defer apiCancelSrv.Close()
 
-		if reports, err := mod.Detect(ctxAPI, serviceFromServer(t, apiCancelSrv)); !errors.Is(err, context.Canceled) || reports != nil {
-			t.Errorf("Detect() canceled during API discovery = (%v, %v), want (nil, context.Canceled)", reports, err)
+		apiCancelSvc := serviceFromServer(t, apiCancelSrv)
+		if err := mod.Detect(ctxAPI, apiCancelSvc); !errors.Is(err, context.Canceled) || len(apiCancelSvc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect() canceled during API discovery = (%d findings, %v), want (0, context.Canceled)", len(apiCancelSvc.Vulnerabilities()), err)
 		}
 		if exploreCalled.Load() {
 			t.Errorf("/explore/projects was requested after context cancellation")
@@ -1059,8 +1067,9 @@ func TestHelperErrorBranches(t *testing.T) {
 		}))
 		defer previewCancelSrv.Close()
 
-		if reports, err := mod.Detect(ctxPreview, serviceFromServer(t, previewCancelSrv)); !errors.Is(err, context.Canceled) || reports != nil {
-			t.Errorf("Detect() canceled during first preview = (%v, %v), want (nil, context.Canceled)", reports, err)
+		previewCancelSvc := serviceFromServer(t, previewCancelSrv)
+		if err := mod.Detect(ctxPreview, previewCancelSvc); !errors.Is(err, context.Canceled) || len(previewCancelSvc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect() canceled during first preview = (%d findings, %v), want (0, context.Canceled)", len(previewCancelSvc.Vulnerabilities()), err)
 		}
 		if secondPreviewCalled.Load() {
 			t.Errorf("second project preview was requested after context cancellation")
@@ -1106,9 +1115,10 @@ func TestDetect_ReusesKeepAliveConnectionOnNon200Body(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() failed: %v", err)
 	}
-	reports, err := mod.Detect(t.Context(), serviceFromServer(t, srv))
-	if err != nil || len(reports.GetDetectionReports()) != 1 {
-		t.Fatalf("Detect() = (%v, %v), want 1 finding and nil error", reports, err)
+	svc := serviceFromServer(t, srv)
+	err = mod.Detect(t.Context(), svc)
+	if err != nil || len(svc.Vulnerabilities()) != 1 {
+		t.Fatalf("Detect() = (%d findings, %v), want (1, nil)", len(svc.Vulnerabilities()), err)
 	}
 	if got := newConnCount.Load(); got != 1 {
 		t.Errorf("new TCP connection count = %d, want 1 (non-200 body drain should preserve keep-alive)", got)

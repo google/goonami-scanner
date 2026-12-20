@@ -31,6 +31,7 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
@@ -451,23 +452,13 @@ func TestDetectStep(t *testing.T) {
 			nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
 		},
 	}.Build())
-	fakeDetectFnWithFinding := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-		return dpb.DetectionReportList_builder{
-			DetectionReports: []*dpb.DetectionReport{
-				dpb.DetectionReport_builder{
-					NetworkService: svc.Proto(),
-				}.Build(),
-			},
-		}.Build(), nil
+	fakeDetectFnWithFinding := func(ctx context.Context, svc *netservice.NetworkService) error {
+		svc.AddVulnerability(&vpb.Vulnerability{}, finding.VulnTypeVerified)
+		return nil
 	}
-	fakeDetectFnPartialOnError := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-		return dpb.DetectionReportList_builder{
-			DetectionReports: []*dpb.DetectionReport{
-				dpb.DetectionReport_builder{
-					NetworkService: svc.Proto(),
-				}.Build(),
-			},
-		}.Build(), fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
+	fakeDetectFnPartialOnError := func(ctx context.Context, svc *netservice.NetworkService) error {
+		svc.AddVulnerability(&vpb.Vulnerability{}, finding.VulnTypeVerified)
+		return fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
 	}
 
 	tests := []struct {
@@ -497,10 +488,16 @@ func TestDetectStep(t *testing.T) {
 			},
 			want: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 			},
 			wantErr: nil,
@@ -513,16 +510,28 @@ func TestDetectStep(t *testing.T) {
 			},
 			want: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 			},
 			wantErr: nil,
@@ -535,10 +544,16 @@ func TestDetectStep(t *testing.T) {
 			},
 			want: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 			},
 			wantErr: nil,
@@ -551,16 +566,28 @@ func TestDetectStep(t *testing.T) {
 			},
 			want: []*dpb.DetectionReport{
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc1"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 				dpb.DetectionReport_builder{
-					NetworkService: nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					TargetInfo:      &rpb.TargetInfo{},
+					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+					NetworkService:  nspb.NetworkService_builder{ServiceName: "svc2"}.Build(),
+					Vulnerability:   &vpb.Vulnerability{},
 				}.Build(),
 			},
 			wantErr: nil,
@@ -590,7 +617,7 @@ func TestDetectStep(t *testing.T) {
 			}
 
 			sortFn := func(a, b *dpb.DetectionReport) bool { return a.String() < b.String() }
-			if diff := cmp.Diff(tc.want, gotProtos, protocmp.Transform(), cmpopts.SortSlices(sortFn)); diff != "" {
+			if diff := cmp.Diff(tc.want, gotProtos, protocmp.Transform(), protocmp.IgnoreFields(&dpb.DetectionReport{}, "detection_timestamp"), cmpopts.SortSlices(sortFn)); diff != "" {
 				t.Errorf("DetectStep() returned diff (-want +got):\n%s", diff)
 			}
 		})
@@ -754,75 +781,47 @@ func TestRun(t *testing.T) {
 		return granularTestReport, nil
 	}
 
-	fakeDetectFnWithGranularFindings := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-		var reports []*dpb.DetectionReport
-		if svc.Proto().GetServiceName() == "svc1" {
-			reports = append(reports, dpb.DetectionReport_builder{
-				DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				NetworkService:  svc.Proto(),
-				Vulnerability: vpb.Vulnerability_builder{
-					MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
-					Title:  "Fake Vulnerability 1",
-				}.Build(),
-			}.Build())
-		} else if svc.Proto().GetServiceName() == "svc2" {
-			reports = append(reports, dpb.DetectionReport_builder{
-				DetectionStatus: dpb.DetectionStatus_VULNERABILITY_PRESENT,
-				NetworkService:  svc.Proto(),
-				Vulnerability: vpb.Vulnerability_builder{
-					MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
-					Title:  "Fake Vulnerability 2",
-				}.Build(),
-			}.Build())
-		} else if svc.Proto().GetServiceName() == "svc3" {
-			reports = append(reports, dpb.DetectionReport_builder{
-				DetectionStatus: dpb.DetectionStatus_SAFE,
-				NetworkService:  svc.Proto(),
-				Vulnerability: vpb.Vulnerability_builder{
-					MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln3"}.Build(),
-					Title:  "Fake Vulnerability 3",
-				}.Build(),
-			}.Build())
+	fakeDetectFnWithGranularFindings := func(ctx context.Context, svc *netservice.NetworkService) error {
+		switch svc.ServiceName() {
+		case "svc1":
+			svc.AddVulnerability(vpb.Vulnerability_builder{
+				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+				Title:  "Fake Vulnerability 1",
+			}.Build(), finding.VulnTypeVerified)
+		case "svc2":
+			svc.AddVulnerability(vpb.Vulnerability_builder{
+				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
+				Title:  "Fake Vulnerability 2",
+			}.Build(), finding.VulnTypePresent)
+		case "svc3":
+			svc.AddVulnerability(vpb.Vulnerability_builder{
+				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln3"}.Build(),
+				Title:  "Fake Vulnerability 3",
+			}.Build(), finding.VulnTypeSafe)
 		}
-		return dpb.DetectionReportList_builder{
-			DetectionReports: reports,
-		}.Build(), nil
+		return nil
 	}
 
-	fakeDetectFnPartialTimeout := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-		if svc.Proto().GetServiceName() != "svc1" {
-			return nil, nil
+	fakeDetectFnPartialTimeout := func(ctx context.Context, svc *netservice.NetworkService) error {
+		if svc.ServiceName() != "svc1" {
+			return nil
 		}
-		return dpb.DetectionReportList_builder{
-			DetectionReports: []*dpb.DetectionReport{
-				dpb.DetectionReport_builder{
-					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-					NetworkService:  svc.Proto(),
-					Vulnerability: vpb.Vulnerability_builder{
-						MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
-						Title:  "Fake Vulnerability 1",
-					}.Build(),
-				}.Build(),
-			},
-		}.Build(), fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
+		svc.AddVulnerability(vpb.Vulnerability_builder{
+			MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+			Title:  "Fake Vulnerability 1",
+		}.Build(), finding.VulnTypeVerified)
+		return fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
 	}
 
-	fakeDetectFnSecondDetector := func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-		if svc.Proto().GetServiceName() != "svc2" {
-			return nil, nil
+	fakeDetectFnSecondDetector := func(ctx context.Context, svc *netservice.NetworkService) error {
+		if svc.ServiceName() != "svc2" {
+			return nil
 		}
-		return dpb.DetectionReportList_builder{
-			DetectionReports: []*dpb.DetectionReport{
-				dpb.DetectionReport_builder{
-					DetectionStatus: dpb.DetectionStatus_VULNERABILITY_PRESENT,
-					NetworkService:  svc.Proto(),
-					Vulnerability: vpb.Vulnerability_builder{
-						MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
-						Title:  "Fake Vulnerability 2",
-					}.Build(),
-				}.Build(),
-			},
-		}.Build(), nil
+		svc.AddVulnerability(vpb.Vulnerability_builder{
+			MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
+			Title:  "Fake Vulnerability 2",
+		}.Build(), finding.VulnTypePresent)
+		return nil
 	}
 
 	tests := []struct {
@@ -1197,6 +1196,7 @@ func TestRun(t *testing.T) {
 				protocmp.SortRepeatedFields(&srpb.ScanResults{}, "scan_findings"),
 				protocmp.SortRepeatedFields(&srpb.FullDetectionReports{}, "detection_reports"),
 				protocmp.IgnoreFields(&srpb.ScanResults{}, "scan_start_timestamp", "scan_duration"),
+				protocmp.IgnoreFields(&dpb.DetectionReport{}, "target_info", "detection_timestamp"),
 			}
 			if diff := cmp.Diff(tc.want, gotProto, opts...); diff != "" {
 				t.Errorf("Run() returned diff (-want +got):\n%s", diff)
@@ -1318,37 +1318,23 @@ func TestRun_PluginTimeout(t *testing.T) {
 			t.Fatalf("New() error = %v, want nil", err)
 		}
 
-		d1 := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+		d1 := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) error {
 			<-ctx.Done()
-			return dpb.DetectionReportList_builder{
-				DetectionReports: []*dpb.DetectionReport{
-					dpb.DetectionReport_builder{
-						DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-						NetworkService:  svc.Proto(),
-						Vulnerability: vpb.Vulnerability_builder{
-							MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
-							Title:  "Partial Vulnerability",
-						}.Build(),
-					}.Build(),
-				},
-			}.Build(), ctx.Err()
+			svc.AddVulnerability(vpb.Vulnerability_builder{
+				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+				Title:  "Partial Vulnerability",
+			}.Build(), finding.VulnTypeVerified)
+			return ctx.Err()
 		})
-		d2 := fakemodule.NewFakeVulnDetector("d2", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-			if svc.Proto().GetServiceName() != "svc2" {
-				return nil, nil
+		d2 := fakemodule.NewFakeVulnDetector("d2", func(ctx context.Context, svc *netservice.NetworkService) error {
+			if svc.ServiceName() != "svc2" {
+				return nil
 			}
-			return dpb.DetectionReportList_builder{
-				DetectionReports: []*dpb.DetectionReport{
-					dpb.DetectionReport_builder{
-						DetectionStatus: dpb.DetectionStatus_VULNERABILITY_PRESENT,
-						NetworkService:  svc.Proto(),
-						Vulnerability: vpb.Vulnerability_builder{
-							MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
-							Title:  "Second Detector Vulnerability",
-						}.Build(),
-					}.Build(),
-				},
-			}.Build(), nil
+			svc.AddVulnerability(vpb.Vulnerability_builder{
+				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
+				Title:  "Second Detector Vulnerability",
+			}.Build(), finding.VulnTypePresent)
+			return nil
 		})
 
 		r.portScanner = fakemodule.NewFakePortScanner("ps1", portScanReportFn)
@@ -1495,18 +1481,18 @@ func TestRun_ModuleTimeoutProvider(t *testing.T) {
 			r.portScanner = fakemodule.NewFakePortScanner("ps1", func(ctx context.Context, target string) (*report.PortScan, error) {
 				return singlePortScan, nil
 			})
-			base := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+			base := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) error {
 				if tc.wantStatus == srpb.ScanStatus_PARTIALLY_SUCCEEDED {
 					<-ctx.Done()
-					return nil, ctx.Err()
+					return ctx.Err()
 				}
 				timer := time.NewTimer(1100 * time.Millisecond)
 				defer timer.Stop()
 				select {
 				case <-timer.C:
-					return nil, nil
+					return nil
 				case <-ctx.Done():
-					return nil, ctx.Err()
+					return ctx.Err()
 				}
 			})
 			r.detectors = []module.VulnDetector{

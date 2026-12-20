@@ -54,13 +54,12 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -211,9 +210,10 @@ func TestDetect_ServiceEligibilityAndContextErrors(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			reports, err := det.Detect(ctx, netservice.FromProto(tc.service))
-			if err != nil || reports != nil {
-				t.Errorf("Detect() = (%v, %v), want (nil, nil)", reports, err)
+			svc := netservice.FromProto(tc.service)
+			err := det.Detect(ctx, svc)
+			if err != nil || len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect() = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 			}
 		})
 	}
@@ -233,7 +233,7 @@ func TestDetect_ServiceEligibilityAndContextErrors(t *testing.T) {
 
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := det.Detect(canceledCtx, netservice.FromProto(validWebSvc)); !errors.Is(err, context.Canceled) {
+	if err := det.Detect(canceledCtx, netservice.FromProto(validWebSvc)); !errors.Is(err, context.Canceled) {
 		t.Errorf("Detect(canceledCtx) error = %v, want context.Canceled", err)
 	}
 
@@ -241,7 +241,7 @@ func TestDetect_ServiceEligibilityAndContextErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New(nil) error = %v", err)
 	}
-	if _, err := badDet.Detect(ctx, netservice.FromProto(validWebSvc)); err == nil {
+	if err := badDet.Detect(ctx, netservice.FromProto(validWebSvc)); err == nil {
 		t.Error("Detect() with nil config = nil error, want non-nil error")
 	}
 }
@@ -254,7 +254,7 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 		appRoot          string
 		handler          func(t *testing.T) (http.HandlerFunc, func(t *testing.T))
 		wantVulnerable   bool
-		wantReport       func(svc *netservice.NetworkService, baseURL string) *dpb.DetectionReportList
+		wantVuln         func(baseURL string) *vpb.Vulnerability
 		wantEvidence     func(baseURL string) *mintedTokenEvidence
 		wantTextContains []string
 	}{
@@ -301,7 +301,7 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 					}
 			},
 			wantVulnerable: true,
-			wantReport: func(svc *netservice.NetworkService, baseURL string) *dpb.DetectionReportList {
+			wantVuln: func(baseURL string) *vpb.Vulnerability {
 				detail := fmt.Sprintf(
 					`Unauthenticated OAuth2 client_credentials token minted via %s/js/oidc-oauth/token-endpoint/rabbitmq `+
 						`(bootstrap %s/js/oidc-oauth/bootstrap.js, resource_server_id="rabbitmq", `+
@@ -310,48 +310,35 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 						`/api/whoami authenticated as "svc-admin role" with tags=["administrator", "monitoring x"])`,
 					baseURL, baseURL,
 				)
-				return dpb.DetectionReportList_builder{
-					DetectionReports: []*dpb.DetectionReport{
-						dpb.DetectionReport_builder{
-							TargetInfo: rpb.TargetInfo_builder{
-								NetworkEndpoints: []*npb.NetworkEndpoint{
-									svc.Proto().GetNetworkEndpoint(),
-								},
-							}.Build(),
-							NetworkService:  svc.Proto(),
-							DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-							Vulnerability: vpb.Vulnerability_builder{
-								MainId: vpb.VulnerabilityId_builder{
-									Publisher: "GOOGLE",
-									Value:     "GHSA-cfvg-5q96-8mhm",
-								}.Build(),
-								RelatedId: []*vpb.VulnerabilityId{
-									vpb.VulnerabilityId_builder{
-										Publisher: "GHSA",
-										Value:     "GHSA-cfvg-5q96-8mhm",
-									}.Build(),
-								},
-								Severity: vpb.Severity_CRITICAL,
-								Title:    "RabbitMQ Management Plugin OAuth2 Token Proxy Authentication Bypass (GHSA-cfvg-5q96-8mhm)",
-								Description: "The RabbitMQ Management Plugin exposes an unauthenticated OAuth2 token proxy " +
-									"endpoint (/js/oidc-oauth/token-endpoint/:id) that omits caller authorization and " +
-									"grant_type validation when a confidential OAuth2 client secret " +
-									"(management.oauth_client_secret) is configured. An unauthenticated attacker can read " +
-									"/js/oidc-oauth/bootstrap.js to obtain the configured resource server ID and OAuth2 " +
-									"client ID, then submit a client_credentials token request to the proxy endpoint, " +
-									"causing RabbitMQ to inject its stored confidential client secret and mint a valid " +
-									"signed OAuth2 access token from the identity provider.",
-								Recommendation: "Upgrade RabbitMQ to version 4.2.13, 4.3.8, 4.4.1, or later, which restricts " +
-									"the OAuth2 token proxy endpoint strictly to authorization_code and refresh_token grant " +
-									"types. As an immediate workaround, remove management.oauth_client_secret or restrict " +
-									"network access to the RabbitMQ Management HTTP listener.",
-								AdditionalDetails: []*vpb.AdditionalDetail{
-									vpb.AdditionalDetail_builder{
-										TextData: vpb.TextData_builder{
-											Text: detail,
-										}.Build(),
-									}.Build(),
-								},
+				return vpb.Vulnerability_builder{
+					MainId: vpb.VulnerabilityId_builder{
+						Publisher: "GOOGLE",
+						Value:     "GHSA-cfvg-5q96-8mhm",
+					}.Build(),
+					RelatedId: []*vpb.VulnerabilityId{
+						vpb.VulnerabilityId_builder{
+							Publisher: "GHSA",
+							Value:     "GHSA-cfvg-5q96-8mhm",
+						}.Build(),
+					},
+					Severity: vpb.Severity_CRITICAL,
+					Title:    "RabbitMQ Management Plugin OAuth2 Token Proxy Authentication Bypass (GHSA-cfvg-5q96-8mhm)",
+					Description: "The RabbitMQ Management Plugin exposes an unauthenticated OAuth2 token proxy " +
+						"endpoint (/js/oidc-oauth/token-endpoint/:id) that omits caller authorization and " +
+						"grant_type validation when a confidential OAuth2 client secret " +
+						"(management.oauth_client_secret) is configured. An unauthenticated attacker can read " +
+						"/js/oidc-oauth/bootstrap.js to obtain the configured resource server ID and OAuth2 " +
+						"client ID, then submit a client_credentials token request to the proxy endpoint, " +
+						"causing RabbitMQ to inject its stored confidential client secret and mint a valid " +
+						"signed OAuth2 access token from the identity provider.",
+					Recommendation: "Upgrade RabbitMQ to version 4.2.13, 4.3.8, 4.4.1, or later, which restricts " +
+						"the OAuth2 token proxy endpoint strictly to authorization_code and refresh_token grant " +
+						"types. As an immediate workaround, remove management.oauth_client_secret or restrict " +
+						"network access to the RabbitMQ Management HTTP listener.",
+					AdditionalDetails: []*vpb.AdditionalDetail{
+						vpb.AdditionalDetail_builder{
+							TextData: vpb.TextData_builder{
+								Text: detail,
 							}.Build(),
 						}.Build(),
 					},
@@ -676,31 +663,34 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 			}
 			det.(*Module).nowFn = func() time.Time { return fixedTestNow }
 			svc := newWebServiceForTest(t, ts, tc.appRoot)
-			reports, err := det.Detect(t.Context(), svc)
-			if err != nil {
+			if err := det.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect() unexpected error = %v", err)
 			}
 
+			findings := svc.Vulnerabilities()
 			if tc.wantVulnerable {
-				if len(reports.GetDetectionReports()) != 1 {
-					t.Fatalf("expected 1 report, got %v", reports)
+				if len(findings) != 1 {
+					t.Fatalf("expected 1 finding, got %d", len(findings))
 				}
-				if tc.wantReport != nil {
-					want := tc.wantReport(svc, ts.URL)
-					if diff := cmp.Diff(want, reports, protocmp.Transform(), protocmp.IgnoreFields(&dpb.DetectionReport{}, "detection_timestamp")); diff != "" {
-						t.Errorf("Detect() report diff (-want +got):\n%s", diff)
+				if findings[0].Type != finding.VulnTypeVerified {
+					t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
+				}
+				if tc.wantVuln != nil {
+					want := tc.wantVuln(ts.URL)
+					if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+						t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 					}
 				} else if tc.wantEvidence != nil {
-					want := buildDetectionReport(svc, tc.wantEvidence(ts.URL))
-					if diff := cmp.Diff(want, reports, protocmp.Transform(), protocmp.IgnoreFields(&dpb.DetectionReport{}, "detection_timestamp")); diff != "" {
-						t.Errorf("Detect() report diff (-want +got):\n%s", diff)
+					want := buildVulnerability(tc.wantEvidence(ts.URL))
+					if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+						t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 					}
 				}
-				rep := reports.GetDetectionReports()[0]
-				if len(rep.GetVulnerability().GetAdditionalDetails()) == 0 {
-					t.Fatal("expected additional details in detection report, got 0")
+				rep := findings[0]
+				if len(rep.Vulnerability.GetAdditionalDetails()) == 0 {
+					t.Fatal("expected additional details in finding, got 0")
 				}
-				detailText := rep.GetVulnerability().GetAdditionalDetails()[0].GetTextData().GetText()
+				detailText := rep.Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
 				if strings.Contains(detailText, jwtToken) {
 					t.Errorf("detection report leaked raw bearer JWT: %s", detailText)
 				}
@@ -709,8 +699,8 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 						t.Errorf("detail %q missing expected substring %q", detailText, substr)
 					}
 				}
-			} else if len(reports.GetDetectionReports()) != 0 {
-				t.Errorf("expected 0 reports, got %v", reports)
+			} else if len(findings) != 0 {
+				t.Errorf("expected 0 findings, got %v", findings)
 			}
 
 			if verifyFn != nil {
@@ -767,28 +757,28 @@ func TestDetect_RedirectsDisabledAndUntrustedApplicationRootsRejected(t *testing
 				t.Fatalf("New() error = %v", err)
 			}
 			det.(*Module).nowFn = func() time.Time { return fixedTestNow }
-			reps, err := det.Detect(t.Context(), newWebServiceForTest(t, ts, ""))
-			if err != nil {
+			svc := newWebServiceForTest(t, ts, "")
+			if err := det.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect() error = %v", err)
 			}
 			if offTargetHits.Load() != 0 {
 				t.Fatalf("off-target redirect listener received %d requests, want 0", offTargetHits.Load())
 			}
+			findings := svc.Vulnerabilities()
 			if stage == "whoami" {
-				if len(reps.GetDetectionReports()) != 1 {
-					t.Fatalf("expected 1 report when whoami redirects, got %v", reps)
+				if len(findings) != 1 {
+					t.Fatalf("expected 1 finding when whoami redirects, got %v", findings)
 				}
-				rep := reps.GetDetectionReports()[0]
-				details := rep.GetVulnerability().GetAdditionalDetails()
+				details := findings[0].Vulnerability.GetAdditionalDetails()
 				if len(details) == 0 {
-					t.Fatal("expected additional details in detection report, got 0")
+					t.Fatal("expected additional details in finding, got 0")
 				}
 				detail := details[0].GetTextData().GetText()
 				if !strings.Contains(detail, "/api/whoami not confirmed") {
 					t.Errorf("detail = %q, want /api/whoami not confirmed", detail)
 				}
-			} else if len(reps.GetDetectionReports()) != 0 {
-				t.Errorf("expected 0 reports when %s redirects, got %v", stage, reps)
+			} else if len(findings) != 0 {
+				t.Errorf("expected 0 findings when %s redirects, got %v", stage, findings)
 			}
 		})
 	}
@@ -820,9 +810,8 @@ func TestDetect_RedirectsDisabledAndUntrustedApplicationRootsRejected(t *testing
 
 	// Valid same-origin full-URL ApplicationRoot resolves cleanly to /mgmt/.
 	validFullRootSvc := newWebServiceForTest(t, primary, primary.URL+"/mgmt")
-	reps, err := det.Detect(t.Context(), validFullRootSvc)
-	if err != nil || len(reps.GetDetectionReports()) != 1 {
-		t.Fatalf("Detect(valid same-origin ApplicationRoot) = (%v, %v), want 1 report", reps, err)
+	if err := det.Detect(t.Context(), validFullRootSvc); err != nil || len(validFullRootSvc.Vulnerabilities()) != 1 {
+		t.Fatalf("Detect(valid same-origin ApplicationRoot) = (%d findings, %v), want (1, nil)", len(validFullRootSvc.Vulnerabilities()), err)
 	}
 
 	badRoots := []string{
@@ -863,9 +852,8 @@ func TestDetect_RedirectsDisabledAndUntrustedApplicationRootsRejected(t *testing
 		if err != nil || !cmp.Equal(roots, []string{primary.URL + "/"}) {
 			t.Errorf("candidateRootURLs(appRoot=%q) = (%v, %v), want [%s/]", bad, roots, err, primary.URL)
 		}
-		got, err := det.Detect(t.Context(), svc)
-		if err != nil || len(got.GetDetectionReports()) != 0 {
-			t.Errorf("Detect(appRoot=%q) = (%v, %v), want 0 reports", bad, got, err)
+		if err := det.Detect(t.Context(), svc); err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(appRoot=%q) = (%d findings, %v), want (0, nil)", bad, len(svc.Vulnerabilities()), err)
 		}
 	}
 	if offTargetHits.Load() != 0 || forbiddenHits.Load() != 0 {
@@ -1224,24 +1212,23 @@ func TestValidationAndParsingEdgeCases(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 	det.(*Module).nowFn = func() time.Time { return fixedTestNow }
-	svc := newWebServiceForTest(t, ts, "")
 	for run := 1; run <= 4; run++ {
-		reps, err := det.Detect(t.Context(), svc)
-		if err != nil {
+		svc := newWebServiceForTest(t, ts, "")
+		if err := det.Detect(t.Context(), svc); err != nil {
 			t.Fatalf("run %d Detect() error = %v", run, err)
 		}
 		wantCount := 0
 		if run >= 3 {
 			wantCount = 1
 		}
-		if len(reps.GetDetectionReports()) != wantCount {
-			t.Fatalf("run %d reports = %d, want %d", run, len(reps.GetDetectionReports()), wantCount)
+		findings := svc.Vulnerabilities()
+		if len(findings) != wantCount {
+			t.Fatalf("run %d findings = %d, want %d", run, len(findings), wantCount)
 		}
 		if run >= 3 {
-			rep := reps.GetDetectionReports()[0]
-			details := rep.GetVulnerability().GetAdditionalDetails()
+			details := findings[0].Vulnerability.GetAdditionalDetails()
 			if len(details) == 0 {
-				t.Fatalf("run %d expected additional details in detection report, got 0", run)
+				t.Fatalf("run %d expected additional details in finding, got 0", run)
 			}
 			text := details[0].GetTextData().GetText()
 			if !strings.Contains(text, "/api/whoami not confirmed") {
@@ -1258,7 +1245,7 @@ func TestValidationAndParsingEdgeCases(t *testing.T) {
 
 	probeCtx, probeCancel := context.WithCancel(t.Context())
 	cancelMidProbe.Store(probeCancel)
-	if _, err := det.Detect(probeCtx, svc); !errors.Is(err, context.Canceled) {
+	if err := det.Detect(probeCtx, newWebServiceForTest(t, ts, "")); !errors.Is(err, context.Canceled) {
 		t.Errorf("Detect(canceled during token probe) error = %v, want context.Canceled", err)
 	}
 
@@ -1276,7 +1263,7 @@ func TestValidationAndParsingEdgeCases(t *testing.T) {
 	defer bootCancelTS.Close()
 	bootCtx, bootCancel := context.WithCancel(t.Context())
 	bootCancelFn.Store(bootCancel)
-	if _, err := det.Detect(bootCtx, newWebServiceForTest(t, bootCancelTS, "")); !errors.Is(err, context.Canceled) {
+	if err := det.Detect(bootCtx, newWebServiceForTest(t, bootCancelTS, "")); !errors.Is(err, context.Canceled) {
 		t.Errorf("Detect(canceled during bootstrap) error = %v, want context.Canceled", err)
 	}
 }

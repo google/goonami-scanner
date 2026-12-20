@@ -38,6 +38,7 @@ import (
 
 	ncpb "github.com/google/goonami-scanner/common/clients/nmap/nmap_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
+	"github.com/google/goonami-scanner/core/report/finding"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
@@ -64,8 +65,8 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 		module.RegisterDetector(failingDetectorName, fakemodule.InitFakeVulnDetector(
 			failingDetectorName,
 			nil,
-			func(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-				return nil, errors.New("synthetic detector failure")
+			func(ctx context.Context, service *netservice.NetworkService) error {
+				return errors.New("synthetic detector failure")
 			},
 		))
 
@@ -83,26 +84,19 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 		module.RegisterDetector(mixedDetectorName, fakemodule.InitFakeVulnDetector(
 			mixedDetectorName,
 			nil,
-			func(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-				makeReport := func(id string, status dpb.DetectionStatus) *dpb.DetectionReport {
-					return dpb.DetectionReport_builder{
-						NetworkService:  service.Proto(),
-						DetectionStatus: status,
-						Vulnerability: vpb.Vulnerability_builder{
-							MainId: vpb.VulnerabilityId_builder{
-								Publisher: "GOOGLE",
-								Value:     id,
-							}.Build(),
+			func(ctx context.Context, service *netservice.NetworkService) error {
+				addVuln := func(id string, vulnType finding.VulnType) {
+					service.AddVulnerability(vpb.Vulnerability_builder{
+						MainId: vpb.VulnerabilityId_builder{
+							Publisher: "GOOGLE",
+							Value:     id,
 						}.Build(),
-					}.Build()
+					}.Build(), vulnType)
 				}
-				return dpb.DetectionReportList_builder{
-					DetectionReports: []*dpb.DetectionReport{
-						makeReport("VERIFIED_VULN", dpb.DetectionStatus_VULNERABILITY_VERIFIED),
-						makeReport("PRESENT_VULN", dpb.DetectionStatus_VULNERABILITY_PRESENT),
-						makeReport("SAFE_CHECK", dpb.DetectionStatus_SAFE),
-					},
-				}.Build(), nil
+				addVuln("VERIFIED_VULN", finding.VulnTypeVerified)
+				addVuln("PRESENT_VULN", finding.VulnTypePresent)
+				addVuln("SAFE_CHECK", finding.VulnTypeSafe)
+				return nil
 			},
 		))
 	})

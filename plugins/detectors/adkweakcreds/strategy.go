@@ -120,7 +120,7 @@ func (a *authStrategy) compileAndValidate() error {
 }
 
 // bruteforce iterates through the provided credentials to find a valid pair.
-func (a *authStrategy) bruteforce(ctx context.Context, cfg *config.Config, service *netservice.NetworkService) (*finding, error) {
+func (a *authStrategy) bruteforce(ctx context.Context, cfg *config.Config, service *netservice.NetworkService) (*credentialFinding, error) {
 	if !a.SupportsAuthentication {
 		return nil, nil
 	}
@@ -161,7 +161,7 @@ func (a *authStrategy) bruteforce(ctx context.Context, cfg *config.Config, servi
 		return nil, stopErr
 	}
 
-	return &finding{
+	return &credentialFinding{
 		ValidCredentials: validCreds,
 		LoginRequest:     a.AuthDetails.LoginRequest,
 		CsrfRequest:      a.AuthDetails.CsrfRequest,

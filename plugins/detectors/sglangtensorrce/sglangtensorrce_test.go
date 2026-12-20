@@ -41,15 +41,14 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	cbpb "github.com/google/goonami-scanner/tools/callbackserver/callbackserver_config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -96,7 +95,7 @@ func setupConfigWithFakeTCS(t *testing.T, enabled, hasInteraction bool) (*config
 	return cfg, tcsmock
 }
 
-func wantDetectionReports(service *netservice.NetworkService, endpointURL, modelPath string, tpSize int) *dpb.DetectionReportList {
+func wantVulnerability(endpointURL, modelPath string, tpSize int) *vpb.Vulnerability {
 	evidence := fmt.Sprintf(
 		"Verified unauthenticated SGLang deserialization RCE at %s (model_path=%q, tp_size=%d) via out-of-band HTTP callback.",
 		endpointURL, modelPath, tpSize,
@@ -110,20 +109,7 @@ func wantDetectionReports(service *netservice.NetworkService, endpointURL, model
 			}.Build(),
 		}.Build(),
 	})
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.Proto().GetNetworkEndpoint(),
-					},
-				}.Build(),
-				NetworkService:  service.Proto(),
-				DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:   vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }
 
 func TestRegistrationAndAdvisories(t *testing.T) {
@@ -239,25 +225,23 @@ func TestDetect_VulnerableSglang_ReportsFinding(t *testing.T) {
 	}
 
 	service := newWebServiceForTest(t, ts)
-	reports, err := detector.Detect(t.Context(), service)
-	if err != nil {
+	if err := detector.Detect(t.Context(), service); err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
-	if reports == nil || len(reports.GetDetectionReports()) != 1 {
-		t.Fatalf("Detect() reports = %v, want 1 report", reports)
+	findings := service.Vulnerabilities()
+	if len(findings) != 1 {
+		t.Fatalf("len(service.Vulnerabilities()) = %d, want 1", len(findings))
 	}
-	if reports.GetDetectionReports()[0].GetDetectionTimestamp() == nil {
-		t.Errorf("Detect() DetectionTimestamp = nil, want non-nil")
+	if findings[0].Timestamp.IsZero() {
+		t.Errorf("finding.Timestamp is zero, want non-zero")
+	}
+	if findings[0].Type != finding.VulnTypeVerified {
+		t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
 	}
 
-	wantReports := wantDetectionReports(service, ts.URL+"/update_weights_from_tensor", "/models/llama", 2)
-	if diff := cmp.Diff(
-		wantReports,
-		reports,
-		protocmp.Transform(),
-		protocmp.IgnoreFields(&dpb.DetectionReport{}, "detection_timestamp"),
-	); diff != "" {
-		t.Errorf("Detect() report mismatch (-want +got):\n%s", diff)
+	wantVuln := wantVulnerability(ts.URL+"/update_weights_from_tensor", "/models/llama", 2)
+	if diff := cmp.Diff(wantVuln, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+		t.Errorf("Detect() vulnerability mismatch (-want +got):\n%s", diff)
 	}
 
 	if gotPosts := postRequests.Load(); gotPosts != 1 {
@@ -331,21 +315,19 @@ func TestDetect_TLSServer_ReportsFinding(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	reports, err := detector.Detect(t.Context(), service)
-	if err != nil {
+	if err := detector.Detect(t.Context(), service); err != nil {
 		t.Fatalf("Detect(TLS) error = %v", err)
 	}
 	if !sawTLS.Load() {
 		t.Errorf("Detect(TLS) sawTLS = false, want true")
 	}
-	wantReports := wantDetectionReports(service, ts.URL+"/v1/update_weights_from_tensor", "/models/qwen", 1)
-	if diff := cmp.Diff(
-		wantReports,
-		reports,
-		protocmp.Transform(),
-		protocmp.IgnoreFields(&dpb.DetectionReport{}, "detection_timestamp"),
-	); diff != "" {
-		t.Errorf("Detect(TLS) report mismatch (-want +got):\n%s", diff)
+	findings := service.Vulnerabilities()
+	if len(findings) != 1 {
+		t.Fatalf("len(service.Vulnerabilities()) = %d, want 1", len(findings))
+	}
+	wantVuln := wantVulnerability(ts.URL+"/v1/update_weights_from_tensor", "/models/qwen", 1)
+	if diff := cmp.Diff(wantVuln, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+		t.Errorf("Detect(TLS) vulnerability mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -548,12 +530,11 @@ func TestDetect_ApplicationRootSanitizationEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() error = %v", err)
 			}
-			reports, err := detector.Detect(t.Context(), svc)
-			if err != nil {
+			if err := detector.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%q) error = %v", tc.appRoot, err)
 			}
-			if len(reports.GetDetectionReports()) != 1 {
-				t.Errorf("Detect(%q) reports = %d, want 1", tc.appRoot, len(reports.GetDetectionReports()))
+			if len(svc.Vulnerabilities()) != 1 {
+				t.Errorf("Detect(%q) findings = %d, want 1", tc.appRoot, len(svc.Vulnerabilities()))
 			}
 			if offTargetHits.Load() != 0 {
 				t.Errorf("Detect(%q) offTargetHits = %d, want 0", tc.appRoot, offTargetHits.Load())
@@ -752,12 +733,11 @@ func TestDetect_LegacyEndpointsAndTensorParallel(t *testing.T) {
 				t.Fatalf("New() error = %v", err)
 			}
 
-			reports, err := detector.Detect(t.Context(), svc)
-			if err != nil {
+			if err := detector.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%s) error = %v", tc.name, err)
 			}
-			if got := len(reports.GetDetectionReports()); got != tc.wantReportCount {
-				t.Errorf("Detect(%s) report count = %d, want %d", tc.name, got, tc.wantReportCount)
+			if got := len(svc.Vulnerabilities()); got != tc.wantReportCount {
+				t.Errorf("Detect(%s) findings = %d, want %d", tc.name, got, tc.wantReportCount)
 			}
 			if got := getServerCalls.Load(); got != tc.wantGetServerCalls {
 				t.Errorf("Detect(%s) /get_server_info calls = %d, want %d", tc.name, got, tc.wantGetServerCalls)
@@ -858,11 +838,11 @@ func TestDetect_ShortCircuitsRedirectsAndOversizedBodies(t *testing.T) {
 				t.Fatalf("New() error = %v", err)
 			}
 
-			reports, err := detector.Detect(t.Context(), newWebServiceForTest(t, ts))
-			if err != nil {
+			svc := newWebServiceForTest(t, ts)
+			if err := detector.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%s) error = %v, want nil", tc.name, err)
 			}
-			if got := len(reports.GetDetectionReports()); got != 0 {
+			if got := len(svc.Vulnerabilities()); got != 0 {
 				t.Errorf("Detect(%s) findings = %d, want 0", tc.name, got)
 			}
 			if followedRedirect.Load() {
@@ -888,16 +868,18 @@ func TestDetect_ServiceGatingAndCallbackDisabled(t *testing.T) {
 	cfgEnabled, _ := setupConfigWithFakeTCS(t, true, true)
 
 	nilCfgDetector := &Module{BaseModule: module.NewBaseModule(moduleName)}
-	if reports, err := nilCfgDetector.Detect(t.Context(), newWebServiceForTest(t, ts)); err != nil || reports != nil {
-		t.Fatalf("Detect(nil config) = (%v, %v), want (nil, nil)", reports, err)
+	nilCfgSvc := newWebServiceForTest(t, ts)
+	if err := nilCfgDetector.Detect(t.Context(), nilCfgSvc); err != nil || len(nilCfgSvc.Vulnerabilities()) != 0 {
+		t.Fatalf("Detect(nil config) = (%d findings, %v), want (0, nil)", len(nilCfgSvc.Vulnerabilities()), err)
 	}
 
 	noCBDetector, err := New(t.Context(), config.Default())
 	if err != nil {
 		t.Fatalf("New(config.Default()) error = %v", err)
 	}
-	if reports, err := noCBDetector.Detect(t.Context(), newWebServiceForTest(t, ts)); err != nil || reports != nil {
-		t.Fatalf("Detect(missing callback_server config) = (%v, %v), want (nil, nil)", reports, err)
+	noCBSvc := newWebServiceForTest(t, ts)
+	if err := noCBDetector.Detect(t.Context(), noCBSvc); err != nil || len(noCBSvc.Vulnerabilities()) != 0 {
+		t.Fatalf("Detect(missing callback_server config) = (%d findings, %v), want (0, nil)", len(noCBSvc.Vulnerabilities()), err)
 	}
 
 	emptyCBServer := fakecallbackserver.NewServer(false, false, false)
@@ -910,24 +892,25 @@ func TestDetect_ServiceGatingAndCallbackDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New(cfgEmptyCB) error = %v", err)
 	}
-	if reports, err := disabledCBSDetector.Detect(t.Context(), newWebServiceForTest(t, ts)); err != nil || reports != nil {
-		t.Fatalf("Detect(disabled callback URIs) = (%v, %v), want (nil, nil)", reports, err)
+	disabledSvc := newWebServiceForTest(t, ts)
+	if err := disabledCBSDetector.Detect(t.Context(), disabledSvc); err != nil || len(disabledSvc.Vulnerabilities()) != 0 {
+		t.Fatalf("Detect(disabled callback URIs) = (%d findings, %v), want (0, nil)", len(disabledSvc.Vulnerabilities()), err)
 	}
 
 	udpSvc := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:       "http",
 		TransportProtocol: npb.TransportProtocol_UDP,
 	}.Build())
-	if reports, err := disabledCBSDetector.Detect(t.Context(), udpSvc); err != nil || reports != nil {
-		t.Fatalf("Detect(UDP) = (%v, %v), want (nil, nil)", reports, err)
+	if err := disabledCBSDetector.Detect(t.Context(), udpSvc); err != nil || len(udpSvc.Vulnerabilities()) != 0 {
+		t.Fatalf("Detect(UDP) = (%d findings, %v), want (0, nil)", len(udpSvc.Vulnerabilities()), err)
 	}
 
 	sshSvc := netservice.FromProto(nspb.NetworkService_builder{
 		ServiceName:       "ssh",
 		TransportProtocol: npb.TransportProtocol_TCP,
 	}.Build())
-	if reports, err := disabledCBSDetector.Detect(t.Context(), sshSvc); err != nil || reports != nil {
-		t.Fatalf("Detect(ssh) = (%v, %v), want (nil, nil)", reports, err)
+	if err := disabledCBSDetector.Detect(t.Context(), sshSvc); err != nil || len(sshSvc.Vulnerabilities()) != 0 {
+		t.Fatalf("Detect(ssh) = (%d findings, %v), want (0, nil)", len(sshSvc.Vulnerabilities()), err)
 	}
 
 	if err := callbackserver.Initialize(t.Context(), cfgEnabled); err != nil {
@@ -942,13 +925,13 @@ func TestDetect_ServiceGatingAndCallbackDisabled(t *testing.T) {
 		TransportProtocol:    npb.TransportProtocol_TCP,
 		SupportedHttpMethods: []string{"GET"},
 	}.Build())
-	if _, err := enabledDetector.Detect(t.Context(), brokenSvc); err == nil {
+	if err := enabledDetector.Detect(t.Context(), brokenSvc); err == nil {
 		t.Fatalf("Detect(missing endpoint) = nil error, want non-nil error")
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := enabledDetector.Detect(ctx, newWebServiceForTest(t, ts)); !errors.Is(err, context.Canceled) {
+	if err := enabledDetector.Detect(ctx, newWebServiceForTest(t, ts)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Detect(cancelled ctx) error = %v, want context.Canceled", err)
 	}
 
@@ -968,8 +951,8 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		if reports, err := detector.Detect(t.Context(), svc); err != nil || reports != nil {
-			t.Fatalf("Detect(unreachable) = (%v, %v), want (nil, nil)", reports, err)
+		if err := detector.Detect(t.Context(), svc); err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Fatalf("Detect(unreachable) = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 		}
 	})
 
@@ -991,8 +974,9 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		if reports, err := detector.Detect(t.Context(), newWebServiceForTest(t, ts)); err != nil || reports != nil {
-			t.Fatalf("Detect(truncated body) = (%v, %v), want (nil, nil)", reports, err)
+		svc := newWebServiceForTest(t, ts)
+		if err := detector.Detect(t.Context(), svc); err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Fatalf("Detect(truncated body) = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 		}
 	})
 
@@ -1016,7 +1000,7 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		m.secretGenFn = func() (string, error) {
 			return "", wantErr
 		}
-		if _, err := m.Detect(t.Context(), newWebServiceForTest(t, ts)); !errors.Is(err, wantErr) {
+		if err := m.Detect(t.Context(), newWebServiceForTest(t, ts)); !errors.Is(err, wantErr) {
 			t.Fatalf("Detect(secretGenFn error) = %v, want %v", err, wantErr)
 		}
 	})
@@ -1044,9 +1028,10 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := detector.Detect(t.Context(), newWebServiceForTest(t, ts))
-		if err != nil || reports != nil {
-			t.Fatalf("Detect(server_info conn drop) = (%v, %v), want (nil, nil)", reports, err)
+		svc := newWebServiceForTest(t, ts)
+		err = detector.Detect(t.Context(), svc)
+		if err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Fatalf("Detect(server_info conn drop) = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 		}
 		if got := postRequests.Load(); got != 0 {
 			t.Errorf("POST /update_weights_from_tensor count = %d, want 0", got)
@@ -1080,9 +1065,10 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := detector.Detect(t.Context(), newWebServiceForTest(t, ts))
-		if err != nil || reports != nil {
-			t.Fatalf("Detect(POST conn drop) = (%v, %v), want (nil, nil)", reports, err)
+		svc := newWebServiceForTest(t, ts)
+		err = detector.Detect(t.Context(), svc)
+		if err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Fatalf("Detect(POST conn drop) = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 		}
 		if got := postRequests.Load(); got != 1 {
 			t.Errorf("POST /update_weights_from_tensor count = %d, want 1", got)
@@ -1137,12 +1123,13 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := detector.Detect(t.Context(), newWebServiceForTest(t, ts))
+		svc := newWebServiceForTest(t, ts)
+		err = detector.Detect(t.Context(), svc)
 		if err != nil {
 			t.Fatalf("Detect(POST timeout) error = %v", err)
 		}
-		if got := len(reports.GetDetectionReports()); got != 1 {
-			t.Fatalf("Detect(POST timeout) reports = %d, want 1", got)
+		if got := len(svc.Vulnerabilities()); got != 1 {
+			t.Fatalf("Detect(POST timeout) findings = %d, want 1", got)
 		}
 		<-handlerDone
 		if !reqCanceled.Load() {
@@ -1174,8 +1161,9 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		if reports, err := detector.Detect(t.Context(), newWebServiceForTest(t, ts)); err != nil || reports != nil {
-			t.Fatalf("Detect(TCS error) = (%v, %v), want (nil, nil)", reports, err)
+		svc := newWebServiceForTest(t, ts)
+		if err := detector.Detect(t.Context(), svc); err != nil || len(svc.Vulnerabilities()) != 0 {
+			t.Fatalf("Detect(TCS error) = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
 		}
 	})
 
@@ -1203,12 +1191,13 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := detector.Detect(ctx, newWebServiceForTest(t, ts))
+		svc := newWebServiceForTest(t, ts)
+		err = detector.Detect(ctx, svc)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Detect(cancelled_during_preflight) error = %v, want context.Canceled", err)
 		}
-		if reports != nil {
-			t.Errorf("Detect(cancelled_during_preflight) reports = %v, want nil", reports)
+		if len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(cancelled_during_preflight) findings = %d, want 0", len(svc.Vulnerabilities()))
 		}
 		if got := serverInfoRequests.Load(); got != 0 {
 			t.Errorf("/server_info requests = %d, want 0", got)
@@ -1244,12 +1233,13 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := detector.Detect(ctx, newWebServiceForTest(t, ts))
+		svc := newWebServiceForTest(t, ts)
+		err = detector.Detect(ctx, svc)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Detect(cancelled_during_server_info_fetch) error = %v, want context.Canceled", err)
 		}
-		if reports != nil {
-			t.Errorf("Detect(cancelled_during_server_info_fetch) reports = %v, want nil", reports)
+		if len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(cancelled_during_server_info_fetch) findings = %d, want 0", len(svc.Vulnerabilities()))
 		}
 		if got := postRequests.Load(); got != 0 {
 			t.Errorf("POST requests = %d, want 0", got)
@@ -1287,12 +1277,13 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := detector.Detect(ctx, newWebServiceForTest(t, ts))
+		svc := newWebServiceForTest(t, ts)
+		err = detector.Detect(ctx, svc)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Detect(cancelled_during_verification_post) error = %v, want context.Canceled", err)
 		}
-		if reports != nil {
-			t.Errorf("Detect(cancelled_during_verification_post) reports = %v, want nil", reports)
+		if len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(cancelled_during_verification_post) findings = %d, want 0", len(svc.Vulnerabilities()))
 		}
 		if gotSecret := tcsmock.LastSecret(); gotSecret != "" {
 			t.Errorf("tcsmock.LastSecret() = %q, want empty", gotSecret)
@@ -1328,12 +1319,13 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := detector.Detect(ctx, newWebServiceForTest(t, ts))
+		svc := newWebServiceForTest(t, ts)
+		err = detector.Detect(ctx, svc)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Detect(deadline_exceeded_during_verification_post) error = %v, want context.DeadlineExceeded", err)
 		}
-		if reports != nil {
-			t.Errorf("Detect(deadline_exceeded_during_verification_post) reports = %v, want nil", reports)
+		if len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(deadline_exceeded_during_verification_post) findings = %d, want 0", len(svc.Vulnerabilities()))
 		}
 		if got := postRequests.Load(); got != 1 {
 			t.Errorf("POST requests = %d, want 1", got)
@@ -1391,12 +1383,13 @@ func TestDetect_ErrorHandlingAndTimeoutPolling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("New() error = %v", err)
 		}
-		reports, err := detector.Detect(ctx, newWebServiceForTest(t, ts))
+		svc := newWebServiceForTest(t, ts)
+		err = detector.Detect(ctx, svc)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Detect(cancelled_during_has_interaction) error = %v, want context.Canceled", err)
 		}
-		if reports != nil {
-			t.Errorf("Detect(cancelled_during_has_interaction) reports = %v, want nil", reports)
+		if len(svc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(cancelled_during_has_interaction) findings = %d, want 0", len(svc.Vulnerabilities()))
 		}
 		if got := tcsHits.Load(); got != 1 {
 			t.Errorf("tcsHits = %d, want 1", got)

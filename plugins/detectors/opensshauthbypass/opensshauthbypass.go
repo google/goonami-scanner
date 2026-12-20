@@ -30,10 +30,9 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -125,30 +124,31 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes the target network service for the OpenSSH + musl crypt()
 // password authentication bypass vulnerability.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service)
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	if service.IsWebService() || service.HasTLS() || !service.IsTCP() {
-		return nil, nil
+		return nil
 	}
 
 	addr, err := service.URIAuthority()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	verifiedUser, vulnerable, err := m.verifyService(ctx, addr)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !vulnerable {
-		return nil, nil
+		return nil
 	}
 
-	return buildDetectionReport(service, verifiedUser), nil
+	service.AddVulnerability(buildVulnerability(verifiedUser), finding.VulnTypeVerified)
+	return nil
 }
 
 type authResult int
@@ -262,7 +262,7 @@ func (m *Module) tryPasswordWithRetry(ctx context.Context, state *serviceProbeSt
 	}
 }
 
-func buildDetectionReport(service *netservice.NetworkService, verifiedUsername string) *dpb.DetectionReportList {
+func buildVulnerability(verifiedUsername string) *vpb.Vulnerability {
 	vuln := baseVulnerability()
 	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
 		vpb.AdditionalDetail_builder{
@@ -272,16 +272,5 @@ func buildDetectionReport(service *netservice.NetworkService, verifiedUsername s
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tspb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }

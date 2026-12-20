@@ -47,9 +47,9 @@ initialization errors, scan outputs, and runtime failures without network I/O.
     the fake.
 -   **`FakeDetectFn`, `FakeDetectFnNoFindings`, `FakeDetectFnErrors`,
     `ErrFakeDetectGeneric`**: Callback type `func(ctx context.Context, svc
-    *netservice.NetworkService) (*dpb.DetectionReportList, error)` and canned
-    helpers for `FakeVulnDetector`. `FakeDetectFnNoFindings` returns `(nil,
-    nil)`, while `FakeDetectFnErrors` returns `(nil, ErrFakeDetectGeneric)`.
+    *netservice.NetworkService) error` and canned helpers for
+    `FakeVulnDetector`. `FakeDetectFnNoFindings` returns `nil`, while
+    `FakeDetectFnErrors` returns `ErrFakeDetectGeneric`.
 
 ## Usage
 
@@ -60,20 +60,16 @@ import (
   "github.com/google/goonami-scanner/common/testfakes/fakemodule"
   "github.com/google/goonami-scanner/core/module"
   "github.com/google/goonami-scanner/core/net/netservice"
-
-  dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 )
 
 // Construct fakes directly with canned or custom callbacks.
 fp := fakemodule.NewFakeFingerprinter(
     "fp1", fakemodule.FakeFingerprintFnDoNothing)
 det := fakemodule.NewFakeVulnDetector("det1",
-    func(ctx context.Context, svc *netservice.NetworkService) (
-        *dpb.DetectionReportList, error,
-    ) {
-      return dpb.DetectionReportList_builder{}.Build(), nil
+    func(ctx context.Context, svc *netservice.NetworkService) error {
+      return nil
     })
-_, err := det.Detect(ctx, svc)
+err := det.Detect(ctx, svc)
 calls := det.CountCalls() // 1
 
 // Register module initializers (pass non-nil err to simulate init failure).

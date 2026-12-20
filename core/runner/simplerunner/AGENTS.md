@@ -47,7 +47,7 @@ and finding metrics are recorded automatically.
     detectors are registered). Individual detector errors are logged, recorded
     in metrics, and mark the scan degraded without stopping remaining detectors
     unless `ctx` is canceled, while still preserving any partial
-    `report.Detection` findings returned alongside the error.
+    findings recorded on the service alongside the error.
 -   **`(*SimpleRunner).Run(ctx, target)`**: Executes `PortScanStep`,
     `FingerprintStep`, and `DetectStep` sequentially, records phase and scan
     metrics, and builds `*report.ScanResults`. It populates findings only from

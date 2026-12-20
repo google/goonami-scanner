@@ -41,7 +41,6 @@ import (
 	hcpb "github.com/google/goonami-scanner/common/clients/httpcrawler/httpcrawler_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
@@ -127,23 +126,23 @@ func TestHTTPLimitSafeties(t *testing.T) {
 					detectErrMu sync.Mutex
 					detectErr   error
 				)
-				detector := newRogueFuncDetector("dt/test_retry_after", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+				detector := newRogueFuncDetector("dt/test_retry_after", func(ctx context.Context, svc *netservice.NetworkService) error {
 					if !svc.IsWebService() {
-						return nil, nil
+						return nil
 					}
 					webroot, err := svc.BuildWebRoot()
 					if err != nil {
-						return nil, err
+						return err
 					}
 					opts := goohttp.DefaultClientOptions()
 					opts.RetryOnRateLimit = true
 					client, err := goohttp.NewClient(config.FromProto(cfgProto), opts)
 					if err != nil {
-						return nil, err
+						return err
 					}
 					req, err := http.NewRequestWithContext(ctx, http.MethodGet, webroot+"/tables", nil)
 					if err != nil {
-						return nil, err
+						return err
 					}
 					resp, err := client.Do(req)
 					if resp != nil {
@@ -152,7 +151,7 @@ func TestHTTPLimitSafeties(t *testing.T) {
 					detectErrMu.Lock()
 					detectErr = err
 					detectErrMu.Unlock()
-					return nil, nil
+					return nil
 				})
 
 				start := time.Now()

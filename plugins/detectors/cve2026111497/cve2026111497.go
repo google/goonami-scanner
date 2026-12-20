@@ -31,10 +31,9 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
-	tpb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -195,14 +194,14 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect probes the target web service for CVE-2026-111497 using a 5-step zero-side-effect
 // differential Brotli decompression protocol.
-func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
+func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) error {
 	if !service.IsWebService() {
-		return nil, nil
+		return nil
 	}
 
 	webRoot, err := service.BuildWebRoot()
 	if err != nil {
-		return nil, nil
+		return nil
 	}
 	rootURL := webRoot + "/"
 
@@ -210,7 +209,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	opts.DisableFollowRedirects = true
 	client, err := goohttp.NewClient(m.coreConfig, opts)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	consecutiveStep1IOErrors := 0
@@ -219,7 +218,8 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		targetURL := rootURL + candidatePath
 		outcome := m.checkEndpoint(ctx, client, targetURL)
 		if outcome.vulnerable {
-			return m.buildDetectionReport(service, targetURL), nil
+			service.AddVulnerability(buildVulnerability(targetURL), finding.VulnTypeVerified)
+			return nil
 		}
 		if outcome.step1IOError {
 			consecutiveStep1IOErrors++
@@ -237,7 +237,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		}
 	}
 
-	return nil, nil
+	return nil
 }
 
 func (m *Module) checkEndpoint(ctx context.Context, client goohttp.Client, targetURL string) endpointCheckOutcome {
@@ -418,7 +418,7 @@ func isUnencodedRejectionStatus(code int) bool {
 	return isDecompressionFailureStatus(code) || code == http.StatusUnsupportedMediaType
 }
 
-func (m *Module) buildDetectionReport(service *netservice.NetworkService, verifiedURL string) *dpb.DetectionReportList {
+func buildVulnerability(verifiedURL string) *vpb.Vulnerability {
 	vuln := baseVulnerability()
 	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
 		vpb.AdditionalDetail_builder{
@@ -431,18 +431,7 @@ func (m *Module) buildDetectionReport(service *netservice.NetworkService, verifi
 			}.Build(),
 		}.Build(),
 	})
-
-	return dpb.DetectionReportList_builder{
-		DetectionReports: []*dpb.DetectionReport{
-			dpb.DetectionReport_builder{
-				TargetInfo:         service.TargetInfo(),
-				NetworkService:     service.Proto(),
-				DetectionTimestamp: tpb.Now(),
-				DetectionStatus:    dpb.DetectionStatus_VULNERABILITY_VERIFIED,
-				Vulnerability:      vuln,
-			}.Build(),
-		},
-	}.Build()
+	return vuln
 }
 
 func buildCve2026111497Probe() []byte {

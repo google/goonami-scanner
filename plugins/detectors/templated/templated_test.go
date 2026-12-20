@@ -105,8 +105,7 @@ func runTestCase(t *testing.T, plugin *tpb.TemplatedPlugin, tc *ttpb.TemplatedPl
 	}
 
 	// Note: we use DetectWithVariables to explicitly surface errors hidden by the engine.
-	reports, err := detector.DetectWithVariables(ctx, service, nil)
-	if err != nil {
+	if err := detector.DetectWithVariables(ctx, service, nil); err != nil {
 		if errors.Is(err, actions.ErrActionFailed) {
 			if tc.GetExpectVulnerability() {
 				t.Fatalf("Detect() action failed, expected a vulnerability: %v", err)
@@ -118,7 +117,7 @@ func runTestCase(t *testing.T, plugin *tpb.TemplatedPlugin, tc *ttpb.TemplatedPl
 		t.Fatalf("Detect() returned unexpected error: %v", err)
 	}
 
-	hasVulnerability := len(reports.GetDetectionReports()) > 0
+	hasVulnerability := len(service.Vulnerabilities()) > 0
 	if hasVulnerability != tc.GetExpectVulnerability() {
 		t.Errorf("Detect() hasVulnerability = %v, want %v", hasVulnerability, tc.GetExpectVulnerability())
 	}

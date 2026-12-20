@@ -20,8 +20,8 @@ unsafe Python pickle deserialization in `POST /update_weights_from_tensor`
     `GET /get_server_info`), sends a non-destructive Protocol-2 pickle payload
     via `POST /update_weights_from_tensor` invoking `urllib.request.urlopen`
     inside a joined daemon `threading.Thread` toward the Tsunami Callback
-    Server, and returns `DetectionStatus_VULNERABILITY_VERIFIED` only when TCS
-    confirms an out-of-band interaction.
+    Server, and records a `finding.VulnTypeVerified` finding on `service`
+    only when TCS confirms an out-of-band interaction.
 
 ## Usage
 

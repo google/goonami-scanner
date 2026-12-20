@@ -73,7 +73,6 @@ import (
     "github.com/google/goonami-scanner/core/config"
     "github.com/google/goonami-scanner/core/net/netservice"
     "github.com/google/goonami-scanner/plugins/detectors/templatedweakcredentials"
-    dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
     tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
 )
 
@@ -82,17 +81,17 @@ func runDetector(
     cfg *config.Config,
     plugin *tpb.TemplatedPlugin,
     service *netservice.NetworkService,
-) (*dpb.DetectionReportList, error) {
+) error {
     store, err := credentialstore.NewWithDefaults()
     if err != nil {
-        return nil, err
+        return err
     }
 
     detector, err := templatedweakcredentials.NewFromProto(
         ctx, cfg, plugin, store,
     )
     if err != nil {
-        return nil, err
+        return err
     }
     return detector.Detect(ctx, service)
 }
