@@ -141,8 +141,8 @@ func (idx *Index) FindForService(ctx context.Context, cfg *config.Config, servic
 		// First, we try to reuse the crawl results as much as possible.
 		// There are two possible cases here: either the result exists and has the same hash (this is
 		// cache hit) or it exists but has a different hash (then we do not want to process it further).
-		if netservice.WasCrawled(service, path) {
-			content, contentType, ok := netservice.GetCrawlContent(service, path)
+		if service.WasCrawled(path) {
+			content, contentType, ok := service.GetCrawlContent(path)
 
 			if !ok || contentType != wcpb.CrawlContentType_CONTENT_TYPE_HASH {
 				continue
@@ -211,7 +211,7 @@ func fetchAndHashPage(ctx context.Context, cfg *config.Config, client goohttp.Cl
 		return "", ctx.Err()
 	}
 
-	webroot, err := netservice.BuildWebRoot(service)
+	webroot, err := service.BuildWebRoot()
 	if err != nil {
 		return "", err
 	}

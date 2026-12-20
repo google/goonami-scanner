@@ -404,7 +404,7 @@ func formatServiceTarget(service *netservice.NetworkService) string {
 	if service == nil {
 		return "unknown"
 	}
-	if authority, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint()); err == nil && authority != "" {
+	if authority, err := netendpoint.ToURIAuthority(service.Endpoint()); err == nil && authority != "" {
 		return authority
 	}
 	return "unknown"

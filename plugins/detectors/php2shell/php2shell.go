@@ -213,10 +213,10 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 }
 
 func isWebService(service *netservice.NetworkService) bool {
-	if netservice.IsWebService(service) {
+	if service.IsWebService() {
 		return true
 	}
-	return knownWebServiceNames[strings.ToLower(service.Proto().GetServiceName())]
+	return knownWebServiceNames[strings.ToLower(service.ServiceName())]
 }
 
 func (m *Module) probeService(
@@ -369,7 +369,7 @@ func extractMatchedStartupFlushWarning(body string) (string, bool) {
 
 func extractCustomSessionNamesFromCrawl(service *netservice.NetworkService) []string {
 	var allHeaders []string
-	for _, crawlResult := range service.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults() {
+	for _, crawlResult := range service.CrawlResults() {
 		for _, header := range crawlResult.GetResponseHeaders() {
 			if strings.EqualFold(header.GetKey(), "Set-Cookie") {
 				allHeaders = append(allHeaders, header.GetValue())
@@ -402,11 +402,11 @@ func extractCustomSessionNamesFromHeaders(setCookies []string) []string {
 }
 
 func buildWebRootURL(service *netservice.NetworkService) (string, error) {
-	webRoot, err := netservice.BuildWebRoot(service)
+	webRoot, err := service.BuildWebRoot()
 	if err != nil {
 		return "", err
 	}
-	appRoot := strings.TrimSpace(service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot())
+	appRoot := strings.TrimSpace(service.ApplicationRoot())
 	if appRoot != "" {
 		if strings.HasPrefix(appRoot, "http://") || strings.HasPrefix(appRoot, "https://") {
 			return strings.TrimRight(appRoot, "/") + "/", nil
@@ -434,7 +434,7 @@ func getTargetURLs(service *netservice.NetworkService) ([]string, error) {
 		}
 	}
 
-	crawlResults := service.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults()
+	crawlResults := service.CrawlResults()
 	addedCrawledPhpURLs := 0
 	for _, cr := range crawlResults {
 		if addedCrawledPhpURLs >= maxCrawledPhpURLs {

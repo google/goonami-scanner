@@ -184,19 +184,18 @@ func extractCandidatePaths(service *netservice.NetworkService, maxCrawled int) [
 	paths := []string{"/"}
 	seen := map[string]bool{"/": true, "": true}
 
-	wsc := service.Proto().GetServiceContext().GetWebServiceContext()
-	if root := sanitizeRequestPath(wsc.GetApplicationRoot()); !seen[root] {
+	if root := sanitizeRequestPath(service.ApplicationRoot()); !seen[root] {
 		seen[root] = true
 		paths = append(paths, root)
 	}
 
 	servicePort := resolvedServicePort(service)
-	ep := service.Proto().GetNetworkEndpoint()
+	ep := service.Endpoint()
 	epHostname := normalizeEndpointHost(ep.GetHostname().GetName())
 	epIP := stripHostBrackets(strings.TrimSpace(ep.GetIpAddress().GetAddress()))
 
 	addedCrawled := 0
-	for _, cr := range wsc.GetCrawlResults() {
+	for _, cr := range service.CrawlResults() {
 		if addedCrawled >= maxCrawled {
 			break
 		}
@@ -228,7 +227,7 @@ func extractCandidatePaths(service *netservice.NetworkService, maxCrawled int) [
 }
 
 func resolvedServicePort(service *netservice.NetworkService) uint32 {
-	if port := service.Proto().GetNetworkEndpoint().GetPort().GetPortNumber(); port > 0 {
+	if port := service.Endpoint().GetPort().GetPortNumber(); port > 0 {
 		return port
 	}
 	if selectTransport(service) == transportH2TLS {

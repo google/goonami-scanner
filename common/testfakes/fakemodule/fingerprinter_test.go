@@ -73,8 +73,9 @@ func TestFakeFingerprinterFingerprint(t *testing.T) {
 		{
 			name: "when_fingerprinting_succeeds_returns_modified_service",
 			scanFn: func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
-				svc.Proto().SetServiceName("modified")
-				return []*netservice.NetworkService{svc}, nil
+				pb := svc.Proto()
+				pb.SetServiceName("modified")
+				return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
 			},
 			wantSvc: nspb.NetworkService_builder{
 				ServiceName: "modified",

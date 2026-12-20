@@ -182,7 +182,7 @@ func (r *request) do(ctx context.Context, cfg *config.Config, service *netservic
 
 // buildHTTPRequest constructs the underlying http.Request and applies the substitutions.
 func (r *request) buildHTTPRequest(ctx context.Context, service *netservice.NetworkService, substitutions map[string]string) (*http.Request, error) {
-	webroot, err := netservice.BuildWebRoot(service)
+	webroot, err := service.BuildWebRoot()
 	if err != nil {
 		return nil, err
 	}

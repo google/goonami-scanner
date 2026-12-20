@@ -317,8 +317,9 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 			} else {
 				srv = startFakeTCPCommServer(t, tc.useTLS, tc.behavior)
 			}
-			svc := newService("127.0.0.1", srv.port, tc.serviceName, tc.httpMethods, tc.sslVersions)
-			svc.Proto().SetTransportProtocol(tc.transport)
+			pb := newService("127.0.0.1", srv.port, tc.serviceName, tc.httpMethods, tc.sslVersions).Proto()
+			pb.SetTransportProtocol(tc.transport)
+			svc := netservice.FromProto(pb)
 
 			detector, err := New(t.Context(), config.Default())
 			if err != nil {
@@ -435,8 +436,9 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := startFakeTCPCommServer(t, false, tc.behavior)
-			svc := newService("127.0.0.1", srv.port, "unknown", nil, nil)
-			svc.Proto().SetTransportProtocol(tc.transport)
+			pb := newService("127.0.0.1", srv.port, "unknown", nil, nil).Proto()
+			pb.SetTransportProtocol(tc.transport)
+			svc := netservice.FromProto(pb)
 
 			detector, err := New(t.Context(), config.Default())
 			if err != nil {

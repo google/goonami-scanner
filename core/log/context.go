@@ -53,10 +53,10 @@ func ContextForModuleAndHost(ctx context.Context, name string, host string) cont
 // ContextForService returns a new context with the service information (host
 // and port) attached, clearing any prior host if the endpoint has no address.
 func ContextForService(ctx context.Context, service *netservice.NetworkService) context.Context {
-	pb := service.Proto()
-	host, _ := netendpoint.ToHost(pb.GetNetworkEndpoint())
+	ep := service.Endpoint()
+	host, _ := netendpoint.ToHost(ep)
 	ctx = ContextForHost(ctx, host)
-	port := int(pb.GetNetworkEndpoint().GetPort().GetPortNumber())
+	port := int(ep.GetPort().GetPortNumber())
 	return context.WithValue(ctx, serviceKey{}, port)
 }
 

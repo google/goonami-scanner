@@ -109,7 +109,7 @@ func baseVulnerability() *vpb.Vulnerability {
 
 // Detect performs the vulnerability detection process by interacting with the LLM agent and executing the brute-force strategy.
 func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-	if !netservice.IsWebService(service) {
+	if !service.IsWebService() {
 		return nil, nil
 	}
 
@@ -158,7 +158,7 @@ func (m *Module) getStrategy(ctx context.Context, service *netservice.NetworkSer
 	}
 
 	prompt := "Identify whether the web service supports authentication and determine the credential testing strategy"
-	if webRoot, err := netservice.BuildWebRoot(service); err == nil {
+	if webRoot, err := service.BuildWebRoot(); err == nil {
 		prompt = fmt.Sprintf("Identify whether the web service at %s supports authentication and determine the credential testing strategy", webRoot)
 	}
 

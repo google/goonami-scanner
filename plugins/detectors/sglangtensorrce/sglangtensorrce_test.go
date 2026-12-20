@@ -315,14 +315,15 @@ func TestDetect_TLSServer_ReportsFinding(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 
-	service := newWebServiceForTest(t, ts)
-	service.Proto().SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
-	service.Proto().SetSupportedSslVersions([]string{"TLSv1.2", "TLSv1.3"})
-	service.Proto().SetServiceContext(nspb.ServiceContext_builder{
+	pb := newWebServiceForTest(t, ts).Proto()
+	pb.SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
+	pb.SetSupportedSslVersions([]string{"TLSv1.2", "TLSv1.3"})
+	pb.SetServiceContext(nspb.ServiceContext_builder{
 		WebServiceContext: nspb.WebServiceContext_builder{
 			ApplicationRoot: ts.URL + "/v1",
 		}.Build(),
 	}.Build())
+	service := netservice.FromProto(pb)
 
 	cfg, _ := setupConfigWithFakeTCS(t, true, true)
 	detector, err := New(t.Context(), cfg)
@@ -446,11 +447,13 @@ func TestBuildWebRootURL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := newWebServiceForTest(t, ts)
 			if tc.appRoot != "" {
-				svc.Proto().SetServiceContext(nspb.ServiceContext_builder{
+				pb := svc.Proto()
+				pb.SetServiceContext(nspb.ServiceContext_builder{
 					WebServiceContext: nspb.WebServiceContext_builder{
 						ApplicationRoot: tc.appRoot,
 					}.Build(),
 				}.Build())
+				svc = netservice.FromProto(pb)
 			}
 			opts := goohttp.DefaultClientOptions()
 			if err := opts.LoadAuthorities(svc); err != nil {
@@ -532,12 +535,13 @@ func TestDetect_ApplicationRootSanitizationEndToEnd(t *testing.T) {
 			}))
 			t.Cleanup(ts.Close)
 
-			svc := newWebServiceForTest(t, ts)
-			svc.Proto().SetServiceContext(nspb.ServiceContext_builder{
+			pb := newWebServiceForTest(t, ts).Proto()
+			pb.SetServiceContext(nspb.ServiceContext_builder{
 				WebServiceContext: nspb.WebServiceContext_builder{
 					ApplicationRoot: tc.appRoot,
 				}.Build(),
 			}.Build())
+			svc := netservice.FromProto(pb)
 
 			cfg, _ := setupConfigWithFakeTCS(t, true, true)
 			detector, err := New(t.Context(), cfg)

@@ -198,11 +198,11 @@ func baseVulnerability() *vpb.Vulnerability {
 // Detect probes the target web service for CVE-2026-111497 using a 5-step zero-side-effect
 // differential Brotli decompression protocol.
 func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-	if !netservice.IsWebService(service) {
+	if !service.IsWebService() {
 		return nil, nil
 	}
 
-	webRoot, err := netservice.BuildWebRoot(service)
+	webRoot, err := service.BuildWebRoot()
 	if err != nil {
 		return nil, nil
 	}

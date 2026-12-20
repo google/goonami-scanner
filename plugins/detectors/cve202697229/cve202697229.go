@@ -189,7 +189,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !netservice.IsWebService(service) {
+	if !service.IsWebService() {
 		return nil, nil
 	}
 
@@ -227,11 +227,11 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 }
 
 func candidateWebRoots(service *netservice.NetworkService, opts *goohttp.ClientOptions) ([]string, error) {
-	roots, err := netservice.BuildAllWebRoots(service)
+	roots, err := service.BuildAllWebRoots()
 	if err != nil {
 		return nil, err
 	}
-	rawAppRoot := strings.TrimSpace(service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot())
+	rawAppRoot := strings.TrimSpace(service.ApplicationRoot())
 	appRoot := strings.Trim(rawAppRoot, "/")
 	hasSubpath := false
 	if appRoot != "" && isValidRelativePath(appRoot) {

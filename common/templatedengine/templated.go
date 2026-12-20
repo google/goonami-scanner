@@ -223,7 +223,7 @@ func (d *TemplatedDetector) getRunnerForAction(action *tpb.PluginAction) actions
 }
 
 func (d *TemplatedDetector) dispatchAction(ctx context.Context, service *netservice.NetworkService, action *tpb.PluginAction, env *environment.Environment) error {
-	if action.GetHttpRequest() != nil && !netservice.IsWebService(service) {
+	if action.GetHttpRequest() != nil && !service.IsWebService() {
 		return fmt.Errorf("%w: action %q requires an HTTP service", actions.ErrActionFailed, action.GetName())
 	}
 

@@ -95,7 +95,7 @@ func newWithEngine(ctx context.Context, modConfig *wfpb.WebIdentityFpConfig, con
 // Fingerprint identifies the web application running on a web server. Note that this fingerprinter
 // can potentially return **several** network services if it hosts several web applications.
 func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error) {
-	if !netservice.IsWebService(service) {
+	if !service.IsWebService() {
 		return []*netservice.NetworkService{service}, nil
 	}
 
@@ -124,7 +124,7 @@ func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkSer
 }
 
 func (m *Module) fingerprintEndpoint(ctx context.Context, service *netservice.NetworkService) (*endpointResult, error) {
-	webroot, err := netservice.BuildWebRoot(service)
+	webroot, err := service.BuildWebRoot()
 	if err != nil {
 		return nil, err
 	}

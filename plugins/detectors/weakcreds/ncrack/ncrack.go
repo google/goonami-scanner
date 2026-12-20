@@ -312,7 +312,7 @@ func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkSe
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if tp := service.Proto().GetTransportProtocol(); tp != npb.TransportProtocol_TCP && tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
+	if !service.IsTCP() {
 		return false, nil
 	}
 	if h.client.IsTargetServiceExcluded(h.spec.TargetService) || h.client.IsTargetServiceExcluded(h.spec.ServiceName) {
@@ -323,27 +323,26 @@ func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkSe
 		return false, nil
 	}
 
-	if _, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint()); err != nil {
+	if _, err := netendpoint.ToURIAuthority(service.Endpoint()); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
 func resolveServiceName(service *netservice.NetworkService) string {
-	pb := service.Proto()
-	if netservice.IsWebService(service) {
-		if webSw := pb.GetServiceContext().GetWebServiceContext().GetSoftware().GetName(); webSw != "" {
+	if service.IsWebService() {
+		if webSw := service.WebSoftwareName(); webSw != "" {
 			return strings.ToLower(webSw)
 		}
-		if sw := pb.GetSoftware().GetName(); sw != "" {
+		if sw := service.SoftwareName(); sw != "" {
 			return strings.ToLower(sw)
 		}
-		return strings.ToLower(pb.GetServiceName())
+		return strings.ToLower(service.ServiceName())
 	}
-	if name := pb.GetServiceName(); name != "" {
+	if name := service.ServiceName(); name != "" {
 		return strings.ToLower(name)
 	}
-	if sw := pb.GetSoftware().GetName(); sw != "" {
+	if sw := service.SoftwareName(); sw != "" {
 		return strings.ToLower(sw)
 	}
 	return ""
@@ -363,7 +362,7 @@ func (h *Handler) TestCredentials(ctx context.Context, service *netservice.Netwo
 	if len(creds) == 0 {
 		return nil, nil
 	}
-	if _, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint()); err != nil {
+	if _, err := netendpoint.ToURIAuthority(service.Endpoint()); err != nil {
 		return nil, err
 	}
 
@@ -382,12 +381,12 @@ func (h *Handler) TestCredentials(ctx context.Context, service *netservice.Netwo
 	}
 
 	out, err := h.client.Run(ctx, &ncrackclient.Request{
-		Endpoints:                 []*npb.NetworkEndpoint{service.Proto().GetNetworkEndpoint()},
+		Endpoints:                 []*npb.NetworkEndpoint{service.Endpoint()},
 		TargetService:             h.spec.TargetService,
 		Usernames:                 usernames,
 		Passwords:                 passwords,
 		QuitCrackingAfterOneFound: h.stopAtFirst,
-		SSL:                       netservice.HasTLS(service),
+		SSL:                       service.HasTLS(),
 	})
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {

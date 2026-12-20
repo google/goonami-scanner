@@ -30,7 +30,6 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
@@ -115,14 +114,17 @@ func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkSe
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if netservice.IsWebService(service) {
+	if service.IsWebService() {
 		return false, nil
 	}
-	if tp := service.Proto().GetTransportProtocol(); tp != npb.TransportProtocol_TCP && tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
+	if service == nil {
+		return false, netendpoint.ErrEndpointMissingAddress
+	}
+	if !service.IsTCP() {
 		return false, nil
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint())
+	addr, err := netendpoint.ToURIAuthority(service.Endpoint())
 	if err != nil {
 		return false, err
 	}
@@ -154,7 +156,7 @@ func (h *Handler) TestCredential(ctx context.Context, service *netservice.Networ
 		return false, err
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint())
+	addr, err := netendpoint.ToURIAuthority(service.Endpoint())
 	if err != nil {
 		return false, err
 	}

@@ -957,6 +957,7 @@ func TestDetect_ServiceFilteringAndRootSelection(t *testing.T) {
 					ep.SetHostname(npb.Hostname_builder{
 						Name: ep.GetIpAddress().GetAddress(),
 					}.Build())
+					svc.SetEndpoint(ep)
 				}
 			}
 
@@ -1894,6 +1895,7 @@ func TestDetect_IPHostnamePortEarlyStopAndFallback(t *testing.T) {
 			ep := svc.Proto().GetNetworkEndpoint()
 			ep.SetType(npb.NetworkEndpoint_IP_HOSTNAME_PORT)
 			ep.SetHostname(npb.Hostname_builder{Name: "localhost"}.Build())
+			svc.SetEndpoint(ep)
 
 			det, err := New(t.Context(), config.Default())
 			if err != nil {

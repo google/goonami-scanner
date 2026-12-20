@@ -20,15 +20,21 @@ package netservice
 import (
 	"fmt"
 	"net/url"
+	"slices"
+	"sync"
 
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"google.golang.org/protobuf/proto"
 
+	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
-// NetworkService wraps a Tsunami NetworkService proto for use across Goonami's pipeline.
+// NetworkService wraps a Tsunami NetworkService proto for safe use across Goonami's pipeline.
 type NetworkService struct {
+	mu    sync.RWMutex
 	proto *nspb.NetworkService
 }
 
@@ -52,7 +58,7 @@ func FromProtos(services []*nspb.NetworkService) []*NetworkService {
 	return wrapped
 }
 
-// ToProtos unwraps a slice of NetworkService values into their underlying Tsunami protos.
+// ToProtos converts a slice of NetworkService values into cloned Tsunami protos.
 func ToProtos(services []*NetworkService) []*nspb.NetworkService {
 	if services == nil {
 		return nil
@@ -64,44 +70,209 @@ func ToProtos(services []*NetworkService) []*nspb.NetworkService {
 	return protos
 }
 
-// Proto returns the underlying Tsunami NetworkService proto, or nil if the receiver is nil.
+// Proto returns a deep copy of the underlying Tsunami NetworkService proto, or nil if the receiver is nil.
 func (s *NetworkService) Proto() *nspb.NetworkService {
 	if s == nil {
 		return nil
 	}
-	return s.proto
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return proto.CloneOf(s.proto)
+}
+
+// Clone returns a deep copy of the network service with an independent mutex, or nil if the receiver is nil.
+func (s *NetworkService) Clone() *NetworkService {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return FromProto(proto.CloneOf(s.proto))
+}
+
+// Endpoint returns a deep copy of the service's NetworkEndpoint, or nil if unset or if the receiver is nil.
+func (s *NetworkService) Endpoint() *npb.NetworkEndpoint {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.proto.HasNetworkEndpoint() {
+		return nil
+	}
+	return proto.CloneOf(s.proto.GetNetworkEndpoint())
+}
+
+// SetEndpoint replaces the service's NetworkEndpoint with a clone of endpoint.
+func (s *NetworkService) SetEndpoint(endpoint *npb.NetworkEndpoint) {
+	if s == nil || s.proto == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.proto.SetNetworkEndpoint(proto.CloneOf(endpoint))
+}
+
+// ServiceName returns the discovered service name, or "" if the receiver is nil.
+func (s *NetworkService) ServiceName() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetServiceName()
+}
+
+// TransportProtocol returns the service transport protocol, or TRANSPORT_PROTOCOL_UNSPECIFIED if nil.
+func (s *NetworkService) TransportProtocol() npb.TransportProtocol {
+	if s == nil {
+		return npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetTransportProtocol()
+}
+
+// IsTCP reports whether the service uses TCP or has an unspecified transport protocol.
+func (s *NetworkService) IsTCP() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	tp := s.proto.GetTransportProtocol()
+	return tp == npb.TransportProtocol_TCP || tp == npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED
+}
+
+// ApplicationRoot returns the web application root path, or "" if unset or nil.
+func (s *NetworkService) ApplicationRoot() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetServiceContext().GetWebServiceContext().GetApplicationRoot()
+}
+
+// SoftwareName returns the service's top-level software name, or "" if unset or nil.
+func (s *NetworkService) SoftwareName() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetSoftware().GetName()
+}
+
+// WebSoftwareName returns the web service context's software name, or "" if unset or nil.
+func (s *NetworkService) WebSoftwareName() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetServiceContext().GetWebServiceContext().GetSoftware().GetName()
+}
+
+// CrawlResults returns a shallow copy of the service's crawl results slice.
+func (s *NetworkService) CrawlResults() []*wcpb.CrawlResult {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.proto.GetServiceContext().GetWebServiceContext().GetCrawlResults())
 }
 
 // HasTLS returns whether the network service supports SSL/TLS.
-func HasTLS(service *NetworkService) bool {
-	return len(service.Proto().GetSupportedSslVersions()) > 0
+func (s *NetworkService) HasTLS() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.hasTLS()
+}
+
+func (s *NetworkService) hasTLS() bool {
+	return len(s.proto.GetSupportedSslVersions()) > 0
+}
+
+// AddSupportedSSLVersion records an SSL/TLS version on the service if non-empty and not already present.
+func (s *NetworkService) AddSupportedSSLVersion(version string) {
+	if s == nil || s.proto == nil || version == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	versions := s.proto.GetSupportedSslVersions()
+	if slices.Contains(versions, version) {
+		return
+	}
+	s.proto.SetSupportedSslVersions(append(versions, version))
 }
 
 // IsWebService returns whether the network service is a web service.
-func IsWebService(service *NetworkService) bool {
-	return len(service.Proto().GetSupportedHttpMethods()) > 0
+func (s *NetworkService) IsWebService() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.proto.GetSupportedHttpMethods()) > 0
+}
+
+// AddSupportedHTTPMethod records an HTTP method on the service if non-empty and not already present.
+func (s *NetworkService) AddSupportedHTTPMethod(method string) {
+	if s == nil || s.proto == nil || method == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	methods := s.proto.GetSupportedHttpMethods()
+	if slices.Contains(methods, method) {
+		return
+	}
+	s.proto.SetSupportedHttpMethods(append(methods, method))
 }
 
 // BuildWebRoot returns the HTTP(S) URL used to query the web root of the given endpoint.
 // Note that it prioritizes the hostname to allow virtual-host matching of HTTP servers to succeed.
-func BuildWebRoot(service *NetworkService) (string, error) {
-	webRoots, err := BuildAllWebRoots(service)
+func (s *NetworkService) BuildWebRoot() (string, error) {
+	if s == nil {
+		return "", netendpoint.ErrEndpointMissingAddress
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.buildWebRoot()
+}
+
+func (s *NetworkService) buildWebRoot() (string, error) {
+	webRoots, err := s.buildAllWebRoots()
 	if err != nil {
 		return "", err
 	}
-
 	return webRoots[0], nil
 }
 
 // BuildAllWebRoots returns all potential HTTP(S) URLs used to query the web roots of the given endpoint.
-func BuildAllWebRoots(service *NetworkService) ([]string, error) {
-	authorities, err := netendpoint.ToURIAuthorities(service.Proto().GetNetworkEndpoint())
+func (s *NetworkService) BuildAllWebRoots() ([]string, error) {
+	if s == nil {
+		return nil, netendpoint.ErrEndpointMissingAddress
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.buildAllWebRoots()
+}
+
+func (s *NetworkService) buildAllWebRoots() ([]string, error) {
+	authorities, err := netendpoint.ToURIAuthorities(s.proto.GetNetworkEndpoint())
 	if err != nil {
 		return nil, err
 	}
 
 	protocol := "http"
-	if HasTLS(service) {
+	if s.hasTLS() {
 		protocol = "https"
 	}
 
@@ -114,35 +285,69 @@ func BuildAllWebRoots(service *NetworkService) ([]string, error) {
 }
 
 // AddCrawlResults adds the given set of crawl results to the service context.
-func AddCrawlResults(service *NetworkService, crawlResults []*wcpb.CrawlResult) {
-	pb := service.Proto()
-	if pb == nil {
+func (s *NetworkService) AddCrawlResults(crawlResults []*wcpb.CrawlResult) {
+	if s == nil || s.proto == nil {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	if !pb.HasServiceContext() {
-		pb.SetServiceContext(&nspb.ServiceContext{})
+	wsc := s.ensureWebServiceContext()
+	results := append(wsc.GetCrawlResults(), crawlResults...)
+	wsc.SetCrawlResults(results)
+}
+
+// SetWebIdentity sets the identified web software, versions, and application root in WebServiceContext.
+func (s *NetworkService) SetWebIdentity(software string, versions []string, appRoot string) {
+	if s == nil || s.proto == nil {
+		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	if !pb.GetServiceContext().HasWebServiceContext() {
-		pb.SetServiceContext(nspb.ServiceContext_builder{
+	wsc := s.ensureWebServiceContext()
+	wsc.SetSoftware(spb.Software_builder{Name: software}.Build())
+	if len(versions) > 0 {
+		versionProtos := make([]*spb.Version, 0, len(versions))
+		for _, v := range versions {
+			versionProtos = append(versionProtos, spb.Version_builder{
+				Type:              spb.Version_NORMAL,
+				FullVersionString: v,
+			}.Build())
+		}
+		wsc.SetVersionSet(spb.VersionSet_builder{Versions: versionProtos}.Build())
+	} else {
+		wsc.SetVersionSet(&spb.VersionSet{})
+	}
+	wsc.SetApplicationRoot(appRoot)
+}
+
+func (s *NetworkService) ensureWebServiceContext() *nspb.WebServiceContext {
+	if !s.proto.HasServiceContext() {
+		s.proto.SetServiceContext(&nspb.ServiceContext{})
+	}
+	if !s.proto.GetServiceContext().HasWebServiceContext() {
+		s.proto.SetServiceContext(nspb.ServiceContext_builder{
 			WebServiceContext: &nspb.WebServiceContext{},
 		}.Build())
 	}
-
-	results := pb.GetServiceContext().GetWebServiceContext().GetCrawlResults()
-	results = append(results, crawlResults...)
-	pb.GetServiceContext().GetWebServiceContext().SetCrawlResults(results)
+	return s.proto.GetServiceContext().GetWebServiceContext()
 }
 
 // GetCrawlContent returns the content of the given URI from the service crawl results.
-func GetCrawlContent(service *NetworkService, uri string) ([]byte, wcpb.CrawlContentType, bool) {
-	targetURL, err := absoluteURI(service, uri)
+func (s *NetworkService) GetCrawlContent(uri string) ([]byte, wcpb.CrawlContentType, bool) {
+	if s == nil {
+		return nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	targetURL, err := s.absoluteURI(uri)
 	if err != nil {
 		return nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false
 	}
 
-	for _, result := range service.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults() {
+	for _, result := range s.proto.GetServiceContext().GetWebServiceContext().GetCrawlResults() {
 		if result.GetCrawlTarget().GetUrl() == targetURL {
 			return result.GetContent(), result.GetCrawlContentType(), true
 		}
@@ -151,14 +356,14 @@ func GetCrawlContent(service *NetworkService, uri string) ([]byte, wcpb.CrawlCon
 	return nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false
 }
 
-// WasCrawled returns whether the given URI was crawled on the given service.
-func WasCrawled(service *NetworkService, uri string) bool {
-	_, _, ok := GetCrawlContent(service, uri)
+// WasCrawled returns whether the given URI was crawled on the service.
+func (s *NetworkService) WasCrawled(uri string) bool {
+	_, _, ok := s.GetCrawlContent(uri)
 	return ok
 }
 
-func absoluteURI(service *NetworkService, uri string) (string, error) {
-	webRoot, err := BuildWebRoot(service)
+func (s *NetworkService) absoluteURI(uri string) (string, error) {
+	webRoot, err := s.buildWebRoot()
 	if err != nil {
 		return "", err
 	}

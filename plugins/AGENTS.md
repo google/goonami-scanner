@@ -17,9 +17,9 @@ scanners that rely on Nmap `-sV` banner scripts:
     empty, or an unverified `/etc/services` port-table guess.
 -   **Goonami's fingerprinters enrich every open port before detectors run**:
     -   `fp/sslsupport` probes TLS on every open port and populates
-        `service.SupportedSslVersions` (`netservice.HasTLS(service)`).
+        `service.SupportedSslVersions` (`service.HasTLS()`).
     -   `fp/iswebservice` sends an HTTP `GET` to every open port and populates
-        `service.SupportedHttpMethods` (`netservice.IsWebService(service)`).
+        `service.SupportedHttpMethods` (`service.IsWebService()`).
     -   `fp/webidentity` crawls web services via `common/clients/httpcrawler`,
         stores `CONTENT_TYPE_HASH` `CrawlResults` (crawled URLs, status codes,
         and content hashes—not raw bodies or headers) in `WebServiceContext`,
@@ -71,26 +71,26 @@ happen to occupy another product's default port.
 Follow these triggering patterns instead:
 
 -   **Web / HTTP(S) Detectors**:
-    -   Gate exclusively with `netservice.IsWebService(service)`. Do **not**
+    -   Gate exclusively with `service.IsWebService()`. Do **not**
         maintain custom `knownWebServiceNames` maps (`"http"`, `"https"`,
         `"ssl/http"`, etc.) or inspect `strings.HasPrefix(name, "ssl/")`.
-    -   Construct base URLs via `netservice.BuildWebRoot(service)` or
-        `netservice.BuildAllWebRoots(service)`, which automatically select
-        `http://` vs. `https://` via `netservice.HasTLS(service)` and prioritize
+    -   Construct base URLs via `service.BuildWebRoot()` or
+        `service.BuildAllWebRoots()`, which automatically select
+        `http://` vs. `https://` via `service.HasTLS()` and prioritize
         hostnames so virtual-host routing succeeds.
     -   Do **not** read `WebServiceContext.CrawlResults`
-        (`GetCrawlResults()`, `netservice.WasCrawled`, or
-        `netservice.GetCrawlContent`) outside `fp/webidentity`; probe the
+        (`service.CrawlResults()`, `service.WasCrawled`, or
+        `service.GetCrawlContent`) outside `fp/webidentity`; probe the
         target directly with bounded HTTP requests anchored on
-        `netservice.BuildWebRoot` / `netservice.BuildAllWebRoots` and, when
-        present, `WebServiceContext.GetApplicationRoot()`.
+        `service.BuildWebRoot` / `service.BuildAllWebRoots` and, when
+        present, `service.ApplicationRoot()`.
 -   **Non-HTTP TCP / Binary-Protocol Detectors**:
     -   Skip web services when probing a non-HTTP protocol
-        (`if netservice.IsWebService(service) { return nil, nil }`) and verify
-        transport compatibility (`TCP` or `TRANSPORT_PROTOCOL_UNSPECIFIED`).
+        (`if service.IsWebService() { return nil, nil }`) and verify
+        transport compatibility (`service.IsTCP()`).
     -   Resolve the dial address strictly via
-        `netendpoint.ToURIAuthority(service.GetNetworkEndpoint())` and check TLS
-        via `netservice.HasTLS(service)`. Never synthesize fallback ports
+        `netendpoint.ToURIAuthority(service.Endpoint())` and check TLS
+        via `service.HasTLS()`. Never synthesize fallback ports
         (`"80"`, `"443"`, or a product's default port) with `net.JoinHostPort`
         when `!endpoint.HasPort()`.
     -   Identify the target service on **any** port using a lightweight,
@@ -99,10 +99,10 @@ Follow these triggering patterns instead:
         protocol.
 -   **Multi-Surface Services (Exposing Both an HTTP API/UI and a Binary/RPC
     Port)**:
-    -   Route `netservice.IsWebService(service)` endpoints through the HTTP
-        probe path and `!netservice.IsWebService(service)` TCP endpoints through
-        the bounded binary/RPC handshake path on any port—never branch on
-        `port == defaultUIPort` vs. `port == defaultRPCPort`.
+    -   Route `service.IsWebService()` endpoints through the HTTP probe path and
+        `!service.IsWebService()` TCP endpoints through the bounded binary/RPC
+        handshake path on any port—never branch on `port == defaultUIPort` vs.
+        `port == defaultRPCPort`.
 
 ## 4. Reuse Core & Common Utilities (Do Not Reinvent Shared Helpers)
 

@@ -204,7 +204,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !netservice.IsWebService(service) {
+	if !service.IsWebService() {
 		return nil, nil
 	}
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic context tag only
@@ -255,7 +255,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 }
 
 func candidateRootURLs(service *netservice.NetworkService, opts *goohttp.ClientOptions) ([]string, error) {
-	webRoot, err := netservice.BuildWebRoot(service)
+	webRoot, err := service.BuildWebRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func candidateRootURLs(service *netservice.NetworkService, opts *goohttp.ClientO
 	}
 	defaultRoot := baseURL.String()
 
-	appRoot := strings.TrimSpace(service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot())
+	appRoot := strings.TrimSpace(service.ApplicationRoot())
 	if resolved, ok := resolveApplicationRoot(baseURL, appRoot, opts); ok && resolved != defaultRoot {
 		return []string{resolved, defaultRoot}, nil
 	}

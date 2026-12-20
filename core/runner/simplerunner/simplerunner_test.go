@@ -315,20 +315,21 @@ func TestFingerprintStep(t *testing.T) {
 	}.Build()
 	fpAppendNameFn := func(val string) fakemodule.FakeFingerprintFn {
 		return func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
-			name := svc.Proto().GetServiceName() + val
-			svc.Proto().SetServiceName(name)
-			return []*netservice.NetworkService{svc}, nil
+			pb := svc.Proto()
+			pb.SetServiceName(pb.GetServiceName() + val)
+			return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
 		}
 	}
 	// fpFailForFn fails for one service only, and enriches every other one.
 	fpFailForFn := func(failFor string, val string) fakemodule.FakeFingerprintFn {
 		return func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
-			if svc.Proto().GetServiceName() == failFor {
+			if svc.ServiceName() == failFor {
 				return nil, fakemodule.ErrFakeFingerprintGeneric
 			}
 
-			svc.Proto().SetServiceName(svc.Proto().GetServiceName() + val)
-			return []*netservice.NetworkService{svc}, nil
+			pb := svc.Proto()
+			pb.SetServiceName(pb.GetServiceName() + val)
+			return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
 		}
 	}
 
@@ -1263,8 +1264,9 @@ func TestRun_PluginTimeout(t *testing.T) {
 			return nil, ctx.Err()
 		})
 		fp2 := fakemodule.NewFakeFingerprinter("fp2", func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
-			svc.Proto().SetServiceName(svc.Proto().GetServiceName() + "_fp2")
-			return []*netservice.NetworkService{svc}, nil
+			pb := svc.Proto()
+			pb.SetServiceName(pb.GetServiceName() + "_fp2")
+			return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
 		})
 		r.portScanner = fakemodule.NewFakePortScanner("ps1", portScanReportFn)
 		r.fingerprinters = []module.Fingerprinter{fp1, fp2}

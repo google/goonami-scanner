@@ -136,24 +136,27 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, err
 	}
 
-	if !isSupportedService(service) {
+	if service == nil {
+		return nil, netendpoint.ErrEndpointMissingAddress
+	}
+	if !service.IsTCP() {
 		return nil, nil
 	}
 
-	if _, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint()); err != nil {
+	if _, err := netendpoint.ToURIAuthority(service.Endpoint()); err != nil {
 		return nil, err
 	}
 
 	mode := selectTransport(service)
 	var defaultPort uint32
-	if netservice.IsWebService(service) {
+	if service.IsWebService() {
 		defaultPort = defaultHTTPPort
 		if mode == transportH2TLS {
 			defaultPort = defaultHTTPSPort
 		}
 	}
 
-	target, ok := resolveEndpointTarget(service.Proto().GetNetworkEndpoint(), defaultPort)
+	target, ok := resolveEndpointTarget(service.Endpoint(), defaultPort)
 	if !ok {
 		return nil, nil
 	}
@@ -174,13 +177,8 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	return nil, nil
 }
 
-func isSupportedService(service *netservice.NetworkService) bool {
-	tp := service.Proto().GetTransportProtocol()
-	return tp == npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED || tp == npb.TransportProtocol_TCP
-}
-
 func selectTransport(service *netservice.NetworkService) transportMode {
-	if netservice.HasTLS(service) {
+	if service.HasTLS() {
 		return transportH2TLS
 	}
 	return transportH2C

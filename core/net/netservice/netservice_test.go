@@ -19,6 +19,8 @@ package netservice
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -27,6 +29,7 @@ import (
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -52,7 +55,7 @@ func TestHasTLS(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := HasTLS(FromProto(tc.service)); got != tc.want {
+			if got := FromProto(tc.service).HasTLS(); got != tc.want {
 				t.Errorf("HasTLS(%v) = %v, want: %v", tc.service, got, tc.want)
 			}
 		})
@@ -81,7 +84,7 @@ func TestIsWebService(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := IsWebService(FromProto(tc.service)); got != tc.want {
+			if got := FromProto(tc.service).IsWebService(); got != tc.want {
 				t.Errorf("IsWebService(%v) = %v, want: %v", tc.service, got, tc.want)
 			}
 		})
@@ -131,7 +134,7 @@ func TestBuildWebRoot(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := BuildWebRoot(FromProto(tc.service))
+			got, err := FromProto(tc.service).BuildWebRoot()
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("BuildWebRoot(%v) got err %v, wantErr: %v", tc.service, err, tc.wantErr)
 			}
@@ -201,7 +204,7 @@ func TestBuildAllWebRoots(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := BuildAllWebRoots(FromProto(tc.service))
+			got, err := FromProto(tc.service).BuildAllWebRoots()
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("BuildAllWebRoots(%v) got err %v, wantErr: %v", tc.service, err, tc.wantErr)
 			}
@@ -326,7 +329,7 @@ func TestAddCrawlResults(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := FromProto(tc.service)
-			AddCrawlResults(svc, tc.crawlResults)
+			svc.AddCrawlResults(tc.crawlResults)
 			if diff := cmp.Diff(tc.want, svc.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("AddCrawlResults(%v, %v) returned diff (-want +got):\n%s", tc.service, tc.crawlResults, diff)
 			}
@@ -462,7 +465,7 @@ func TestWasCrawled(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := WasCrawled(FromProto(tc.service), tc.uri); got != tc.want {
+			if got := FromProto(tc.service).WasCrawled(tc.uri); got != tc.want {
 				t.Errorf("WasCrawled(%v, %q) = %v, want: %v", tc.service, tc.uri, got, tc.want)
 			}
 		})
@@ -623,7 +626,7 @@ func TestGetCrawlContent(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			gotContent, gotContentType, gotOk := GetCrawlContent(FromProto(tc.service), tc.uri)
+			gotContent, gotContentType, gotOk := FromProto(tc.service).GetCrawlContent(tc.uri)
 			if !bytes.Equal(gotContent, tc.wantContent) || gotContentType != tc.wantContentType || gotOk != tc.wantOk {
 				t.Errorf("GetCrawlContent(%v, %q) = (%q, %v, %v), want: (%q, %v, %v)",
 					tc.service, tc.uri, gotContent, gotContentType, gotOk, tc.wantContent, tc.wantContentType, tc.wantOk)
@@ -689,17 +692,268 @@ func TestFromProtosAndToProtos(t *testing.T) {
 }
 
 func TestNilNetworkServiceHelpers(t *testing.T) {
-	if HasTLS(nil) {
-		t.Errorf("HasTLS(nil) = true, want false")
+	var svc *NetworkService
+	if svc.HasTLS() {
+		t.Errorf("(*NetworkService)(nil).HasTLS() = true, want false")
 	}
-	if IsWebService(nil) {
-		t.Errorf("IsWebService(nil) = true, want false")
+	if svc.IsWebService() {
+		t.Errorf("(*NetworkService)(nil).IsWebService() = true, want false")
 	}
-	if _, err := BuildWebRoot(nil); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
-		t.Errorf("BuildWebRoot(nil) error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
+	if svc.IsTCP() {
+		t.Errorf("(*NetworkService)(nil).IsTCP() = true, want false")
 	}
-	AddCrawlResults(nil, []*wcpb.CrawlResult{wcpb.CrawlResult_builder{}.Build()})
-	if WasCrawled(nil, "/index.html") {
-		t.Errorf("WasCrawled(nil, ...) = true, want false")
+	if svc.Endpoint() != nil {
+		t.Errorf("(*NetworkService)(nil).Endpoint() = %v, want nil", svc.Endpoint())
 	}
+	if svc.ServiceName() != "" {
+		t.Errorf("(*NetworkService)(nil).ServiceName() = %q, want empty", svc.ServiceName())
+	}
+	if svc.TransportProtocol() != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
+		t.Errorf("(*NetworkService)(nil).TransportProtocol() = %v, want UNSPECIFIED", svc.TransportProtocol())
+	}
+	if svc.ApplicationRoot() != "" {
+		t.Errorf("(*NetworkService)(nil).ApplicationRoot() = %q, want empty", svc.ApplicationRoot())
+	}
+	if svc.SoftwareName() != "" {
+		t.Errorf("(*NetworkService)(nil).SoftwareName() = %q, want empty", svc.SoftwareName())
+	}
+	if svc.WebSoftwareName() != "" {
+		t.Errorf("(*NetworkService)(nil).WebSoftwareName() = %q, want empty", svc.WebSoftwareName())
+	}
+	if svc.CrawlResults() != nil {
+		t.Errorf("(*NetworkService)(nil).CrawlResults() = %v, want nil", svc.CrawlResults())
+	}
+	if svc.Clone() != nil {
+		t.Errorf("(*NetworkService)(nil).Clone() = %v, want nil", svc.Clone())
+	}
+	if _, err := svc.BuildWebRoot(); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+		t.Errorf("(*NetworkService)(nil).BuildWebRoot() error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
+	}
+	if _, err := svc.BuildAllWebRoots(); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+		t.Errorf("(*NetworkService)(nil).BuildAllWebRoots() error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
+	}
+	svc.AddCrawlResults([]*wcpb.CrawlResult{wcpb.CrawlResult_builder{}.Build()})
+	svc.AddSupportedSSLVersion("TLSv1.3")
+	svc.AddSupportedHTTPMethod("GET")
+	svc.SetEndpoint(npb.NetworkEndpoint_builder{}.Build())
+	svc.SetWebIdentity("app", []string{"1.0"}, "/app")
+	if svc.WasCrawled("/index.html") {
+		t.Errorf("(*NetworkService)(nil).WasCrawled(...) = true, want false")
+	}
+}
+
+func TestCloneAndSetEndpoint(t *testing.T) {
+	origEp := npb.NetworkEndpoint_builder{
+		Type:      npb.NetworkEndpoint_IP_PORT,
+		IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
+		Port:      npb.Port_builder{PortNumber: 8080}.Build(),
+	}.Build()
+	orig := FromProto(nspb.NetworkService_builder{
+		ServiceName:     "http",
+		NetworkEndpoint: origEp,
+	}.Build())
+
+	cloned := orig.Clone()
+	newEp := npb.NetworkEndpoint_builder{
+		Type:     npb.NetworkEndpoint_HOSTNAME_PORT,
+		Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
+		Port:     npb.Port_builder{PortNumber: 8443}.Build(),
+	}.Build()
+	cloned.SetEndpoint(newEp)
+	newEp.GetPort().SetPortNumber(9999)
+
+	if got := orig.Endpoint().GetPort().GetPortNumber(); got != 8080 {
+		t.Errorf("orig port = %d, want 8080 (Clone must deep-copy)", got)
+	}
+	if got := cloned.Endpoint().GetPort().GetPortNumber(); got != 8443 {
+		t.Errorf("cloned port = %d, want 8443 (SetEndpoint must clone argument)", got)
+	}
+
+	// Mutating the returned Endpoint copy must not mutate internal proto storage.
+	epCopy := orig.Endpoint()
+	epCopy.GetPort().SetPortNumber(7777)
+	if got := orig.Endpoint().GetPort().GetPortNumber(); got != 8080 {
+		t.Errorf("mutating Endpoint() copy modified internal service endpoint: got port %d, want 8080", got)
+	}
+}
+
+func TestAccessorsAndMutators(t *testing.T) {
+	tests := []struct {
+		name     string
+		proto    *nspb.NetworkService
+		wantTCP  bool
+		wantName string
+		wantRoot string
+	}{
+		{
+			name: "when_tcp_service_with_app_root",
+			proto: nspb.NetworkService_builder{
+				ServiceName:       "http",
+				TransportProtocol: npb.TransportProtocol_TCP,
+				ServiceContext: nspb.ServiceContext_builder{
+					WebServiceContext: nspb.WebServiceContext_builder{
+						ApplicationRoot: "/grafana",
+					}.Build(),
+				}.Build(),
+			}.Build(),
+			wantTCP:  true,
+			wantName: "http",
+			wantRoot: "/grafana",
+		},
+		{
+			name: "when_unspecified_transport_is_treated_as_tcp",
+			proto: nspb.NetworkService_builder{
+				ServiceName: "unknown",
+			}.Build(),
+			wantTCP:  true,
+			wantName: "unknown",
+		},
+		{
+			name: "when_udp_service_is_not_tcp",
+			proto: nspb.NetworkService_builder{
+				ServiceName:       "dns",
+				TransportProtocol: npb.TransportProtocol_UDP,
+			}.Build(),
+			wantTCP:  false,
+			wantName: "dns",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := FromProto(tc.proto)
+			if got := svc.IsTCP(); got != tc.wantTCP {
+				t.Errorf("IsTCP() = %v, want %v", got, tc.wantTCP)
+			}
+			if got := svc.ServiceName(); got != tc.wantName {
+				t.Errorf("ServiceName() = %q, want %q", got, tc.wantName)
+			}
+			if got := svc.ApplicationRoot(); got != tc.wantRoot {
+				t.Errorf("ApplicationRoot() = %q, want %q", got, tc.wantRoot)
+			}
+			if got := svc.TransportProtocol(); got != tc.proto.GetTransportProtocol() {
+				t.Errorf("TransportProtocol() = %v, want %v", got, tc.proto.GetTransportProtocol())
+			}
+			if got := svc.Endpoint(); got != nil {
+				t.Errorf("Endpoint() = %v, want nil when unset", got)
+			}
+		})
+	}
+
+	svc := FromProto(nspb.NetworkService_builder{}.Build())
+	svc.AddSupportedSSLVersion("")
+	svc.AddSupportedSSLVersion("TLSv1.3")
+	svc.AddSupportedSSLVersion("TLSv1.3")
+	svc.AddSupportedHTTPMethod("")
+	svc.AddSupportedHTTPMethod("GET")
+	svc.AddSupportedHTTPMethod("GET")
+	svc.AddCrawlResults([]*wcpb.CrawlResult{
+		wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://example.com/a"}.Build()}.Build(),
+	})
+	svc.SetWebIdentity("Grafana", []string{"10.0.0"}, "/grafana")
+
+	if diff := cmp.Diff([]string{"TLSv1.3"}, svc.Proto().GetSupportedSslVersions()); diff != "" {
+		t.Errorf("SupportedSslVersions diff (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"GET"}, svc.Proto().GetSupportedHttpMethods()); diff != "" {
+		t.Errorf("SupportedHttpMethods diff (-want +got):\n%s", diff)
+	}
+	wsc := svc.Proto().GetServiceContext().GetWebServiceContext()
+	if got := len(wsc.GetCrawlResults()); got != 1 {
+		t.Errorf("len(CrawlResults) after SetWebIdentity = %d, want 1 preserved", got)
+	}
+	wantVS := spb.VersionSet_builder{
+		Versions: []*spb.Version{
+			spb.Version_builder{Type: spb.Version_NORMAL, FullVersionString: "10.0.0"}.Build(),
+		},
+	}.Build()
+	if diff := cmp.Diff(wantVS, wsc.GetVersionSet(), protocmp.Transform()); diff != "" {
+		t.Errorf("VersionSet diff (-want +got):\n%s", diff)
+	}
+	if svc.ApplicationRoot() != "/grafana" || wsc.GetSoftware().GetName() != "Grafana" || svc.WebSoftwareName() != "Grafana" {
+		t.Errorf("SetWebIdentity() software=%q webSoftware=%q root=%q, want Grafana /grafana", wsc.GetSoftware().GetName(), svc.WebSoftwareName(), svc.ApplicationRoot())
+	}
+
+	swSvc := FromProto(nspb.NetworkService_builder{
+		Software: spb.Software_builder{Name: "Redis"}.Build(),
+	}.Build())
+	if got := swSvc.SoftwareName(); got != "Redis" {
+		t.Errorf("SoftwareName() = %q, want Redis", got)
+	}
+
+	svc.SetWebIdentity("Nginx", nil, "/")
+	if len(svc.Proto().GetServiceContext().GetWebServiceContext().GetVersionSet().GetVersions()) != 0 {
+		t.Errorf("SetWebIdentity(nil versions) left non-empty versions")
+	}
+
+	// Mutating the returned CrawlResults copy must not mutate internal proto storage.
+	crawlsCopy := svc.CrawlResults()
+	crawlsCopy[0] = nil
+	if svc.CrawlResults()[0] == nil {
+		t.Errorf("mutating CrawlResults() copy modified internal service crawl results")
+	}
+
+	// Mutating the returned Proto copy must not mutate internal proto storage.
+	pbCopy := svc.Proto()
+	pbCopy.SetServiceName("mutated")
+	if svc.ServiceName() == "mutated" {
+		t.Errorf("mutating Proto() copy modified internal service proto")
+	}
+}
+
+func TestConcurrentAccess(t *testing.T) {
+	svc := FromProto(nspb.NetworkService_builder{
+		ServiceName: "http",
+		NetworkEndpoint: npb.NetworkEndpoint_builder{
+			Type:     npb.NetworkEndpoint_HOSTNAME_PORT,
+			Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
+			Port:     npb.Port_builder{PortNumber: 8080}.Build(),
+		}.Build(),
+	}.Build())
+
+	const workers = 16
+	const iters = 25
+	var wg sync.WaitGroup
+	for g := range workers {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := range iters {
+				if id%2 == 0 {
+					svc.AddSupportedHTTPMethod("GET")
+					svc.AddSupportedSSLVersion("TLSv1.3")
+					svc.AddCrawlResults([]*wcpb.CrawlResult{
+						wcpb.CrawlResult_builder{
+							CrawlTarget:      wcpb.CrawlTarget_builder{Url: fmt.Sprintf("https://example.com:8080/%d/%d", id, i)}.Build(),
+							Content:          []byte("ok"),
+							CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
+						}.Build(),
+					})
+					svc.SetEndpoint(npb.NetworkEndpoint_builder{
+						Type:     npb.NetworkEndpoint_HOSTNAME_PORT,
+						Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
+						Port:     npb.Port_builder{PortNumber: 8080}.Build(),
+					}.Build())
+					svc.SetWebIdentity("app", []string{"1.0"}, "/app")
+					continue
+				}
+				_ = svc.Proto()
+				_ = ToProtos([]*NetworkService{svc})
+				_ = svc.HasTLS()
+				_ = svc.IsWebService()
+				_ = svc.IsTCP()
+				_ = svc.ServiceName()
+				_ = svc.SoftwareName()
+				_ = svc.WebSoftwareName()
+				_ = svc.ApplicationRoot()
+				_ = svc.Endpoint()
+				_, _ = svc.BuildWebRoot()
+				_, _ = svc.BuildAllWebRoots()
+				_ = svc.CrawlResults()
+				_ = svc.WasCrawled("/nonexistent")
+				_ = svc.Clone()
+			}
+		}(g)
+	}
+	wg.Wait()
 }

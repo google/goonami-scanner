@@ -742,11 +742,13 @@ func buildWebService(host, ip string, family npb.AddressFamily, port uint32, tls
 }
 
 func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
-	udpSvc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true)
-	udpSvc.Proto().SetTransportProtocol(npb.TransportProtocol_UDP)
+	udpPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true).Proto()
+	udpPB.SetTransportProtocol(npb.TransportProtocol_UDP)
+	udpSvc := netservice.FromProto(udpPB)
 
-	nonWebSvc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, false)
-	nonWebSvc.Proto().SetSupportedHttpMethods(nil)
+	nonWebPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, false).Proto()
+	nonWebPB.SetSupportedHttpMethods(nil)
+	nonWebSvc := netservice.FromProto(nonWebPB)
 
 	testCases := []struct {
 		name    string
@@ -775,9 +777,9 @@ func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
 		{
 			name: "when_endpoint_port_number_is_zero_skips_without_dialing",
 			service: func() *netservice.NetworkService {
-				svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 0, false)
-				svc.Proto().GetNetworkEndpoint().SetPort(npb.Port_builder{PortNumber: 0}.Build())
-				return svc
+				pb := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 0, false).Proto()
+				pb.GetNetworkEndpoint().SetPort(npb.Port_builder{PortNumber: 0}.Build())
+				return netservice.FromProto(pb)
 			}(),
 		},
 		{name: "when_port_exceeds_65535_skips_without_dialing", service: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 70000, false)},
@@ -813,8 +815,9 @@ func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
 }
 
 func TestDetect_EndpointTargeting(t *testing.T) {
-	unspecifiedTCP := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true)
-	unspecifiedTCP.Proto().SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
+	unspecifiedPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true).Proto()
+	unspecifiedPB.SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
+	unspecifiedTCP := netservice.FromProto(unspecifiedPB)
 
 	testCases := []struct {
 		name           string

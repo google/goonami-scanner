@@ -85,12 +85,12 @@ func DefaultClientOptions() *ClientOptions {
 
 // LoadAuthorities loads the allowed authorities from the given network service.
 func (co *ClientOptions) LoadAuthorities(service *netservice.NetworkService) error {
-	pb := service.Proto()
-	if !pb.HasNetworkEndpoint() {
+	ep := service.Endpoint()
+	if ep == nil {
 		return nil
 	}
 
-	auths, err := netendpoint.ToURIAuthorities(pb.GetNetworkEndpoint())
+	auths, err := netendpoint.ToURIAuthorities(ep)
 	if err != nil {
 		return err
 	}

@@ -269,7 +269,7 @@ func (h *Tool) prepareRequest(ctx context.Context, toolreq *Request) (*http.Requ
 		return nil, ErrTooManyRequests
 	}
 
-	webroot, err := netservice.BuildWebRoot(h.service)
+	webroot, err := h.service.BuildWebRoot()
 	if err != nil {
 		return nil, err
 	}

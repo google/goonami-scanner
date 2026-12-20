@@ -61,15 +61,14 @@ func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkSer
 	result := []*netservice.NetworkService{service}
 
 	// The fingerprinting was already performed, probably by a port scanner.
-	if netservice.HasTLS(service) {
+	if service.HasTLS() {
 		return result, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, m.config.TimeoutPerRequest())
 	defer cancel()
 
-	pb := service.Proto()
-	authority, err := netendpoint.ToURIAuthority(pb.GetNetworkEndpoint())
+	authority, err := netendpoint.ToURIAuthority(service.Endpoint())
 	if err != nil {
 		return nil, err
 	}
@@ -86,9 +85,7 @@ func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkSer
 	defer tlsConn.Close()
 
 	log.DebugContextf(ctx, log.DebugLevelService, "service supports SSL")
-	version := tls.VersionName(tlsConn.ConnectionState().Version)
-	tlsversions := append(pb.GetSupportedSslVersions(), version)
-	pb.SetSupportedSslVersions(tlsversions)
+	service.AddSupportedSSLVersion(tls.VersionName(tlsConn.ConnectionState().Version))
 	return result, nil
 }
 

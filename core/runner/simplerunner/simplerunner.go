@@ -32,10 +32,8 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"golang.org/x/sync/errgroup"
-	"google.golang.org/protobuf/proto"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -303,7 +301,7 @@ func runConcurrent[E any](ctx context.Context, concurrency int, services []*nets
 		}
 
 		group.Go(func() error {
-			serviceCpy := netservice.FromProto(proto.Clone(service.Proto()).(*nspb.NetworkService))
+			serviceCpy := service.Clone()
 			res, err := processSvc(grpctx, serviceCpy)
 			if err != nil {
 				return err

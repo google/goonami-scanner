@@ -551,9 +551,9 @@ func TestDetect(t *testing.T) {
 			} else {
 				srv := httptest.NewServer(tc.handler)
 				defer srv.Close()
-				service = serviceFromServer(t, srv)
+				pb := serviceFromServer(t, srv).Proto()
 				if tc.appRoot != "" {
-					service.Proto().SetServiceContext(
+					pb.SetServiceContext(
 						nspb.ServiceContext_builder{
 							WebServiceContext: nspb.WebServiceContext_builder{
 								ApplicationRoot: tc.appRoot,
@@ -562,8 +562,9 @@ func TestDetect(t *testing.T) {
 					)
 				}
 				if tc.overrideURL != nil {
-					tc.overrideURL(service.Proto())
+					tc.overrideURL(pb)
 				}
+				service = netservice.FromProto(pb)
 			}
 
 			mod, err := New(t.Context(), config.Default())

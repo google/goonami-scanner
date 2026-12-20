@@ -90,7 +90,7 @@ func (r *HTTPActionRunner) runWithURI(ctx context.Context, service *netservice.N
 	name := action.GetName()
 	uri = env.Substitute(ctx, uri)
 	uri = strings.TrimPrefix(uri, "/")
-	webRoot, err := netservice.BuildWebRoot(service)
+	webRoot, err := service.BuildWebRoot()
 	if err != nil {
 		return fmt.Errorf("%w: %q: failed to build web root: %v", ErrActionFailed, name, err)
 	}

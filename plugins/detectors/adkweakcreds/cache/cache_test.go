@@ -377,7 +377,7 @@ func TestFindForService(t *testing.T) {
 					Content:          []byte(expectedHash),
 					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
 				}.Build()
-				netservice.AddCrawlResults(svc, []*wcpb.CrawlResult{crawlResult})
+				svc.AddCrawlResults([]*wcpb.CrawlResult{crawlResult})
 				return svc, func() {}
 			},
 			wantStrategy: []byte("strategy_crawled"),
@@ -410,7 +410,7 @@ func TestFindForService(t *testing.T) {
 					Content:          []byte(expectedHash),
 					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED,
 				}.Build()
-				netservice.AddCrawlResults(svc, []*wcpb.CrawlResult{crawlResult})
+				svc.AddCrawlResults([]*wcpb.CrawlResult{crawlResult})
 				return svc, func() {
 					ts.Close()
 					if serverHit {
@@ -448,7 +448,7 @@ func TestFindForService(t *testing.T) {
 					Content:          []byte("mismatch_hash"),
 					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
 				}.Build()
-				netservice.AddCrawlResults(svc, []*wcpb.CrawlResult{crawlResult})
+				svc.AddCrawlResults([]*wcpb.CrawlResult{crawlResult})
 				return svc, func() {
 					ts.Close()
 					if serverHit {

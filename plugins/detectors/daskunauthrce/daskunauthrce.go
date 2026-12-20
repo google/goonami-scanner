@@ -98,11 +98,14 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, err
 	}
 
-	if proto := service.Proto().GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
+	if service == nil {
+		return nil, netendpoint.ErrEndpointMissingAddress
+	}
+	if !service.IsTCP() {
 		return nil, nil
 	}
 
-	authority, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint())
+	authority, err := netendpoint.ToURIAuthority(service.Endpoint())
 	if err != nil {
 		return nil, err
 	}
@@ -121,11 +124,11 @@ func (m *Module) probeCommService(ctx context.Context, service *netservice.Netwo
 		return nil, err
 	}
 
-	useTLS := netservice.HasTLS(service)
+	useTLS := service.HasTLS()
 	timeout := m.config.TimeoutPerRequest()
 
 	var res *commResult
-	if netservice.IsWebService(service) {
+	if service.IsWebService() {
 		res, err = probeCommWebSocket(ctx, authority, useTLS, timeout, a, b)
 	} else {
 		res, err = probeCommTCP(ctx, authority, useTLS, timeout, a, b)

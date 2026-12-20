@@ -31,7 +31,6 @@ import (
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -92,7 +91,7 @@ func sameIdentification(a, b *engine.IdentificationResult) bool {
 func buildIdentifiedServices(ctx context.Context, service *netservice.NetworkService, identifications []*rootResult, crawlResults []*wcpb.CrawlResult) []*netservice.NetworkService {
 	if len(identifications) == 0 {
 		log.DebugContextf(ctx, log.DebugLevelService, "no matches found for service")
-		netservice.AddCrawlResults(service, crawlResults)
+		service.AddCrawlResults(crawlResults)
 		return []*netservice.NetworkService{service}
 	}
 
@@ -126,14 +125,14 @@ func serviceFromUnidentifiedCrawls(service *netservice.NetworkService, knownRoot
 		return nil
 	}
 
-	newService := netservice.FromProto(proto.CloneOf(service.Proto()))
-	netservice.AddCrawlResults(newService, unidentifiedCrawls)
+	newService := service.Clone()
+	newService.AddCrawlResults(unidentifiedCrawls)
 	return newService
 }
 
 // identityToNewService returns a copy of service populated with identification and crawl results.
 func identityToNewService(service *netservice.NetworkService, crawls []*wcpb.CrawlResult, idResult *engine.IdentificationResult, fullRoots []string) *netservice.NetworkService {
-	newService := netservice.FromProto(proto.CloneOf(service.Proto()))
+	newService := service.Clone()
 
 	var results []*wcpb.CrawlResult
 	for _, r := range crawls {
@@ -142,24 +141,8 @@ func identityToNewService(service *netservice.NetworkService, crawls []*wcpb.Cra
 			results = append(results, r)
 		}
 	}
-	netservice.AddCrawlResults(newService, results)
-
-	var versions []*spb.Version
-	for _, v := range idResult.Versions {
-		versions = append(versions, spb.Version_builder{
-			Type:              spb.Version_NORMAL,
-			FullVersionString: v,
-		}.Build())
-	}
-
-	wsc := newService.Proto().GetServiceContext().GetWebServiceContext()
-	wsc.SetSoftware(spb.Software_builder{Name: idResult.Software}.Build())
-	if len(versions) > 0 {
-		wsc.SetVersionSet(spb.VersionSet_builder{Versions: versions}.Build())
-	} else {
-		wsc.SetVersionSet(&spb.VersionSet{})
-	}
-	wsc.SetApplicationRoot(applicationRootPath(fullRoots[0]))
+	newService.AddCrawlResults(results)
+	newService.SetWebIdentity(idResult.Software, idResult.Versions, applicationRootPath(fullRoots[0]))
 
 	return newService
 }
@@ -167,7 +150,7 @@ func identityToNewService(service *netservice.NetworkService, crawls []*wcpb.Cra
 // If a network service is identified by distinct hostname and IP address, split it into two
 // services, one for each endpoint, then reconcile results afterwards.
 func splitServiceByEndpoint(service *netservice.NetworkService) []*netservice.NetworkService {
-	endpoint := service.Proto().GetNetworkEndpoint()
+	endpoint := service.Endpoint()
 	if !endpoint.HasHostname() || !endpoint.HasIpAddress() {
 		return []*netservice.NetworkService{service}
 	}
@@ -201,14 +184,14 @@ func splitServiceByEndpoint(service *netservice.NetworkService) []*netservice.Ne
 }
 
 func narrowEndpointService(service *netservice.NetworkService, epType npb.NetworkEndpoint_Type, hostname *npb.Hostname, ip *npb.IpAddress, port *npb.Port) *netservice.NetworkService {
-	narrowed := proto.CloneOf(service.Proto())
-	narrowed.SetNetworkEndpoint(npb.NetworkEndpoint_builder{
+	narrowed := service.Clone()
+	narrowed.SetEndpoint(npb.NetworkEndpoint_builder{
 		Type:      epType,
 		Hostname:  proto.CloneOf(hostname),
 		IpAddress: proto.CloneOf(ip),
 		Port:      proto.CloneOf(port),
 	}.Build())
-	return netservice.FromProto(narrowed)
+	return narrowed
 }
 
 func sameHostAndIP(hostname, ip string) bool {
@@ -259,8 +242,8 @@ func reconcileServices(baseService *netservice.NetworkService, services []*netse
 			reconciled = append(reconciled, s)
 			continue
 		}
-		reconciled[i].Proto().SetNetworkEndpoint(proto.CloneOf(baseService.Proto().GetNetworkEndpoint()))
-		netservice.AddCrawlResults(reconciled[i], s.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults())
+		reconciled[i].SetEndpoint(baseService.Endpoint())
+		reconciled[i].AddCrawlResults(s.CrawlResults())
 	}
 	return reconciled
 }

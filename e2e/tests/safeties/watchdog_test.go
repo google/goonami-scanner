@@ -73,10 +73,10 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				port := fleet.AddHTTPBodyTarpit()
 
 				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-					if !netservice.IsWebService(svc) {
+					if !svc.IsWebService() {
 						return nil, nil
 					}
-					webroot, err := netservice.BuildWebRoot(svc)
+					webroot, err := svc.BuildWebRoot()
 					if err != nil {
 						return nil, err
 					}
@@ -123,7 +123,7 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				port := fleet.AddTCPTarpit()
 
 				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-					addr, err := netendpoint.ToURIAuthority(svc.Proto().GetNetworkEndpoint())
+					addr, err := netendpoint.ToURIAuthority(svc.Endpoint())
 					if err != nil {
 						return nil, err
 					}
@@ -166,10 +166,10 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				port := fleet.AddHTTPInfiniteStream()
 
 				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-					if !netservice.IsWebService(svc) {
+					if !svc.IsWebService() {
 						return nil, nil
 					}
-					webroot, err := netservice.BuildWebRoot(svc)
+					webroot, err := svc.BuildWebRoot()
 					if err != nil {
 						return nil, err
 					}
@@ -216,7 +216,7 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				port := fleet.AddTCPInfiniteStream()
 
 				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-					addr, err := netendpoint.ToURIAuthority(svc.Proto().GetNetworkEndpoint())
+					addr, err := netendpoint.ToURIAuthority(svc.Endpoint())
 					if err != nil {
 						return nil, err
 					}

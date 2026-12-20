@@ -182,22 +182,21 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, err
 	}
 
-	if netservice.IsWebService(service) {
+	if service == nil {
+		return nil, netendpoint.ErrEndpointMissingAddress
+	}
+	if service.IsWebService() || !service.IsTCP() {
 		return nil, nil
 	}
 
-	if proto := service.Proto().GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
-		return nil, nil
-	}
-
-	addr, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint())
+	addr, err := netendpoint.ToURIAuthority(service.Endpoint())
 	if err != nil {
 		return nil, err
 	}
 
 	client := &thriftClient{
 		addr:    addr,
-		useTLS:  netservice.HasTLS(service),
+		useTLS:  service.HasTLS(),
 		timeout: m.timeout,
 	}
 	metaMsg, vulnerable, err := client.probeTarget(ctx)

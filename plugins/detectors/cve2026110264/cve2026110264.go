@@ -175,11 +175,11 @@ func baseVulnerability() *vpb.Vulnerability {
 // and sending a zero-side-effect 32,768-quantifier Org-mode #+TODO: preview request.
 func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService) (*dpb.DetectionReportList, error) {
 	ctx = log.ContextForModuleAndService(ctx, m.Name(), service) // NOMUTANTS -- diagnostic logging context
-	if !netservice.IsWebService(service) {
+	if !service.IsWebService() {
 		return nil, nil
 	}
 
-	webRoot, err := netservice.BuildWebRoot(service)
+	webRoot, err := service.BuildWebRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, err // NOMUTANTS -- BuildWebRoot already validates the endpoint address.
 	}
 
-	rawAppRoot := service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot()
+	rawAppRoot := service.ApplicationRoot()
 	root, ok := validateTargetRoot(webRoot, rawAppRoot, opts)
 	if !ok {
 		return nil, nil

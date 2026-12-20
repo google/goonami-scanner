@@ -134,15 +134,14 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, err
 	}
 
-	if netservice.IsWebService(service) || netservice.HasTLS(service) {
+	if service == nil {
+		return nil, netendpoint.ErrEndpointMissingAddress
+	}
+	if service.IsWebService() || service.HasTLS() || !service.IsTCP() {
 		return nil, nil
 	}
 
-	if proto := service.Proto().GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
-		return nil, nil
-	}
-
-	addr, err := netendpoint.ToURIAuthority(service.Proto().GetNetworkEndpoint())
+	addr, err := netendpoint.ToURIAuthority(service.Endpoint())
 	if err != nil {
 		return nil, err
 	}

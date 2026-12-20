@@ -70,7 +70,7 @@ func (e *Environment) Clone() *Environment {
 func (e *Environment) InitializeFor(ctx context.Context, service *netservice.NetworkService) error {
 	e.Set(VarUtilTimestamp, fmt.Sprintf("%d", time.Now().UnixMilli()))
 
-	webRoot, err := netservice.BuildWebRoot(service)
+	webRoot, err := service.BuildWebRoot()
 	if err != nil {
 		return err
 	}
@@ -79,9 +79,9 @@ func (e *Environment) InitializeFor(ctx context.Context, service *netservice.Net
 	}
 
 	e.Set(VarNetServiceBaseURL, webRoot)
-	e.Set(VarNetServiceProtocol, strings.TrimSpace(service.Proto().GetTransportProtocol().String()))
+	e.Set(VarNetServiceProtocol, strings.TrimSpace(service.TransportProtocol().String()))
 
-	endpoint := service.Proto().GetNetworkEndpoint()
+	endpoint := service.Endpoint()
 	e.Set(VarNetServiceHostname, strings.TrimSpace(endpoint.GetHostname().GetName()))
 	e.Set(VarNetServicePort, fmt.Sprintf("%d", endpoint.GetPort().GetPortNumber()))
 	e.Set(VarNetServiceIP, strings.TrimSpace(endpoint.GetIpAddress().GetAddress()))

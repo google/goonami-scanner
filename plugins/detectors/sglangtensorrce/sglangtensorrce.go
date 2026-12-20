@@ -129,10 +129,10 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, err
 	}
 
-	if proto := service.Proto().GetTransportProtocol(); proto != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && proto != npb.TransportProtocol_TCP {
+	if !service.IsTCP() {
 		return nil, nil
 	}
-	if !netservice.IsWebService(service) {
+	if !service.IsWebService() {
 		return nil, nil
 	}
 
@@ -219,7 +219,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 }
 
 func buildWebRootURL(service *netservice.NetworkService, opts *goohttp.ClientOptions) (string, error) {
-	webRoot, err := netservice.BuildWebRoot(service)
+	webRoot, err := service.BuildWebRoot()
 	if err != nil {
 		return "", err
 	}
@@ -229,7 +229,7 @@ func buildWebRootURL(service *netservice.NetworkService, opts *goohttp.ClientOpt
 		return "", err
 	}
 
-	appRoot := strings.TrimSpace(service.Proto().GetServiceContext().GetWebServiceContext().GetApplicationRoot())
+	appRoot := strings.TrimSpace(service.ApplicationRoot())
 	if appRoot == "" { // NOMUTANTS -- fast-path avoids reparsing empty ApplicationRoot
 		return fallback, nil
 	}
@@ -493,7 +493,7 @@ func buildDetectionReport(service *netservice.NetworkService, endpointURL, model
 			dpb.DetectionReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
 					NetworkEndpoints: []*npb.NetworkEndpoint{
-						service.Proto().GetNetworkEndpoint(),
+						service.Endpoint(),
 					},
 				}.Build(),
 				NetworkService:     service.Proto(),

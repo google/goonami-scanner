@@ -146,15 +146,15 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, nil
 	}
 
-	endpoint := service.Proto().GetNetworkEndpoint()
+	endpoint := service.Endpoint()
 	port := endpoint.GetPort().GetPortNumber()
 	if port == 0 || port > 65535 {
 		return nil, nil
 	}
 
-	// Rely on fp/sslsupport (netservice.HasTLS) to pick TLS h2 vs cleartext h2c.
+	// Rely on fp/sslsupport (service.HasTLS) to pick TLS h2 vs cleartext h2c.
 	mode := transportH2C
-	if netservice.HasTLS(service) {
+	if service.HasTLS() {
 		mode = transportH2TLS
 	}
 	target, ok := buildProbeTarget(mode, opts.AllowedAuthorities, endpoint, port)
@@ -180,17 +180,13 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 
 func isSupportedService(service *netservice.NetworkService) bool {
 	// Allow UNSPECIFIED because ps/noop and ps/httpscan leave TransportProtocol unset.
-	tp := service.Proto().GetTransportProtocol()
-	if tp != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED && tp != npb.TransportProtocol_TCP {
-		return false
-	}
-	return netservice.IsWebService(service)
+	return service.IsTCP() && service.IsWebService()
 }
 
 func crawledCandidatePaths(service *netservice.NetworkService, baseURL *url.URL, opts *goohttp.ClientOptions, limit int) []string {
 	var paths []string
 	seen := map[string]bool{"/": true}
-	for _, cr := range service.Proto().GetServiceContext().GetWebServiceContext().GetCrawlResults() {
+	for _, cr := range service.CrawlResults() {
 		p, ok := extractSafeLocalPath(cr.GetCrawlTarget().GetUrl(), baseURL, opts)
 		if !ok || seen[p] || !hasStaticAssetExtension(p) {
 			continue

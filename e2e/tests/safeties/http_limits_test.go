@@ -128,10 +128,10 @@ func TestHTTPLimitSafeties(t *testing.T) {
 					detectErr   error
 				)
 				detector := newRogueFuncDetector("dt/test_retry_after", func(ctx context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-					if !netservice.IsWebService(svc) {
+					if !svc.IsWebService() {
 						return nil, nil
 					}
-					webroot, err := netservice.BuildWebRoot(svc)
+					webroot, err := svc.BuildWebRoot()
 					if err != nil {
 						return nil, err
 					}

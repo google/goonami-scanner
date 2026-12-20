@@ -21,7 +21,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
@@ -55,7 +54,7 @@ func New(ctx context.Context, config *config.Config) (module.Fingerprinter, erro
 // Fingerprint provides in-place enrichment of a network service through fingerprinting.
 func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error) {
 	result := []*netservice.NetworkService{service}
-	webroot, err := netservice.BuildWebRoot(service)
+	webroot, err := service.BuildWebRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +76,7 @@ func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkSer
 	defer resp.Body.Close()
 
 	log.DebugContextf(ctx, log.DebugLevelService, "web service found")
-	pb := service.Proto()
-	if !slices.Contains(pb.GetSupportedHttpMethods(), "GET") {
-		supported := append(pb.GetSupportedHttpMethods(), "GET")
-		pb.SetSupportedHttpMethods(supported)
-	}
+	service.AddSupportedHTTPMethod("GET")
 
 	return result, nil
 }

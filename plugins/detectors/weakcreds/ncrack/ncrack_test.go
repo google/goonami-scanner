@@ -614,6 +614,21 @@ func TestFingerprint(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("when_service_is_nil_returns_false", func(t *testing.T) {
+		fakeClient := fakencrack.New(&ncrackclient.OutputNormal{}, nil)
+		h, err := NewHandlerWithClient(fakeClient, "ftp")
+		if err != nil {
+			t.Fatalf("NewHandlerWithClient(\"ftp\") unexpected error: %v", err)
+		}
+		got, err := h.Fingerprint(t.Context(), nil)
+		if err != nil {
+			t.Fatalf("Fingerprint(nil) unexpected error: %v", err)
+		}
+		if got {
+			t.Errorf("Fingerprint(nil) = true, want false")
+		}
+	})
 }
 
 func TestTestCredential(t *testing.T) {
