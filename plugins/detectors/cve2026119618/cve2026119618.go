@@ -143,7 +143,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, nil
 	}
 
-	if _, err := netendpoint.ToURIAuthority(service.Endpoint()); err != nil {
+	if _, err := service.URIAuthority(); err != nil {
 		return nil, err
 	}
 
@@ -156,7 +156,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		}
 	}
 
-	target, ok := resolveEndpointTarget(service.Endpoint(), defaultPort)
+	target, ok := resolveServiceTarget(service, defaultPort)
 	if !ok {
 		return nil, nil
 	}

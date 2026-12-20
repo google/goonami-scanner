@@ -2469,7 +2469,7 @@ func TestBuildProbeTarget(t *testing.T) {
 		name        string
 		mode        transportMode
 		authorities []string
-		endpoint    *npb.NetworkEndpoint
+		hostname    string
 		port        uint32
 		want        probeTarget
 		wantOK      bool
@@ -2477,21 +2477,21 @@ func TestBuildProbeTarget(t *testing.T) {
 		{
 			name:     "when_authorities_empty_returns_false",
 			mode:     transportH2TLS,
-			endpoint: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true).Proto().GetNetworkEndpoint(),
+			hostname: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true).Hostname(),
 			port:     443,
 		},
 		{
 			name:        "when_primary_authority_missing_port_returns_false",
 			mode:        transportH2TLS,
 			authorities: []string{"edge.example.com"},
-			endpoint:    buildWebService("edge.example.com", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).Proto().GetNetworkEndpoint(),
+			hostname:    buildWebService("edge.example.com", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).Hostname(),
 			port:        443,
 		},
 		{
 			name:        "when_ip_only_endpoint_has_ipv6_zone_omits_sni",
 			mode:        transportH2TLS,
 			authorities: []string{"[fe80::1%eth0]:443"},
-			endpoint:    buildWebService("", "fe80::1%eth0", npb.AddressFamily_IPV6, 443, true).Proto().GetNetworkEndpoint(),
+			hostname:    buildWebService("", "fe80::1%eth0", npb.AddressFamily_IPV6, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,
@@ -2506,7 +2506,7 @@ func TestBuildProbeTarget(t *testing.T) {
 			name:        "when_hostname_is_ip_literal_omits_sni",
 			mode:        transportH2TLS,
 			authorities: []string{"10.0.0.5:443"},
-			endpoint:    buildWebService("10.0.0.5", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).Proto().GetNetworkEndpoint(),
+			hostname:    buildWebService("10.0.0.5", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,
@@ -2521,7 +2521,7 @@ func TestBuildProbeTarget(t *testing.T) {
 			name:        "when_hostname_and_ip_on_port_443_sets_sni_and_dials_ip",
 			mode:        transportH2TLS,
 			authorities: []string{"edge.example.com:443", "10.0.0.5:443"},
-			endpoint:    buildWebService("edge.example.com", "10.0.0.5", npb.AddressFamily_IPV4, 443, true).Proto().GetNetworkEndpoint(),
+			hostname:    buildWebService("edge.example.com", "10.0.0.5", npb.AddressFamily_IPV4, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,
@@ -2536,7 +2536,7 @@ func TestBuildProbeTarget(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, gotOK := buildProbeTarget(tc.mode, tc.authorities, tc.endpoint, tc.port)
+			got, gotOK := buildProbeTarget(tc.mode, tc.authorities, tc.hostname, tc.port)
 			if gotOK != tc.wantOK {
 				t.Fatalf("buildProbeTarget() ok = %t, want %t", gotOK, tc.wantOK)
 			}

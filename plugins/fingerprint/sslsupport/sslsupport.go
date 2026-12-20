@@ -26,7 +26,6 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
-	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
@@ -68,7 +67,7 @@ func (m *Module) Fingerprint(ctx context.Context, service *netservice.NetworkSer
 	ctx, cancel := context.WithTimeout(ctx, m.config.TimeoutPerRequest())
 	defer cancel()
 
-	authority, err := netendpoint.ToURIAuthority(service.Endpoint())
+	authority, err := service.URIAuthority()
 	if err != nil {
 		return nil, err
 	}

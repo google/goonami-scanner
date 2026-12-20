@@ -146,8 +146,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, nil
 	}
 
-	endpoint := service.Endpoint()
-	port := endpoint.GetPort().GetPortNumber()
+	port := service.Port()
 	if port == 0 || port > 65535 {
 		return nil, nil
 	}
@@ -157,7 +156,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	if service.HasTLS() {
 		mode = transportH2TLS
 	}
-	target, ok := buildProbeTarget(mode, opts.AllowedAuthorities, endpoint, port)
+	target, ok := buildProbeTarget(mode, opts.AllowedAuthorities, service.Hostname(), port)
 	if !ok {
 		return nil, nil
 	}

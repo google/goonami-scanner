@@ -132,11 +132,21 @@ func (t endpointTarget) authorityForMode(mode transportMode) string {
 	return t.authority
 }
 
+func resolveServiceTarget(service *netservice.NetworkService, defaultPort uint32) (endpointTarget, bool) {
+	if !service.HasEndpoint() {
+		return endpointTarget{}, false
+	}
+	return buildEndpointTarget(service.Hostname(), service.IPAddress(), service.Port(), defaultPort)
+}
+
 func resolveEndpointTarget(ep *npb.NetworkEndpoint, defaultPort uint32) (endpointTarget, bool) {
 	if ep == nil {
 		return endpointTarget{}, false
 	}
-	port := ep.GetPort().GetPortNumber()
+	return buildEndpointTarget(ep.GetHostname().GetName(), ep.GetIpAddress().GetAddress(), ep.GetPort().GetPortNumber(), defaultPort)
+}
+
+func buildEndpointTarget(rawHostname, rawIP string, port, defaultPort uint32) (endpointTarget, bool) {
 	if port == 0 {
 		if defaultPort == 0 {
 			return endpointTarget{}, false
@@ -145,8 +155,8 @@ func resolveEndpointTarget(ep *npb.NetworkEndpoint, defaultPort uint32) (endpoin
 	}
 	portStr := strconv.FormatUint(uint64(port), 10)
 
-	hostname := normalizeEndpointHost(ep.GetHostname().GetName())
-	ipAddr := stripHostBrackets(strings.TrimSpace(ep.GetIpAddress().GetAddress()))
+	hostname := normalizeEndpointHost(rawHostname)
+	ipAddr := stripHostBrackets(strings.TrimSpace(rawIP))
 	if hostname == "" && ipAddr == "" {
 		return endpointTarget{}, false
 	}
@@ -190,9 +200,8 @@ func extractCandidatePaths(service *netservice.NetworkService, maxCrawled int) [
 	}
 
 	servicePort := resolvedServicePort(service)
-	ep := service.Endpoint()
-	epHostname := normalizeEndpointHost(ep.GetHostname().GetName())
-	epIP := stripHostBrackets(strings.TrimSpace(ep.GetIpAddress().GetAddress()))
+	epHostname := normalizeEndpointHost(service.Hostname())
+	epIP := stripHostBrackets(strings.TrimSpace(service.IPAddress()))
 
 	addedCrawled := 0
 	for _, cr := range service.CrawlResults() {
@@ -227,7 +236,7 @@ func extractCandidatePaths(service *netservice.NetworkService, maxCrawled int) [
 }
 
 func resolvedServicePort(service *netservice.NetworkService) uint32 {
-	if port := service.Endpoint().GetPort().GetPortNumber(); port > 0 {
+	if port := service.Port(); port > 0 {
 		return port
 	}
 	if selectTransport(service) == transportH2TLS {

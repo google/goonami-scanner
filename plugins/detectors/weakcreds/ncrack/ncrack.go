@@ -30,7 +30,6 @@ import (
 	"github.com/google/goonami-scanner/common/credentialstore"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
-	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
@@ -323,7 +322,7 @@ func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkSe
 		return false, nil
 	}
 
-	if _, err := netendpoint.ToURIAuthority(service.Endpoint()); err != nil {
+	if _, err := service.URIAuthority(); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -362,7 +361,7 @@ func (h *Handler) TestCredentials(ctx context.Context, service *netservice.Netwo
 	if len(creds) == 0 {
 		return nil, nil
 	}
-	if _, err := netendpoint.ToURIAuthority(service.Endpoint()); err != nil {
+	if _, err := service.URIAuthority(); err != nil {
 		return nil, err
 	}
 

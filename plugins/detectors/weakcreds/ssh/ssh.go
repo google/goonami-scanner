@@ -161,7 +161,7 @@ func (h *Handler) Fingerprint(ctx context.Context, service *netservice.NetworkSe
 		return false, nil
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.Endpoint())
+	addr, err := service.URIAuthority()
 	if err != nil {
 		return false, err
 	}
@@ -188,7 +188,7 @@ func (h *Handler) TestCredential(ctx context.Context, service *netservice.Networ
 		return false, err
 	}
 
-	addr, err := netendpoint.ToURIAuthority(service.Endpoint())
+	addr, err := service.URIAuthority()
 	if err != nil {
 		return false, err
 	}

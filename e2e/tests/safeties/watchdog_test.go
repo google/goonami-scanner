@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"github.com/google/goonami-scanner/core/module"
-	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
@@ -123,7 +122,7 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				port := fleet.AddTCPTarpit()
 
 				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-					addr, err := netendpoint.ToURIAuthority(svc.Endpoint())
+					addr, err := svc.URIAuthority()
 					if err != nil {
 						return nil, err
 					}
@@ -216,7 +215,7 @@ func TestWatchdogCatchesRogueModules(t *testing.T) {
 				port := fleet.AddTCPInfiniteStream()
 
 				rogue := newRogueFuncDetector(moduleName, func(_ context.Context, svc *netservice.NetworkService) (*dpb.DetectionReportList, error) {
-					addr, err := netendpoint.ToURIAuthority(svc.Endpoint())
+					addr, err := svc.URIAuthority()
 					if err != nil {
 						return nil, err
 					}

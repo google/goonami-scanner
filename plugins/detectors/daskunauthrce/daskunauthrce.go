@@ -105,7 +105,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		return nil, nil
 	}
 
-	authority, err := netendpoint.ToURIAuthority(service.Endpoint())
+	authority, err := service.URIAuthority()
 	if err != nil {
 		return nil, err
 	}

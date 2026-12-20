@@ -113,6 +113,79 @@ func (s *NetworkService) SetEndpoint(endpoint *npb.NetworkEndpoint) {
 	s.proto.SetNetworkEndpoint(proto.CloneOf(endpoint))
 }
 
+// HasEndpoint reports whether the service has a NetworkEndpoint set.
+func (s *NetworkService) HasEndpoint() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.HasNetworkEndpoint()
+}
+
+// Hostname returns the service endpoint's hostname, or "" if unset or nil.
+func (s *NetworkService) Hostname() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetNetworkEndpoint().GetHostname().GetName()
+}
+
+// IPAddress returns the service endpoint's IP address string, or "" if unset or nil.
+func (s *NetworkService) IPAddress() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetNetworkEndpoint().GetIpAddress().GetAddress()
+}
+
+// Port returns the service endpoint's port number, or 0 if unset or nil.
+func (s *NetworkService) Port() uint32 {
+	if s == nil {
+		return 0
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetNetworkEndpoint().GetPort().GetPortNumber()
+}
+
+// Host returns the canonical host string for the service endpoint via netendpoint.ToHost.
+func (s *NetworkService) Host() (string, error) {
+	if s == nil {
+		return "", netendpoint.ErrEndpointMissingAddress
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.proto.HasNetworkEndpoint() {
+		return "", netendpoint.ErrEndpointMissingAddress
+	}
+	return netendpoint.ToHost(s.proto.GetNetworkEndpoint())
+}
+
+// URIAuthority returns the primary URI authority for the service endpoint via netendpoint.ToURIAuthority.
+func (s *NetworkService) URIAuthority() (string, error) {
+	if s == nil {
+		return "", netendpoint.ErrEndpointMissingAddress
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return netendpoint.ToURIAuthority(s.proto.GetNetworkEndpoint())
+}
+
+// URIAuthorities returns all URI authorities for the service endpoint via netendpoint.ToURIAuthorities.
+func (s *NetworkService) URIAuthorities() ([]string, error) {
+	if s == nil {
+		return nil, netendpoint.ErrEndpointMissingAddress
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return netendpoint.ToURIAuthorities(s.proto.GetNetworkEndpoint())
+}
+
 // ServiceName returns the discovered service name, or "" if the receiver is nil.
 func (s *NetworkService) ServiceName() string {
 	if s == nil {

@@ -705,6 +705,27 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 	if svc.Endpoint() != nil {
 		t.Errorf("(*NetworkService)(nil).Endpoint() = %v, want nil", svc.Endpoint())
 	}
+	if svc.HasEndpoint() {
+		t.Errorf("(*NetworkService)(nil).HasEndpoint() = true, want false")
+	}
+	if svc.Hostname() != "" {
+		t.Errorf("(*NetworkService)(nil).Hostname() = %q, want empty", svc.Hostname())
+	}
+	if svc.IPAddress() != "" {
+		t.Errorf("(*NetworkService)(nil).IPAddress() = %q, want empty", svc.IPAddress())
+	}
+	if svc.Port() != 0 {
+		t.Errorf("(*NetworkService)(nil).Port() = %d, want 0", svc.Port())
+	}
+	if _, err := svc.Host(); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+		t.Errorf("(*NetworkService)(nil).Host() error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
+	}
+	if _, err := svc.URIAuthority(); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+		t.Errorf("(*NetworkService)(nil).URIAuthority() error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
+	}
+	if _, err := svc.URIAuthorities(); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+		t.Errorf("(*NetworkService)(nil).URIAuthorities() error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
+	}
 	if svc.ServiceName() != "" {
 		t.Errorf("(*NetworkService)(nil).ServiceName() = %q, want empty", svc.ServiceName())
 	}
@@ -880,6 +901,33 @@ func TestAccessorsAndMutators(t *testing.T) {
 	if got := swSvc.SoftwareName(); got != "Redis" {
 		t.Errorf("SoftwareName() = %q, want Redis", got)
 	}
+	if swSvc.HasEndpoint() {
+		t.Errorf("HasEndpoint() = true on unset endpoint, want false")
+	}
+	if _, err := swSvc.Host(); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+		t.Errorf("Host() on unset endpoint error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
+	}
+
+	epSvc := FromProto(nspb.NetworkService_builder{
+		NetworkEndpoint: npb.NetworkEndpoint_builder{
+			Type:      npb.NetworkEndpoint_IP_HOSTNAME_PORT,
+			Hostname:  npb.Hostname_builder{Name: "app.example.com"}.Build(),
+			IpAddress: npb.IpAddress_builder{Address: "10.0.0.2", AddressFamily: npb.AddressFamily_IPV4}.Build(),
+			Port:      npb.Port_builder{PortNumber: 8443}.Build(),
+		}.Build(),
+	}.Build())
+	if !epSvc.HasEndpoint() || epSvc.Hostname() != "app.example.com" || epSvc.IPAddress() != "10.0.0.2" || epSvc.Port() != 8443 {
+		t.Errorf("endpoint helpers = (has=%t host=%q ip=%q port=%d), want (true app.example.com 10.0.0.2 8443)", epSvc.HasEndpoint(), epSvc.Hostname(), epSvc.IPAddress(), epSvc.Port())
+	}
+	if got, err := epSvc.Host(); err != nil || got != "10.0.0.2_app.example.com" {
+		t.Errorf("Host() = (%q, %v), want (10.0.0.2_app.example.com, nil)", got, err)
+	}
+	if got, err := epSvc.URIAuthority(); err != nil || got != "app.example.com:8443" {
+		t.Errorf("URIAuthority() = (%q, %v), want (app.example.com:8443, nil)", got, err)
+	}
+	if got, err := epSvc.URIAuthorities(); err != nil || cmp.Diff([]string{"app.example.com:8443", "10.0.0.2:8443"}, got) != "" {
+		t.Errorf("URIAuthorities() = (%v, %v), want [app.example.com:8443 10.0.0.2:8443]", got, err)
+	}
 
 	svc.SetWebIdentity("Nginx", nil, "/")
 	if len(svc.Proto().GetServiceContext().GetWebServiceContext().GetVersionSet().GetVersions()) != 0 {
@@ -947,6 +995,13 @@ func TestConcurrentAccess(t *testing.T) {
 				_ = svc.WebSoftwareName()
 				_ = svc.ApplicationRoot()
 				_ = svc.Endpoint()
+				_ = svc.HasEndpoint()
+				_ = svc.Hostname()
+				_ = svc.IPAddress()
+				_ = svc.Port()
+				_, _ = svc.Host()
+				_, _ = svc.URIAuthority()
+				_, _ = svc.URIAuthorities()
 				_, _ = svc.BuildWebRoot()
 				_, _ = svc.BuildAllWebRoots()
 				_ = svc.CrawlResults()

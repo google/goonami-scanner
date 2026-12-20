@@ -80,11 +80,9 @@ func (e *Environment) InitializeFor(ctx context.Context, service *netservice.Net
 
 	e.Set(VarNetServiceBaseURL, webRoot)
 	e.Set(VarNetServiceProtocol, strings.TrimSpace(service.TransportProtocol().String()))
-
-	endpoint := service.Endpoint()
-	e.Set(VarNetServiceHostname, strings.TrimSpace(endpoint.GetHostname().GetName()))
-	e.Set(VarNetServicePort, fmt.Sprintf("%d", endpoint.GetPort().GetPortNumber()))
-	e.Set(VarNetServiceIP, strings.TrimSpace(endpoint.GetIpAddress().GetAddress()))
+	e.Set(VarNetServiceHostname, strings.TrimSpace(service.Hostname()))
+	e.Set(VarNetServicePort, fmt.Sprintf("%d", service.Port()))
+	e.Set(VarNetServiceIP, strings.TrimSpace(service.IPAddress()))
 
 	if err := e.callbackServerInitialization(ctx); err != nil {
 		return err

@@ -19,7 +19,6 @@ package log
 import (
 	"context"
 
-	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
@@ -53,11 +52,9 @@ func ContextForModuleAndHost(ctx context.Context, name string, host string) cont
 // ContextForService returns a new context with the service information (host
 // and port) attached, clearing any prior host if the endpoint has no address.
 func ContextForService(ctx context.Context, service *netservice.NetworkService) context.Context {
-	ep := service.Endpoint()
-	host, _ := netendpoint.ToHost(ep)
+	host, _ := service.Host()
 	ctx = ContextForHost(ctx, host)
-	port := int(ep.GetPort().GetPortNumber())
-	return context.WithValue(ctx, serviceKey{}, port)
+	return context.WithValue(ctx, serviceKey{}, int(service.Port()))
 }
 
 // ContextForModuleAndService returns a new context with both the module name and the service

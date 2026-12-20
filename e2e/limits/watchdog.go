@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/google/goonami-scanner/core/module"
-	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/runner/simplerunner"
 
@@ -404,7 +403,7 @@ func formatServiceTarget(service *netservice.NetworkService) string {
 	if service == nil {
 		return "unknown"
 	}
-	if authority, err := netendpoint.ToURIAuthority(service.Endpoint()); err == nil && authority != "" {
+	if authority, err := service.URIAuthority(); err == nil && authority != "" {
 		return authority
 	}
 	return "unknown"

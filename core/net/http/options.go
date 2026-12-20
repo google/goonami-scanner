@@ -23,7 +23,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
@@ -85,12 +84,11 @@ func DefaultClientOptions() *ClientOptions {
 
 // LoadAuthorities loads the allowed authorities from the given network service.
 func (co *ClientOptions) LoadAuthorities(service *netservice.NetworkService) error {
-	ep := service.Endpoint()
-	if ep == nil {
+	if !service.HasEndpoint() {
 		return nil
 	}
 
-	auths, err := netendpoint.ToURIAuthorities(ep)
+	auths, err := service.URIAuthorities()
 	if err != nil {
 		return err
 	}
