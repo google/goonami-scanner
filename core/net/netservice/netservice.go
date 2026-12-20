@@ -24,19 +24,22 @@ import (
 	"sync"
 
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
+	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 // NetworkService wraps a Tsunami NetworkService proto for safe use across Goonami's pipeline.
 type NetworkService struct {
-	mu    sync.RWMutex
-	proto *nspb.NetworkService
+	mu       sync.RWMutex
+	proto    *nspb.NetworkService
+	findings []finding.Finding
 }
 
 // FromProto wraps a Tsunami NetworkService proto. It returns nil if service is nil.
@@ -88,7 +91,10 @@ func (s *NetworkService) Clone() *NetworkService {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return FromProto(proto.CloneOf(s.proto))
+	return &NetworkService{
+		proto:    proto.CloneOf(s.proto),
+		findings: cloneFindingsLocked(s.findings),
+	}
 }
 
 // Endpoint returns a deep copy of the service's NetworkEndpoint, or nil if unset or if the receiver is nil.
@@ -465,4 +471,36 @@ func (s *NetworkService) absoluteURI(uri string) (string, error) {
 	}
 
 	return base.ResolveReference(ref).String(), nil
+}
+
+// AddVulnerability records a cloned vulnerability finding on the service with its type and
+// current timestamp. Calling on a nil receiver or with a nil vulnerability is a no-op.
+func (s *NetworkService) AddVulnerability(vuln *vulnpb.Vulnerability, vulnType finding.VulnType) {
+	if s == nil || vuln == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.findings = append(s.findings, finding.New(vuln, vulnType))
+}
+
+// Vulnerabilities returns deep copies of all vulnerability findings recorded on the service.
+func (s *NetworkService) Vulnerabilities() []finding.Finding {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return cloneFindingsLocked(s.findings)
+}
+
+func cloneFindingsLocked(findings []finding.Finding) []finding.Finding {
+	if len(findings) == 0 {
+		return nil
+	}
+	cloned := make([]finding.Finding, len(findings))
+	for i, f := range findings {
+		cloned[i] = f.Clone()
+	}
+	return cloned
 }

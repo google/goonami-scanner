@@ -25,12 +25,14 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
+	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -765,6 +767,10 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 	if svc.WasCrawled("/index.html") {
 		t.Errorf("(*NetworkService)(nil).WasCrawled(...) = true, want false")
 	}
+	svc.AddVulnerability(vulnpb.Vulnerability_builder{Title: "vuln"}.Build(), finding.VulnTypeVerified)
+	if svc.Vulnerabilities() != nil {
+		t.Errorf("(*NetworkService)(nil).Vulnerabilities() = %v, want nil", svc.Vulnerabilities())
+	}
 }
 
 func TestCloneAndSetEndpoint(t *testing.T) {
@@ -1001,6 +1007,7 @@ func TestConcurrentAccess(t *testing.T) {
 						Port:     npb.Port_builder{PortNumber: 8080}.Build(),
 					}.Build())
 					svc.SetWebIdentity("app", []string{"1.0"}, "/app")
+					svc.AddVulnerability(vulnpb.Vulnerability_builder{Title: fmt.Sprintf("v-%d-%d", id, i)}.Build(), finding.VulnTypeVerified)
 					continue
 				}
 				_ = svc.Proto()
@@ -1025,9 +1032,81 @@ func TestConcurrentAccess(t *testing.T) {
 				_, _ = svc.BuildAllWebRoots()
 				_ = svc.CrawlResults()
 				_ = svc.WasCrawled("/nonexistent")
+				_ = svc.Vulnerabilities()
 				_ = svc.Clone()
 			}
 		}(g)
 	}
 	wg.Wait()
+}
+
+func TestAddAndGetVulnerabilities(t *testing.T) {
+	tests := []struct {
+		name     string
+		vuln     *vulnpb.Vulnerability
+		vulnType finding.VulnType
+		wantLen  int
+	}{
+		{
+			name:     "when_nil_vulnerability_is_ignored",
+			vuln:     nil,
+			vulnType: finding.VulnTypeVerified,
+			wantLen:  0,
+		},
+		{
+			name:     "when_verified_vulnerability_added_records_finding",
+			vuln:     vulnpb.Vulnerability_builder{Title: "RCE"}.Build(),
+			vulnType: finding.VulnTypeVerified,
+			wantLen:  1,
+		},
+		{
+			name:     "when_present_vulnerability_added_preserves_type",
+			vuln:     vulnpb.Vulnerability_builder{Title: "Outdated"}.Build(),
+			vulnType: finding.VulnTypePresent,
+			wantLen:  1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := FromProto(nspb.NetworkService_builder{ServiceName: "http"}.Build())
+			svc.AddVulnerability(tc.vuln, tc.vulnType)
+
+			got := svc.Vulnerabilities()
+			if len(got) != tc.wantLen {
+				t.Fatalf("len(Vulnerabilities()) = %d, want %d", len(got), tc.wantLen)
+			}
+			if tc.wantLen == 0 {
+				return
+			}
+
+			if got[0].Type != tc.vulnType {
+				t.Errorf("got[0].Type = %v, want %v", got[0].Type, tc.vulnType)
+			}
+			if diff := cmp.Diff(tc.vuln, got[0].Vulnerability, protocmp.Transform()); diff != "" {
+				t.Errorf("got[0].Vulnerability mismatch (-want +got):\n%s", diff)
+			}
+			if got[0].Timestamp.IsZero() {
+				t.Errorf("got[0].Timestamp is zero, want non-zero timestamp")
+			}
+
+			// Mutating caller input or returned copy must not alter stored findings.
+			tc.vuln.SetTitle("mutated-caller")
+			got[0].Vulnerability.SetTitle("mutated-returned")
+			after := svc.Vulnerabilities()
+			if after[0].Vulnerability.GetTitle() == "mutated-caller" || after[0].Vulnerability.GetTitle() == "mutated-returned" {
+				t.Errorf("stored finding was mutated via external reference: %q", after[0].Vulnerability.GetTitle())
+			}
+
+			// Clone must deep-copy findings independently.
+			cloned := svc.Clone()
+			cloned.AddVulnerability(vulnpb.Vulnerability_builder{Title: "extra"}.Build(), finding.VulnTypeSafe)
+			if len(svc.Vulnerabilities()) != 1 {
+				t.Errorf("mutating clone findings altered original: got %d, want 1", len(svc.Vulnerabilities()))
+			}
+			if len(cloned.Vulnerabilities()) != 2 {
+				t.Errorf("len(cloned.Vulnerabilities()) = %d, want 2", len(cloned.Vulnerabilities()))
+			}
+		})
+	}
 }
