@@ -36,10 +36,8 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/encoding/prototext"
-	"google.golang.org/protobuf/proto"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -95,7 +93,7 @@ func (d *TemplatedDetector) Validate() error {
 			}
 		}
 
-		if httpReq := action.GetHttpRequest(); httpReq != nil && httpReq.GetResponse() != nil {
+		if httpReq := action.GetHttpRequest(); httpReq.GetResponse() != nil {
 			if err := validateHTTPExpectations(name, httpReq.GetResponse()); err != nil {
 				return err
 			}
@@ -167,11 +165,11 @@ func (d *TemplatedDetector) Name() string {
 }
 
 // Advisories returns the vulnerability metadata defined by the templated plugin.
-func (d *TemplatedDetector) Advisories() []*vulnpb.Vulnerability {
+func (d *TemplatedDetector) Advisories() []*finding.Vulnerability {
 	if !d.proto.HasFinding() {
 		return nil
 	}
-	return []*vulnpb.Vulnerability{proto.CloneOf(d.proto.GetFinding())}
+	return []*finding.Vulnerability{finding.VulnerabilityFromProto(d.proto.GetFinding())}
 }
 
 // Detect performs the vulnerability detection.
@@ -207,9 +205,9 @@ func (d *TemplatedDetector) DetectWithVariables(ctx context.Context, service *ne
 		return err
 	}
 	if matched {
-		vuln := d.proto.GetFinding()
+		vuln := finding.VulnerabilityFromProto(d.proto.GetFinding())
 		if vuln == nil {
-			vuln = &vulnpb.Vulnerability{}
+			vuln = finding.NewVulnerability(finding.VulnerabilityOptions{})
 		}
 		service.AddVulnerability(vuln, finding.VulnTypeVerified)
 	}

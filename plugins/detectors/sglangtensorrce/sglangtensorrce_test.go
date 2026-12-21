@@ -49,7 +49,6 @@ import (
 	cbpb "github.com/google/goonami-scanner/tools/callbackserver/callbackserver_config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func newWebServiceForTest(t *testing.T, ts *httptest.Server) *netservice.NetworkService {
@@ -95,20 +94,13 @@ func setupConfigWithFakeTCS(t *testing.T, enabled, hasInteraction bool) (*config
 	return cfg, tcsmock
 }
 
-func wantVulnerability(endpointURL, modelPath string, tpSize int) *vpb.Vulnerability {
+func wantVulnerability(endpointURL, modelPath string, tpSize int) *finding.Vulnerability {
 	evidence := fmt.Sprintf(
 		"Verified unauthenticated SGLang deserialization RCE at %s (model_path=%q, tp_size=%d) via out-of-band HTTP callback.",
 		endpointURL, modelPath, tpSize,
 	)
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: "SGLang /update_weights_from_tensor out-of-band callback verification",
-			TextData: vpb.TextData_builder{
-				Text: evidence,
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail("SGLang /update_weights_from_tensor out-of-band callback verification", evidence)
 	return vuln
 }
 
@@ -124,7 +116,7 @@ func TestRegistrationAndAdvisories(t *testing.T) {
 	for _, d := range allDetectors {
 		if d.Name() == moduleName {
 			found = true
-			if diff := cmp.Diff([]*vpb.Vulnerability{baseVulnerability()}, d.Advisories(), protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(baseVulnerability()).ToProto(), finding.NewVulnerabilityList(d.Advisories()...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 		}
@@ -240,7 +232,7 @@ func TestDetect_VulnerableSglang_ReportsFinding(t *testing.T) {
 	}
 
 	wantVuln := wantVulnerability(ts.URL+"/update_weights_from_tensor", "/models/llama", 2)
-	if diff := cmp.Diff(wantVuln, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+	if diff := cmp.Diff(wantVuln.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 		t.Errorf("Detect() vulnerability mismatch (-want +got):\n%s", diff)
 	}
 
@@ -326,7 +318,7 @@ func TestDetect_TLSServer_ReportsFinding(t *testing.T) {
 		t.Fatalf("len(service.Vulnerabilities()) = %d, want 1", len(findings))
 	}
 	wantVuln := wantVulnerability(ts.URL+"/v1/update_weights_from_tensor", "/models/qwen", 1)
-	if diff := cmp.Diff(wantVuln, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+	if diff := cmp.Diff(wantVuln.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 		t.Errorf("Detect(TLS) vulnerability mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/tools/callbackserver"
 	"google.golang.org/protobuf/encoding/prototext"
 
@@ -67,7 +68,6 @@ import (
 	_ "github.com/google/goonami-scanner/plugins/detectors/weakcreds/ssh"
 
 	cbpb "github.com/google/goonami-scanner/tools/callbackserver/callbackserver_config_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 var (
@@ -264,9 +264,9 @@ func dumpAdvisories(ctx context.Context, logger log.Logger, advisoriesPath strin
 	return nil
 }
 
-func writeAdvisories(advisoriesPath string, advisories *vulnpb.VulnerabilityList) error {
+func writeAdvisories(advisoriesPath string, advisories *finding.VulnerabilityList) error {
 	options := prototext.MarshalOptions{Multiline: true}
-	textproto, err := options.Marshal(advisories)
+	textproto, err := options.Marshal(advisories.ToProto())
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrMarshalAdvisories, err)
 	}

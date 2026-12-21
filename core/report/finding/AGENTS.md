@@ -24,9 +24,9 @@ introducing circular dependencies between `netservice` and `report`.
     `VulnTypeFromDetectionStatus(dpb.DetectionStatus)` conversions at Tsunami
     proto boundaries.
 -   **`Finding` (`New`, `Clone`, `IsFinding`)**: Vulnerability record combining
-    a `*vulnpb.Vulnerability`, a `VulnType`, and a `time.Time` timestamp. `New`
-    clones the vulnerability proto and records the current timestamp, and
-    `Clone` deep-copies the underlying proto.
+    a `*Vulnerability`, a `VulnType`, and a `time.Time` timestamp. `New` clones
+    the vulnerability wrapper and records the current timestamp, and `Clone`
+    deep-copies the underlying vulnerability.
 
 ## Usage
 
@@ -34,11 +34,14 @@ introducing circular dependencies between `netservice` and `report`.
 import (
   "github.com/google/goonami-scanner/core/net/netservice"
   "github.com/google/goonami-scanner/core/report/finding"
-
-  vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
-func recordVerified(svc *netservice.NetworkService, v *vulnpb.Vulnerability) {
+func recordVerified(svc *netservice.NetworkService) {
+  v := finding.NewVulnerability(finding.VulnerabilityOptions{
+    MainID:   finding.ID{Publisher: "GOOGLE", Value: "EXAMPLE"},
+    Severity: finding.SeverityHigh,
+    Title:    "Example vulnerability",
+  })
   svc.AddVulnerability(v, finding.VulnTypeVerified)
 }
 ```

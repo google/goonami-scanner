@@ -45,7 +45,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -664,7 +663,7 @@ func newWebServiceForServer(t *testing.T, srv *httptest.Server, serviceName stri
 	return netservice.FromProto(builder.Build())
 }
 
-func wantVerifiedVulnerability(baseURL, projectPath, authMode string) *vpb.Vulnerability {
+func wantVerifiedVulnerability(baseURL, projectPath, authMode string) *finding.Vulnerability {
 	vuln := baseVulnerability()
 	detail := fmt.Sprintf(
 		"Verified GitLab CVE-2026-97229 Onigmo 32-bit quantifier length overflow on %s/%s/-/ci/lint (mode=%s): %s",
@@ -673,35 +672,28 @@ func wantVerifiedVulnerability(baseURL, projectPath, authMode string) *vpb.Vulne
 		authMode,
 		sanitizedVulnerableCILintError,
 	)
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: "Differential CI Lint Onigmo Regex Compilation Verification",
-			TextData: vpb.TextData_builder{
-				Text: detail,
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail("Differential CI Lint Onigmo Regex Compilation Verification", detail)
 	return vuln
 }
 
 func TestAllDetectorsRegistration(t *testing.T) {
-	wantAdvisory := []*vpb.Vulnerability{
-		vpb.Vulnerability_builder{
-			MainId: vpb.VulnerabilityId_builder{
+	wantAdvisory := []*finding.Vulnerability{
+		finding.NewVulnerability(finding.VulnerabilityOptions{
+			MainID: finding.ID{
 				Publisher: vulnReportPublisher,
 				Value:     vulnReportID,
-			}.Build(),
-			RelatedId: []*vpb.VulnerabilityId{
-				vpb.VulnerabilityId_builder{
+			},
+			RelatedIDs: []finding.ID{
+				{
 					Publisher: "CVE",
 					Value:     "CVE-2026-97229",
-				}.Build(),
+				},
 			},
-			Severity:       vpb.Severity_CRITICAL,
+			Severity:       finding.SeverityCritical,
 			Title:          vulnReportTitle,
 			Description:    vulnDescription,
 			Recommendation: vulnRecommendation,
-		}.Build(),
+		}),
 	}
 
 	tests := []struct {
@@ -732,13 +724,13 @@ func TestAllDetectorsRegistration(t *testing.T) {
 			}
 
 			got := found.Advisories()
-			if diff := cmp.Diff(wantAdvisory, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(wantAdvisory...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() diff (-want +got):\n%s", diff)
 			}
 
-			got[0].SetTitle("mutated")
-			if second := found.Advisories(); second[0].GetTitle() == "mutated" {
-				t.Errorf("Advisories()[0].GetTitle() = %q, want isolated clone %q", second[0].GetTitle(), vulnReportTitle)
+			got[0].AddTextDetail("k", "mutated")
+			if second := found.Advisories(); len(second[0].TextDetails()) != 0 {
+				t.Errorf("Advisories()[0].TextDetails() = %v, want isolated clone", second[0].TextDetails())
 			}
 		})
 	}
@@ -996,7 +988,7 @@ func TestDetect_ServiceFilteringAndRootSelection(t *testing.T) {
 			}
 			wantBaseURL := fmt.Sprintf("%s://%s%s", scheme, srv.Listener.Addr().String(), tc.subpathPrefix)
 			want := wantVerifiedVulnerability(wantBaseURL, "root/ci-app", "default_credentials")
-			if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Detect(%v) diff (-want +got):\n%s", svc, diff)
 			}
 		})
@@ -1302,7 +1294,7 @@ func TestDetect_DefaultCredentialsAndDifferentialCILint(t *testing.T) {
 			}
 			baseURL := "http://" + srv.Listener.Addr().String()
 			want := wantVerifiedVulnerability(baseURL, tc.wantProjectPath, "default_credentials")
-			if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Detect(%v) diff (-want +got):\n%s", svc, diff)
 			}
 		})
@@ -1566,7 +1558,7 @@ func TestDetect_SelfRegistrationAndCleanup(t *testing.T) {
 			}
 			baseURL := "http://" + srv.Listener.Addr().String()
 			want := wantVerifiedVulnerability(baseURL, "glcheck_11223344/glcheck-11223344", "self_registration")
-			if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Detect(%v) diff (-want +got):\n%s", svc, diff)
 			}
 		})
@@ -1768,7 +1760,7 @@ func TestDetect_NegativesEdgeCasesAndTokenVariants(t *testing.T) {
 			}
 			baseURL := "http://" + srv.Listener.Addr().String()
 			want := wantVerifiedVulnerability(baseURL, tc.wantProjectPath, "default_credentials")
-			if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Detect(%v) diff (-want +got):\n%s", svc, diff)
 			}
 		})
@@ -2484,7 +2476,7 @@ func TestDetect_PerRegistrationRandomPasswordAndSanitization(t *testing.T) {
 		if len(svc.Vulnerabilities()) != 1 {
 			t.Fatalf("Detect() findings = %d, want 1", len(svc.Vulnerabilities()))
 		}
-		detail := svc.Vulnerabilities()[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+		detail := svc.Vulnerabilities()[0].Vulnerability.TextDetails()[0].Text
 		if strings.ContainsAny(detail, "\r\n\x1b\x00") || !strings.HasSuffix(detail, "...") {
 			t.Errorf("sanitized detail = %q, want stripped control chars and '...' suffix", detail)
 		}

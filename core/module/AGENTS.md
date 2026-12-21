@@ -35,7 +35,7 @@ detectors.
     constructor callback signature accepted by the registry.
 -   **`VulnDetector` / `InitVulnDetectorFn`**: Interface for vulnerability
     detection modules exposing `Name()`,
-    `Advisories() []*vulnpb.Vulnerability`, and
+    `Advisories() []*finding.Vulnerability`, and
     `Detect(ctx, service) error` against a target
     `*netservice.NetworkService`. `InitVulnDetectorFn`
     (`func(context.Context, *config.Config) (VulnDetector, error)`) is the
@@ -79,8 +79,7 @@ import (
   "github.com/google/goonami-scanner/core/config"
   "github.com/google/goonami-scanner/core/module"
   "github.com/google/goonami-scanner/core/net/netservice"
-
-  vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
+  "github.com/google/goonami-scanner/core/report/finding"
 )
 
 type customDetector struct {
@@ -95,7 +94,7 @@ func NewDetector(
   }, nil
 }
 
-func (d *customDetector) Advisories() []*vulnpb.Vulnerability {
+func (d *customDetector) Advisories() []*finding.Vulnerability {
   return nil
 }
 

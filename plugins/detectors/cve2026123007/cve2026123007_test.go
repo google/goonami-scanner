@@ -52,7 +52,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -142,31 +141,31 @@ func TestAdvisories(t *testing.T) {
 		}
 
 		got := det.Advisories()
-		want := []*vpb.Vulnerability{
-			vpb.Vulnerability_builder{
-				MainId: vpb.VulnerabilityId_builder{
+		want := []*finding.Vulnerability{
+			finding.NewVulnerability(finding.VulnerabilityOptions{
+				MainID: finding.ID{
 					Publisher: "GOOGLE",
 					Value:     "CVE-2026-123007",
-				}.Build(),
-				RelatedId: []*vpb.VulnerabilityId{
-					vpb.VulnerabilityId_builder{
+				},
+				RelatedIDs: []finding.ID{
+					{
 						Publisher: "CVE",
 						Value:     "CVE-2026-123007",
-					}.Build(),
+					},
 				},
-				Severity:       vpb.Severity_CRITICAL,
+				Severity:       finding.SeverityCritical,
 				Title:          vulnReportTitle,
 				Description:    vulnDescription,
 				Recommendation: vulnRecommendation,
-			}.Build(),
+			}),
 		}
-		if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+		if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 			t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 		}
 
-		got[0].SetTitle("mutated_advisory_title")
-		if gotAfter := det.Advisories()[0].GetTitle(); gotAfter == "mutated_advisory_title" {
-			t.Errorf("Advisories()[0].GetTitle() = %q, want defensive clone unaffected by mutation", gotAfter)
+		got[0].AddTextDetail("k", "mutated_advisory_title")
+		if gotAfter := det.Advisories()[0].TextDetails(); len(gotAfter) != 0 {
+			t.Errorf("Advisories()[0].TextDetails() = %v, want defensive clone unaffected by mutation", gotAfter)
 		}
 	})
 }
@@ -869,7 +868,7 @@ func TestDetect_EndpointTargeting(t *testing.T) {
 				t.Errorf("Detect(%s) target = (dial=%q, sni=%q, auth=%q), want (%q, %q, %q)",
 					tc.name, gotDial, gotSNI, gotAuth, tc.wantDialAddr, tc.wantSNI, tc.wantAuthority)
 			}
-			detail := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+			detail := findings[0].Vulnerability.TextDetails()[0].Text
 			if !strings.Contains(detail, tc.wantDetailPart) {
 				t.Errorf("Detect(%s) additional detail = %q, want substring %q", tc.name, detail, tc.wantDetailPart)
 			}
@@ -1108,7 +1107,7 @@ func TestDetect_GreetingAndExclusions(t *testing.T) {
 				}
 			}
 			if tc.wantFinding {
-				detail := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+				detail := findings[0].Vulnerability.TextDetails()[0].Text
 				if !strings.Contains(detail, tc.wantDetailPart) {
 					t.Errorf("Detect(%s) additional detail = %q, want substring %q", tc.name, detail, tc.wantDetailPart)
 				}
@@ -1440,7 +1439,7 @@ func TestDetect_PathDiscoveryAndHeaderLimits(t *testing.T) {
 				}
 			}
 			if tc.wantFinding {
-				detail := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+				detail := findings[0].Vulnerability.TextDetails()[0].Text
 				if !strings.Contains(detail, tc.wantDetailPart) {
 					t.Errorf("Detect(%s) additional detail = %q, want substring %q", tc.name, detail, tc.wantDetailPart)
 				}
@@ -1728,21 +1727,17 @@ func TestDetect_FlowControlOracleAndRetry(t *testing.T) {
 			}
 
 			wantVuln := baseVulnerability()
-			wantVuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-				vpb.AdditionalDetail_builder{
-					Description: "Non-destructive NGINX HTTP/2 queued-frame Stream 0 WINDOW_UPDATE verification evidence",
-					TextData:    vpb.TextData_builder{Text: "placeholder"}.Build(),
-				}.Build(),
-			})
+			wantVuln.AddTextDetail("Non-destructive NGINX HTTP/2 queued-frame Stream 0 WINDOW_UPDATE verification evidence", "placeholder")
 
 			gotFinding := findings[0]
 			if gotFinding.Type != finding.VulnTypeVerified {
 				t.Errorf("Detect(%s) gotFinding.Type = %v, want %v", tc.name, gotFinding.Type, finding.VulnTypeVerified)
 			}
-			if diff := cmp.Diff(wantVuln, gotFinding.Vulnerability, protocmp.Transform(), protocmp.IgnoreFields(&vpb.TextData{}, "text")); diff != "" {
+			wantProto := wantVuln.Proto()
+			if diff := cmp.Diff(wantProto, gotFinding.Vulnerability.Proto(), protocmp.Transform(), protocmp.IgnoreFields(wantProto.GetAdditionalDetails()[0].GetTextData(), "text")); diff != "" {
 				t.Errorf("Detect(%s) vulnerability mismatch (-want +got):\n%s", tc.name, diff)
 			}
-			detail := gotFinding.Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+			detail := gotFinding.Vulnerability.TextDetails()[0].Text
 			if !strings.Contains(detail, tc.wantDetailPart) {
 				t.Errorf("Detect(%s) additional detail = %q, want substring %q", tc.name, detail, tc.wantDetailPart)
 			}

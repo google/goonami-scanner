@@ -569,8 +569,8 @@ func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 			if tc.wantDetails != nil {
 				var gotDetails []string
 				for _, f := range findings {
-					for _, ad := range f.Vulnerability.GetAdditionalDetails() {
-						gotDetails = append(gotDetails, ad.GetTextData().GetText())
+					for _, td := range f.Vulnerability.TextDetails() {
+						gotDetails = append(gotDetails, td.Text)
 					}
 				}
 				if diff := cmp.Diff(tc.wantDetails, gotDetails); diff != "" {
@@ -799,10 +799,10 @@ func TestEmbeddedDetectorsAdvisories(t *testing.T) {
 			if len(advisories) != 1 {
 				t.Fatalf("len(detector.Advisories()) = %d, want 1", len(advisories))
 			}
-			if advisories[0].GetTitle() == "" {
+			if advisories[0].Title() == "" {
 				t.Errorf("advisory for %q has empty title", plugin.GetInfo().GetName())
 			}
-			if advisories[0].GetMainId().GetValue() == "" {
+			if advisories[0].MainID().Value == "" {
 				t.Errorf("advisory for %q has empty main_id value", plugin.GetInfo().GetName())
 			}
 		})

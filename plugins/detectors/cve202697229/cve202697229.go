@@ -42,8 +42,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/net/html"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -147,27 +145,27 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns the vulnerability advisory reported by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: vulnReportPublisher,
 			Value:     vulnReportID,
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "CVE",
 				Value:     "CVE-2026-97229",
-			}.Build(),
+			},
 		},
-		Severity:       vpb.Severity_CRITICAL,
+		Severity:       finding.SeverityCritical,
 		Title:          vulnReportTitle,
 		Description:    vulnDescription,
 		Recommendation: vulnRecommendation,
-	}.Build()
+	})
 }
 
 type detectionEvidence struct {
@@ -1065,7 +1063,7 @@ func sanitizeErrorDetail(raw string) string {
 	return truncateWithEllipsis(strings.TrimSpace(b.String()), maxErrorDetailLength)
 }
 
-func buildVulnerability(baseURL string, evidence *detectionEvidence) *vpb.Vulnerability {
+func buildVulnerability(baseURL string, evidence *detectionEvidence) *finding.Vulnerability {
 	vuln := baseVulnerability()
 	detail := fmt.Sprintf(
 		"Verified GitLab CVE-2026-97229 Onigmo 32-bit quantifier length overflow on %s/%s/-/ci/lint (mode=%s): %s",
@@ -1074,14 +1072,7 @@ func buildVulnerability(baseURL string, evidence *detectionEvidence) *vpb.Vulner
 		evidence.authMode,
 		sanitizeErrorDetail(evidence.errorDetail),
 	)
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: "Differential CI Lint Onigmo Regex Compilation Verification",
-			TextData: vpb.TextData_builder{
-				Text: detail,
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail("Differential CI Lint Onigmo Regex Compilation Verification", detail)
 
 	return vuln
 }

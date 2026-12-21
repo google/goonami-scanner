@@ -276,7 +276,7 @@ func (s *ScanResults) ToProto() *srpb.ScanResults {
 			scanFindings = append(scanFindings, srpb.ScanFinding_builder{
 				TargetInfo:     proto.CloneOf(s.targetInfo),
 				NetworkService: withTargetIP(d.Service().Proto(), targetIP),
-				Vulnerability:  d.Vulnerability(),
+				Vulnerability:  d.Vulnerability().Proto(),
 			}.Build())
 		}
 	}

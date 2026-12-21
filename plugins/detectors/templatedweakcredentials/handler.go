@@ -27,9 +27,9 @@ import (
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 // Handler implements bruteforce.Handler for a templated weak credential plugin.
@@ -111,8 +111,8 @@ func (h *Handler) TestCredential(ctx context.Context, service *netservice.Networ
 }
 
 // Vulnerability returns the finding metadata defined by the templated plugin.
-func (h *Handler) Vulnerability() *vpb.Vulnerability {
-	return h.proto.GetFinding()
+func (h *Handler) Vulnerability() *finding.Vulnerability {
+	return finding.VulnerabilityFromProto(h.proto.GetFinding())
 }
 
 func (h *Handler) isPasswordOnly() bool {

@@ -29,7 +29,7 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
+	"github.com/google/goonami-scanner/core/report/finding"
 )
 
 const (
@@ -54,17 +54,17 @@ func DefaultCredentials() []bruteforce.Credential {
 }
 
 // BaseVulnerability returns the base vulnerability metadata for weak PostgreSQL credentials.
-func BaseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func BaseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "WEAK_CREDENTIALS_FOR_POSTGRESQL",
-		}.Build(),
-		Severity:       vpb.Severity_CRITICAL,
+		},
+		Severity:       finding.SeverityCritical,
 		Title:          "Weak 'postgresql' service credential",
 		Description:    "Well known or weak credentials are detected for 'postgresql' service.",
 		Recommendation: "Change the password of all affected users to a strong one.",
-	}.Build()
+	})
 }
 
 // Handler implements bruteforce.Handler and bruteforce.Worker for PostgreSQL services.
@@ -104,7 +104,7 @@ func (h *Handler) Name() string {
 }
 
 // Vulnerability returns the base vulnerability metadata reported when weak credentials are found.
-func (h *Handler) Vulnerability() *vpb.Vulnerability {
+func (h *Handler) Vulnerability() *finding.Vulnerability {
 	return BaseVulnerability()
 }
 

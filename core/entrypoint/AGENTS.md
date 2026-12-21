@@ -29,7 +29,7 @@ constructing and running an `Entrypoint`.
     directory where scan artifacts are stored (`Config.ArtifactsDirectory()`).
 -   **`Advisories(ctx, logger)`**: Initializes all registered vulnerability
     detectors using default configuration and returns the combined list of
-    supported advisories (`*vulnpb.VulnerabilityList`), optionally installing
+    supported advisories (`*finding.VulnerabilityList`), optionally installing
     `logger` before module initialization.
 
 ## Usage

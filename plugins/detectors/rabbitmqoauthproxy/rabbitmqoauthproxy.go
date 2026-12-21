@@ -54,8 +54,6 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -162,23 +160,23 @@ func (m *Module) getClient() (goohttp.Client, error) {
 }
 
 // Advisories returns the vulnerability advisory detected by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "GHSA-cfvg-5q96-8mhm",
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "GHSA",
 				Value:     "GHSA-cfvg-5q96-8mhm",
-			}.Build(),
+			},
 		},
-		Severity: vpb.Severity_CRITICAL,
+		Severity: finding.SeverityCritical,
 		Title:    "RabbitMQ Management Plugin OAuth2 Token Proxy Authentication Bypass (GHSA-cfvg-5q96-8mhm)",
 		Description: "The RabbitMQ Management Plugin exposes an unauthenticated OAuth2 token proxy " +
 			"endpoint (/js/oidc-oauth/token-endpoint/:id) that omits caller authorization and " +
@@ -192,7 +190,7 @@ func baseVulnerability() *vpb.Vulnerability {
 			"the OAuth2 token proxy endpoint strictly to authorization_code and refresh_token grant " +
 			"types. As an immediate workaround, remove management.oauth_client_secret or restrict " +
 			"network access to the RabbitMQ Management HTTP listener.",
-	}.Build()
+	})
 }
 
 // Detect probes web services for unauthenticated OAuth2 token minting via the RabbitMQ
@@ -1030,7 +1028,7 @@ func formatSanitizedTags(tags []string) string {
 	return "[" + strings.Join(formatted, ", ") + "]"
 }
 
-func buildVulnerability(ev *mintedTokenEvidence) *vpb.Vulnerability {
+func buildVulnerability(ev *mintedTokenEvidence) *finding.Vulnerability {
 	detail := fmt.Sprintf(
 		`Unauthenticated OAuth2 client_credentials token minted via %s (bootstrap %s, `+
 			`resource_server_id="%s", oauth_client_id="%s", jws_alg="%s", subject="%s"`,
@@ -1052,12 +1050,6 @@ func buildVulnerability(ev *mintedTokenEvidence) *vpb.Vulnerability {
 	}
 
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			TextData: vpb.TextData_builder{
-				Text: detail,
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail("", detail)
 	return vuln
 }

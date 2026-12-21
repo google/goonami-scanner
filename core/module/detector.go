@@ -21,8 +21,7 @@ import (
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
+	"github.com/google/goonami-scanner/core/report/finding"
 )
 
 // VulnDetector is a module that can detect vulnerabilities.
@@ -31,7 +30,7 @@ type VulnDetector interface {
 	Name() string
 
 	// Advisories returns the vulnerability metadata for all detections supported by this module.
-	Advisories() []*vulnpb.Vulnerability
+	Advisories() []*finding.Vulnerability
 
 	// Detect checks for vulnerabilities on service and records findings via service.AddVulnerability.
 	Detect(ctx context.Context, service *netservice.NetworkService) error

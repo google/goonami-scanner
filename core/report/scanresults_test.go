@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
@@ -29,7 +30,6 @@ import (
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -84,7 +84,7 @@ func TestScanResultsRoundTrip(t *testing.T) {
 	dur := 3 * time.Second
 	ep := testEndpoint("example.com", 8080)
 	svc := testService("example.com", 8080, "http")
-	vuln := vulnpb.Vulnerability_builder{Title: "Exposed Admin"}.Build()
+	vuln := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Exposed Admin"}).Proto()
 	targetInfo := rpb.TargetInfo_builder{
 		NetworkEndpoints: []*npb.NetworkEndpoint{ep},
 	}.Build()
@@ -101,7 +101,7 @@ func TestScanResultsRoundTrip(t *testing.T) {
 		NetworkService:     svc.Proto(),
 		DetectionTimestamp: timestamppb.New(start),
 		DetectionStatus:    dpb.DetectionStatus_SAFE,
-		Vulnerability:      vulnpb.Vulnerability_builder{Title: "Safe"}.Build(),
+		Vulnerability:      finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Safe"}).Proto(),
 	}.Build())
 
 	results := NewScanResults(ScanResultsOptions{
@@ -188,10 +188,10 @@ func TestScanResultsNilReceiver(t *testing.T) {
 }
 
 func TestScanResultsToProtoTargetIPBackfill(t *testing.T) {
-	vuln := vulnpb.Vulnerability_builder{
-		MainId: vulnpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+	vuln := finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{Publisher: "FAKE", Value: "Vuln1"},
 		Title:  "Fake Vulnerability 1",
-	}.Build()
+	})
 
 	ipv4 := func(addr string) *npb.IpAddress {
 		return npb.IpAddress_builder{
@@ -392,7 +392,7 @@ func TestScanResultsToProtoTargetIPBackfill(t *testing.T) {
 			det := DetectionFromProto(dpb.DetectionReport_builder{
 				DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
 				NetworkService:  tc.detectionService,
-				Vulnerability:   vuln,
+				Vulnerability:   vuln.Proto(),
 			}.Build())
 			results := NewScanResults(ScanResultsOptions{
 				Status:      ScanStatusSucceeded,

@@ -63,7 +63,7 @@ primary web root.
     report whether the resolved `uri` appears in the service's crawl results.
 -   **`AddVulnerability` and `Vulnerabilities`**:
     `(*NetworkService).AddVulnerability(vuln, vulnType)` clones non-nil
-    `*vulnpb.Vulnerability` payloads into a `finding.Finding` with
+    `*finding.Vulnerability` payloads into a `finding.Finding` with
     `finding.VulnType` and the current timestamp under the write lock, and
     `(*NetworkService).Vulnerabilities()` returns cloned `[]finding.Finding`
     snapshots.

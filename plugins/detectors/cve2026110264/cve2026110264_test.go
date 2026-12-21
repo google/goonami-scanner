@@ -40,7 +40,6 @@ import (
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -60,8 +59,8 @@ func TestNew(t *testing.T) {
 	if got := len(mod.Advisories()); got != 1 {
 		t.Fatalf("len(mod.Advisories()) = %d, want 1", got)
 	}
-	if got := mod.Advisories()[0].GetMainId().GetValue(); got != "CVE-2026-110264" {
-		t.Errorf("Advisories()[0].MainId.Value = %q, want %q", got, "CVE-2026-110264")
+	if got := mod.Advisories()[0].MainID().Value; got != "CVE-2026-110264" {
+		t.Errorf("Advisories()[0].MainID.Value = %q, want %q", got, "CVE-2026-110264")
 	}
 
 	detectors, err := module.AllDetectors(t.Context(), cfg)
@@ -598,16 +597,16 @@ func TestDetect(t *testing.T) {
 			if got.Type != finding.VulnTypeVerified {
 				t.Errorf("finding.Type = %v, want %v", got.Type, finding.VulnTypeVerified)
 			}
-			details := got.Vulnerability.GetAdditionalDetails()
-			if len(details) != 1 || !strings.Contains(details[0].GetTextData().GetText(), "/-/preview/") {
-				t.Errorf("AdditionalDetails = %v, want 1 entry containing preview URL", details)
+			details := got.Vulnerability.TextDetails()
+			if len(details) != 1 || !strings.Contains(details[0].Text, "/-/preview/") {
+				t.Errorf("TextDetails = %v, want 1 entry containing preview URL", details)
 			}
-			wantVuln := baseVulnerability()
+			wantProto := baseVulnerability().Proto()
 			if diff := cmp.Diff(
-				wantVuln,
-				got.Vulnerability,
+				wantProto,
+				got.Vulnerability.Proto(),
 				protocmp.Transform(),
-				protocmp.IgnoreFields(&vpb.Vulnerability{}, "additional_details"),
+				protocmp.IgnoreFields(wantProto, "additional_details"),
 			); diff != "" {
 				t.Errorf("Vulnerability diff (-want +got):\n%s", diff)
 			}

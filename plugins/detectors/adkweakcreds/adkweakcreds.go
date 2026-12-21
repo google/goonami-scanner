@@ -34,8 +34,6 @@ import (
 	"github.com/google/goonami-scanner/plugins/detectors/adkweakcreds/cache"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/genai"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -80,8 +78,8 @@ func New(ctx context.Context, config *config.Config) (module.VulnDetector, error
 }
 
 // Advisories returns the base vulnerability metadata reported by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
 // PluginTimeout returns the brute-force timeout configured in
@@ -91,17 +89,17 @@ func (m *Module) PluginTimeout() (time.Duration, bool) {
 	return m.coreConfig.ConfiguredBruteForceTimeout()
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
 		Title:          "Web-service with weak credentials",
-		Severity:       vpb.Severity_HIGH,
+		Severity:       finding.SeverityHigh,
 		Description:    "A web service with weak credentials has been detected. An attacker could guess these credentials and gain access to the service.",
 		Recommendation: "Use firewalling to restrict access to the service and use strong credentials and consider using multi-factor authentication.",
-		MainId: vpb.VulnerabilityId_builder{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "GENERIC_AGENTIC_WEAK_CREDENTIALS",
-		}.Build(),
-	}.Build()
+		},
+	})
 }
 
 // Detect performs the vulnerability detection process by interacting with the LLM agent and executing the brute-force strategy.
@@ -215,20 +213,14 @@ func (m *Module) assertStrategyQuality(ctx context.Context, service *netservice.
 }
 
 // buildVulnerability constructs the final vulnerability with the valid credentials.
-func buildVulnerability(f credentialFinding) (*vpb.Vulnerability, error) {
+func buildVulnerability(f credentialFinding) (*finding.Vulnerability, error) {
 	extraDetails, err := json.Marshal(f)
 	if err != nil {
 		return nil, err
 	}
 
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			TextData: vpb.TextData_builder{
-				Text: string(extraDetails),
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail("", string(extraDetails))
 
 	return vuln, nil
 }

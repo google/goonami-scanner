@@ -28,9 +28,8 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/core/runner/simplerunner"
-
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 // WatchdogViolationKind classifies why the live scan watchdog aborted a scan.
@@ -387,7 +386,7 @@ type trackedDetector struct {
 	tracker *inFlightTracker
 }
 
-func (d *trackedDetector) Advisories() []*vulnpb.Vulnerability {
+func (d *trackedDetector) Advisories() []*finding.Vulnerability {
 	return d.VulnDetector.Advisories()
 }
 

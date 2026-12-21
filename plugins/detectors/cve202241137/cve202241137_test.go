@@ -43,7 +43,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func TestNew(t *testing.T) {
@@ -426,7 +425,7 @@ func TestDetect(t *testing.T) {
 					t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
 				}
 				want := buildVulnerability(vulnerableTreeMapMsg)
-				if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+				if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 					t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 				}
 				return
@@ -623,7 +622,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 					t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
 				}
 				want := buildVulnerability(vulnerableTreeMapMsg)
-				if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+				if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 					t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 				}
 				if !bytes.Contains(gotRequests[4], []byte("sample_tbl")) || !bytes.Contains(gotRequests[4], hive23NestedTreeMapExpr) {
@@ -1195,7 +1194,7 @@ func TestReadStringListReplyInvalidInputs(t *testing.T) {
 }
 
 func TestAdvisories(t *testing.T) {
-	want := []*vpb.Vulnerability{baseVulnerability()}
+	want := []*finding.Vulnerability{baseVulnerability()}
 
 	testCases := []struct {
 		name string
@@ -1213,14 +1212,14 @@ func TestAdvisories(t *testing.T) {
 			}
 
 			got := m.Advisories()
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 
 			if len(got) > 0 {
-				got[0].SetTitle("mutated title")
+				got[0].AddTextDetail("k", "mutated")
 				second := m.Advisories()
-				if second[0].GetTitle() == "mutated title" {
+				if len(second[0].TextDetails()) != 0 {
 					t.Errorf("Advisories() returned a mutable reference, expected an isolated clone")
 				}
 			}

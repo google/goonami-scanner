@@ -43,7 +43,6 @@ import (
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 var (
@@ -86,12 +85,12 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 			nil,
 			func(ctx context.Context, service *netservice.NetworkService) error {
 				addVuln := func(id string, vulnType finding.VulnType) {
-					service.AddVulnerability(vpb.Vulnerability_builder{
-						MainId: vpb.VulnerabilityId_builder{
+					service.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+						MainID: finding.ID{
 							Publisher: "GOOGLE",
 							Value:     id,
-						}.Build(),
-					}.Build(), vulnType)
+						},
+					}), vulnType)
 				}
 				addVuln("VERIFIED_VULN", finding.VulnTypeVerified)
 				addVuln("PRESENT_VULN", finding.VulnTypePresent)

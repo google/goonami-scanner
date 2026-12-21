@@ -36,8 +36,6 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -148,27 +146,27 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns the vulnerability metadata reported by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "APACHE_HIVE_METASTORE_CVE_2022_41137",
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "CVE",
 				Value:     "CVE-2022-41137",
-			}.Build(),
+			},
 		},
-		Severity:       vpb.Severity_CRITICAL,
+		Severity:       finding.SeverityCritical,
 		Title:          "Apache Hive Metastore Insecure Kryo Deserialization RCE (CVE-2022-41137)",
 		Description:    "The Apache Hive Metastore Thrift service is vulnerable to unauthenticated remote code execution via insecure Kryo deserialization in the get_partitions_by_expr RPC (CVE-2022-41137 / HIVE-26539). PartitionExpressionForMetastore.deserializeExpr deserializes caller-supplied expr bytes before checking whether the target database or table exists, allowing arbitrary gadget classes (such as java.util.TreeMap nested inside ExprNodeGenericFuncDesc.chidren at classCounter > 0) to be instantiated across Hive 2.x, 3.x, and unpatched or root-only-validated 4.x builds.",
 		Recommendation: "Apply depth-all Kryo class allowlist validation in SerializationUtilities$KryoWithHooks.getRegistration across all classCounter depths (blocking non-ExprNodeDesc and Map gadget classes at classCounter >= 0), and restrict network access to the Metastore Thrift port (9083) to trusted clients.",
-	}.Build()
+	})
 }
 
 // Detect probes the target network service for CVE-2022-41137.
@@ -532,15 +530,11 @@ func readStringListReply(r io.Reader, wantMethod string, wantSeqID uint32) ([]st
 	return items, nil
 }
 
-func buildVulnerability(metaExceptionMsg string) *vpb.Vulnerability {
+func buildVulnerability(metaExceptionMsg string) *finding.Vulnerability {
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: "Verified unvalidated Kryo deserialization via Thrift get_partitions_by_expr",
-			TextData: vpb.TextData_builder{
-				Text: fmt.Sprintf("Thrift get_partitions_by_expr deserialized nested non-ExprNodeDesc class java.util.TreeMap and returned MetaException: %q", metaExceptionMsg),
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail(
+		"Verified unvalidated Kryo deserialization via Thrift get_partitions_by_expr",
+		fmt.Sprintf("Thrift get_partitions_by_expr deserialized nested non-ExprNodeDesc class java.util.TreeMap and returned MetaException: %q", metaExceptionMsg),
+	)
 	return vuln
 }

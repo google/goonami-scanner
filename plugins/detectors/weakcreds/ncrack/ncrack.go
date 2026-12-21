@@ -31,9 +31,9 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -194,19 +194,19 @@ func ModuleNameForService(serviceName string) string {
 }
 
 // BaseVulnerability returns the base vulnerability metadata for weak credentials on serviceName.
-func BaseVulnerability(serviceName string) *vpb.Vulnerability {
+func BaseVulnerability(serviceName string) *finding.Vulnerability {
 	lower := strings.ToLower(strings.TrimSpace(serviceName))
 	upper := strings.ToUpper(strings.ReplaceAll(lower, " ", "_"))
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "WEAK_CREDENTIALS_FOR_" + upper,
-		}.Build(),
-		Severity:       vpb.Severity_CRITICAL,
+		},
+		Severity:       finding.SeverityCritical,
 		Title:          fmt.Sprintf("Weak '%s' service credential", lower),
 		Description:    fmt.Sprintf("Well known or weak credentials are detected for '%s' service.", lower),
 		Recommendation: "Change the password of all affected users to a strong one.",
-	}.Build()
+	})
 }
 
 // Handler implements bruteforce.BatchHandler and bruteforce.Worker for a single ncrack service.
@@ -301,7 +301,7 @@ func (h *Handler) Name() string {
 }
 
 // Vulnerability returns the base vulnerability metadata reported when weak credentials are found.
-func (h *Handler) Vulnerability() *vpb.Vulnerability {
+func (h *Handler) Vulnerability() *finding.Vulnerability {
 	return BaseVulnerability(h.spec.ServiceName)
 }
 

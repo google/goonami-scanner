@@ -20,8 +20,7 @@ import (
 	"context"
 
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
+	"github.com/google/goonami-scanner/core/report/finding"
 )
 
 // Handler defines the protocol-specific operations required by the generic
@@ -43,9 +42,9 @@ type Handler interface {
 
 	// Vulnerability returns the base vulnerability metadata to report when weak
 	// credentials are discovered. Must not return nil. The brute-force detector
-	// clones this message and populates AdditionalDetails with each discovered
-	// weak credential.
-	Vulnerability() *vpb.Vulnerability
+	// clones this value and populates TextDetails with each discovered weak
+	// credential.
+	Vulnerability() *finding.Vulnerability
 }
 
 // BatchHandler is an optional extension of Handler for brute-force backends

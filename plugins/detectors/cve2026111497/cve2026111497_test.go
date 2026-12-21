@@ -39,7 +39,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func useCompactProbeForTest(t *testing.T) {
@@ -128,8 +127,8 @@ func TestRegistrationAndAdvisories(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 	got := det.Advisories()
-	want := []*vpb.Vulnerability{baseVulnerability()}
-	if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+	want := []*finding.Vulnerability{baseVulnerability()}
+	if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 		t.Errorf("Advisories() diff (-want +got):\n%s", diff)
 	}
 
@@ -269,12 +268,12 @@ func TestDetect_VulnerableBrotliServerWithCanaryReflection_ReportsVulnerability(
 	if gotFinding.Type != finding.VulnTypeVerified {
 		t.Errorf("finding.Type = %v, want %v", gotFinding.Type, finding.VulnTypeVerified)
 	}
-	if gotFinding.Vulnerability.GetMainId().GetValue() != "CVE-2026-111497" {
-		t.Errorf("MainId.Value = %q, want %q", gotFinding.Vulnerability.GetMainId().GetValue(), "CVE-2026-111497")
+	if gotFinding.Vulnerability.MainID().Value != "CVE-2026-111497" {
+		t.Errorf("MainID.Value = %q, want %q", gotFinding.Vulnerability.MainID().Value, "CVE-2026-111497")
 	}
-	details := gotFinding.Vulnerability.GetAdditionalDetails()
-	if len(details) != 1 || details[0].GetTextData().GetText() == "" {
-		t.Errorf("AdditionalDetails = %v, want 1 non-empty detail", details)
+	details := gotFinding.Vulnerability.TextDetails()
+	if len(details) != 1 || details[0].Text == "" {
+		t.Errorf("TextDetails = %v, want 1 non-empty detail", details)
 	}
 	if got := totalReqs.Load(); got != 6 {
 		t.Errorf("totalReqs = %d, want 6 (Step 1..5 with 1 post-probe canary control pair)", got)

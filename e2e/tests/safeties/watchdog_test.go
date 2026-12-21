@@ -28,13 +28,13 @@ import (
 
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 type rogueFuncDetector struct {
@@ -49,7 +49,7 @@ func newRogueFuncDetector(name string, detect func(context.Context, *netservice.
 	}
 }
 
-func (d *rogueFuncDetector) Advisories() []*vulnpb.Vulnerability { return nil }
+func (d *rogueFuncDetector) Advisories() []*finding.Vulnerability { return nil }
 
 func (d *rogueFuncDetector) Detect(ctx context.Context, svc *netservice.NetworkService) error {
 	return d.detect(ctx, svc)

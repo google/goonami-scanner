@@ -38,7 +38,6 @@ import (
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -96,27 +95,27 @@ func TestNew(t *testing.T) {
 }
 
 func TestAdvisories(t *testing.T) {
-	want := []*vpb.Vulnerability{
-		vpb.Vulnerability_builder{
-			MainId: vpb.VulnerabilityId_builder{
+	want := []*finding.Vulnerability{
+		finding.NewVulnerability(finding.VulnerabilityOptions{
+			MainID: finding.ID{
 				Publisher: vulnReportPublisher,
 				Value:     vulnReportID,
-			}.Build(),
-			RelatedId: []*vpb.VulnerabilityId{
-				vpb.VulnerabilityId_builder{
+			},
+			RelatedIDs: []finding.ID{
+				{
 					Publisher: "CVE",
 					Value:     "CVE-2026-109618",
-				}.Build(),
-				vpb.VulnerabilityId_builder{
+				},
+				{
 					Publisher: "CVE",
 					Value:     "CVE-2026-109619",
-				}.Build(),
+				},
 			},
-			Severity:       vpb.Severity_CRITICAL,
+			Severity:       finding.SeverityCritical,
 			Title:          vulnReportTitle,
 			Description:    vulnDescription,
 			Recommendation: vulnRecommendation,
-		}.Build(),
+		}),
 	}
 
 	tests := []struct {
@@ -136,14 +135,14 @@ func TestAdvisories(t *testing.T) {
 			mod := m.(*Module)
 
 			got := mod.Advisories()
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 
 			if len(got) > 0 {
-				got[0].SetTitle("mutated title")
+				got[0].AddTextDetail("k", "mutated")
 				second := mod.Advisories()
-				if second[0].GetTitle() == "mutated title" {
+				if len(second[0].TextDetails()) != 0 {
 					t.Errorf("Advisories() returned a mutable reference, expected an isolated clone")
 				}
 			}
@@ -643,16 +642,16 @@ func TestDetect(t *testing.T) {
 					t.Errorf("gotFinding.Type = %v, want %v", gotFinding.Type, finding.VulnTypeVerified)
 				}
 				vuln := gotFinding.Vulnerability
-				if got := vuln.GetSeverity(); got != vpb.Severity_CRITICAL {
-					t.Errorf("vuln.GetSeverity() = %v, want %v", got, vpb.Severity_CRITICAL)
+				if got := vuln.Severity(); got != finding.SeverityCritical {
+					t.Errorf("vuln.Severity() = %v, want %v", got, finding.SeverityCritical)
 				}
-				if got := vuln.GetMainId().GetValue(); got != vulnReportID {
-					t.Errorf("vuln.GetMainId().GetValue() = %q, want %q", got, vulnReportID)
+				if got := vuln.MainID().Value; got != vulnReportID {
+					t.Errorf("vuln.MainID().Value = %q, want %q", got, vulnReportID)
 				}
 				wantDetail := "Vulnerable endpoint: " + wantEndpoint + "\nSession parameter: " + tc.wantSessionName + "\nMatched startup warning: " + tc.wantWarning
-				details := vuln.GetAdditionalDetails()
-				if len(details) != 1 || details[0].GetTextData().GetText() != wantDetail {
-					t.Errorf("AdditionalDetails = %v, want text %q", details, wantDetail)
+				details := vuln.TextDetails()
+				if len(details) != 1 || details[0].Text != wantDetail {
+					t.Errorf("TextDetails = %v, want text %q", details, wantDetail)
 				}
 				return
 			}

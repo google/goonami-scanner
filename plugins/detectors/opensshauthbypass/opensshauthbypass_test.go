@@ -42,7 +42,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const testOpenSSHBanner = "SSH-2.0-OpenSSH_9.9"
@@ -1078,20 +1077,20 @@ func TestDetect(t *testing.T) {
 					t.Errorf("gotFinding.Type = %v, want %v", gotFinding.Type, finding.VulnTypeVerified)
 				}
 				vuln := gotFinding.Vulnerability
-				if got := vuln.GetSeverity(); got != vpb.Severity_CRITICAL {
-					t.Errorf("vuln.GetSeverity() = %v, want %v", got, vpb.Severity_CRITICAL)
+				if got := vuln.Severity(); got != finding.SeverityCritical {
+					t.Errorf("vuln.Severity() = %v, want %v", got, finding.SeverityCritical)
 				}
-				if got := vuln.GetMainId().GetValue(); got != "OPENSSH_MUSL_PASSWORD_AUTH_BYPASS" {
-					t.Errorf("vuln.GetMainId().GetValue() = %q, want %q", got, "OPENSSH_MUSL_PASSWORD_AUTH_BYPASS")
+				if got := vuln.MainID().Value; got != "OPENSSH_MUSL_PASSWORD_AUTH_BYPASS" {
+					t.Errorf("vuln.MainID().Value = %q, want %q", got, "OPENSSH_MUSL_PASSWORD_AUTH_BYPASS")
 				}
-				relatedIDs := vuln.GetRelatedId()
-				if len(relatedIDs) != 1 || relatedIDs[0].GetPublisher() != "CVE" || relatedIDs[0].GetValue() != "CVE-2026-123158" {
-					t.Errorf("vuln.GetRelatedId() = %v, want [publisher:\"CVE\" value:\"CVE-2026-123158\"]", relatedIDs)
+				relatedIDs := vuln.RelatedIDs()
+				if len(relatedIDs) != 1 || relatedIDs[0].Publisher != "CVE" || relatedIDs[0].Value != "CVE-2026-123158" {
+					t.Errorf("vuln.RelatedIDs() = %v, want [{Publisher:\"CVE\", Value:\"CVE-2026-123158\"}]", relatedIDs)
 				}
 				wantText := fmt.Sprintf("Successfully authenticated as %q with distinct %d-byte passwords while rejecting <=256-byte passwords.", tc.wantUsername, probePasswordLen)
-				details := vuln.GetAdditionalDetails()
-				if len(details) != 1 || details[0].GetTextData().GetText() != wantText {
-					t.Errorf("AdditionalDetails = %v, want text %q", details, wantText)
+				details := vuln.TextDetails()
+				if len(details) != 1 || details[0].Text != wantText {
+					t.Errorf("TextDetails = %v, want text %q", details, wantText)
 				}
 				return
 			}
@@ -1104,23 +1103,23 @@ func TestDetect(t *testing.T) {
 }
 
 func TestAdvisories(t *testing.T) {
-	want := []*vpb.Vulnerability{
-		vpb.Vulnerability_builder{
-			MainId: vpb.VulnerabilityId_builder{
+	want := []*finding.Vulnerability{
+		finding.NewVulnerability(finding.VulnerabilityOptions{
+			MainID: finding.ID{
 				Publisher: "GOOGLE",
 				Value:     "OPENSSH_MUSL_PASSWORD_AUTH_BYPASS",
-			}.Build(),
-			RelatedId: []*vpb.VulnerabilityId{
-				vpb.VulnerabilityId_builder{
+			},
+			RelatedIDs: []finding.ID{
+				{
 					Publisher: "CVE",
 					Value:     "CVE-2026-123158",
-				}.Build(),
+				},
 			},
-			Severity:       vpb.Severity_CRITICAL,
+			Severity:       finding.SeverityCritical,
 			Title:          "OpenSSH Password Authentication Bypass on musl-based Systems",
 			Description:    "The OpenSSH server is vulnerable to a password authentication bypass when linked against musl libc. When authenticating an account whose shadow password field is '*' (such as the default root entry on Alpine Linux) and at least one other account on the system has a modular crypt password hash (such as SHA-512), supplying a password longer than 256 bytes causes musl's crypt() implementation to fail and return '*', matching the locked shadow entry and granting unauthorized access.",
 			Recommendation: "Upgrade OpenSSH to a patched version (such as openssh 9.9_p2-r1 or later on Alpine Linux), or disable password authentication (PasswordAuthentication no) in sshd_config.",
-		}.Build(),
+		}),
 	}
 
 	tests := []struct {
@@ -1140,14 +1139,14 @@ func TestAdvisories(t *testing.T) {
 			mod := m.(*Module)
 
 			got := mod.Advisories()
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 
 			if len(got) > 0 {
-				got[0].SetTitle("mutated title")
+				got[0].AddTextDetail("k", "mutated")
 				second := mod.Advisories()
-				if second[0].GetTitle() == "mutated title" {
+				if len(second[0].TextDetails()) != 0 {
 					t.Errorf("Advisories() returned a mutable reference, expected an isolated clone")
 				}
 			}

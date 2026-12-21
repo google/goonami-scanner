@@ -47,7 +47,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -136,32 +135,32 @@ func TestAdvisories(t *testing.T) {
 			}
 
 			got := det.Advisories()
-			want := []*vpb.Vulnerability{
-				vpb.Vulnerability_builder{
-					MainId: vpb.VulnerabilityId_builder{
+			want := []*finding.Vulnerability{
+				finding.NewVulnerability(finding.VulnerabilityOptions{
+					MainID: finding.ID{
 						Publisher: "GOOGLE",
 						Value:     "CVE-2026-119618",
-					}.Build(),
-					RelatedId: []*vpb.VulnerabilityId{
-						vpb.VulnerabilityId_builder{
+					},
+					RelatedIDs: []finding.ID{
+						{
 							Publisher: "CVE",
 							Value:     "CVE-2026-119618",
-						}.Build(),
+						},
 					},
-					Severity:       vpb.Severity_CRITICAL,
+					Severity:       finding.SeverityCritical,
 					Title:          vulnReportTitle,
 					Description:    vulnDescription,
 					Recommendation: vulnRecommendation,
-				}.Build(),
+				}),
 			}
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 
-			got[0].SetTitle(tc.mutateTitle)
+			got[0].AddTextDetail("k", tc.mutateTitle)
 			second := det.Advisories()
-			if second[0].GetTitle() == tc.mutateTitle {
-				t.Errorf("Advisories() returned shared mutable proto instead of defensive clone")
+			if len(second[0].TextDetails()) != 0 {
+				t.Errorf("Advisories() returned shared mutable state instead of defensive clone")
 			}
 		})
 	}
@@ -630,12 +629,7 @@ func TestDetectPositive(t *testing.T) {
 				tc.wantMode, tc.wantScheme, authority, tc.wantStream5Note,
 			)
 			wantVuln := baseVulnerability()
-			wantVuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-				vpb.AdditionalDetail_builder{
-					Description: "HTTP/2 assign_headers() causal-ablation verification evidence.",
-					TextData:    vpb.TextData_builder{Text: wantDetail}.Build(),
-				}.Build(),
-			})
+			wantVuln.AddTextDetail("HTTP/2 assign_headers() causal-ablation verification evidence.", wantDetail)
 
 			findings := wrapped.Vulnerabilities()
 			if len(findings) != 1 {
@@ -644,7 +638,7 @@ func TestDetectPositive(t *testing.T) {
 			if findings[0].Type != finding.VulnTypeVerified {
 				t.Errorf("finding.Type = %v, want %v", findings[0].Type, finding.VulnTypeVerified)
 			}
-			if diff := cmp.Diff(wantVuln, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(wantVuln.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Detect() vulnerability mismatch (-want +got):\n%s", diff)
 			}
 
@@ -1867,7 +1861,7 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 		if len(findings) != 1 {
 			t.Fatalf("len(Vulnerabilities) = %d, want 1", len(findings))
 		}
-		detail := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+		detail := findings[0].Vulnerability.TextDetails()[0].Text
 		if !strings.Contains(detail, "http://apache.example.test:8080/second?mode=1:") {
 			t.Errorf("AdditionalDetail = %q, want matched fallback path /second?mode=1", detail)
 		}

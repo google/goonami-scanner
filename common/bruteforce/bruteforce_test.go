@@ -30,6 +30,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -37,7 +38,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 type fakeHandler struct {
@@ -46,8 +46,8 @@ type fakeHandler struct {
 	newWorkerFn   func() Worker
 	testCredFn    func(ctx context.Context, service *netservice.NetworkService, cred Credential) (bool, error)
 	closeFn       func() error
-	vulnFn        func() *vpb.Vulnerability
-	vuln          *vpb.Vulnerability
+	vulnFn        func() *finding.Vulnerability
+	vuln          *finding.Vulnerability
 }
 
 func (h *fakeHandler) Name() string {
@@ -85,14 +85,14 @@ func (h *fakeHandler) Close() error {
 	return nil
 }
 
-func (h *fakeHandler) Vulnerability() *vpb.Vulnerability {
+func (h *fakeHandler) Vulnerability() *finding.Vulnerability {
 	if h.vulnFn != nil {
 		return h.vulnFn()
 	}
 	if h.vuln != nil {
 		return h.vuln
 	}
-	return &vpb.Vulnerability{}
+	return finding.NewVulnerability(finding.VulnerabilityOptions{})
 }
 
 func smallStore(users, passes []string) *credentialstore.CredentialStore {
@@ -118,8 +118,8 @@ func testService() *netservice.NetworkService {
 func additionalDetailTexts(service *netservice.NetworkService) []string {
 	var details []string
 	for _, f := range service.Vulnerabilities() {
-		for _, ad := range f.Vulnerability.GetAdditionalDetails() {
-			details = append(details, ad.GetTextData().GetText())
+		for _, td := range f.Vulnerability.TextDetails() {
+			details = append(details, td.Text)
 		}
 	}
 	return details
@@ -156,7 +156,7 @@ func TestNew(t *testing.T) {
 			name: "when_handler_vulnerability_is_nil_returns_error",
 			cfg:  config.Default(),
 			handler: &fakeHandler{
-				vulnFn: func() *vpb.Vulnerability { return nil },
+				vulnFn: func() *finding.Vulnerability { return nil },
 			},
 			wantErr: ErrVulnerabilityNil,
 		},
@@ -284,20 +284,20 @@ func TestNew_DoesNotMutateOriginalStore(t *testing.T) {
 }
 
 func TestDetector_Advisories(t *testing.T) {
-	baseVuln := vpb.Vulnerability_builder{
+	baseVuln := finding.NewVulnerability(finding.VulnerabilityOptions{
 		Title: "Weak Credentials Advisory",
-	}.Build()
+	})
 
 	tests := []struct {
 		name       string
 		nilHandler bool
-		want       []*vpb.Vulnerability
+		want       []*finding.Vulnerability
 		isClone    bool
 	}{
 		{
 			name:       "when_detector_initialized_returns_cloned_base_vulnerability",
 			nilHandler: false,
-			want:       []*vpb.Vulnerability{baseVuln},
+			want:       []*finding.Vulnerability{baseVuln},
 			isClone:    true,
 		},
 		{
@@ -326,14 +326,18 @@ func TestDetector_Advisories(t *testing.T) {
 			}
 
 			got := detector.Advisories()
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if tc.want == nil {
+				if got != nil {
+					t.Errorf("Advisories() = %v, want nil", got)
+				}
+			} else if diff := cmp.Diff(finding.NewVulnerabilityList(tc.want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 
 			if tc.isClone && len(got) > 0 {
-				got[0].SetTitle("mutated title")
+				got[0].AddTextDetail("k", "mutated")
 				second := detector.Advisories()
-				if second[0].GetTitle() == "mutated title" {
+				if len(second[0].TextDetails()) != 0 {
 					t.Errorf("Advisories() returned a mutable reference, expected an isolated clone")
 				}
 			}
@@ -360,9 +364,9 @@ func (w *notifyOnCloseWorker) Close() error {
 func TestDetector_Detect(t *testing.T) {
 	errUnexpected := errors.New("unexpected protocol failure")
 
-	baseVuln := vpb.Vulnerability_builder{
+	baseVuln := finding.NewVulnerability(finding.VulnerabilityOptions{
 		Title: "Weak Credentials",
-	}.Build()
+	})
 
 	var stopFirstWG sync.WaitGroup
 	stopFirstWG.Add(2)
@@ -721,7 +725,7 @@ func TestDetector_Detect(t *testing.T) {
 				t.Errorf("Detect() AdditionalDetails mismatch (-want +got):\n%s", diff)
 			}
 
-			if len(baseVuln.GetAdditionalDetails()) != 0 {
+			if len(baseVuln.TextDetails()) != 0 {
 				t.Errorf("baseVuln was mutated during Detect()")
 			}
 
@@ -1028,9 +1032,9 @@ func TestWorkerPool_DoneAndUserDone(t *testing.T) {
 	}
 }
 func TestDetector_Detect_BruteForceTimeout(t *testing.T) {
-	baseVuln := vpb.Vulnerability_builder{
+	baseVuln := finding.NewVulnerability(finding.VulnerabilityOptions{
 		Title: "Weak Credentials",
-	}.Build()
+	})
 
 	tests := []struct {
 		name          string
@@ -1156,9 +1160,9 @@ func (h *fakeBatchHandler) TestCredentials(ctx context.Context, service *netserv
 
 func TestDetector_Detect_BatchHandler(t *testing.T) {
 	errUnexpected := errors.New("unexpected batch error")
-	baseVuln := vpb.Vulnerability_builder{
+	baseVuln := finding.NewVulnerability(finding.VulnerabilityOptions{
 		Title: "Weak Credentials",
-	}.Build()
+	})
 
 	tests := []struct {
 		name                string
@@ -1364,9 +1368,9 @@ func TestDetector_PluginTimeout(t *testing.T) {
 				}.Build())
 			}
 			cfg := config.FromProto(cfgProto)
-			vuln := vpb.Vulnerability_builder{
+			vuln := finding.NewVulnerability(finding.VulnerabilityOptions{
 				Title: "Weak Credentials",
-			}.Build()
+			})
 			d, err := New(t.Context(), cfg, &fakeHandler{vuln: vuln}, &Options{
 				CredentialStore: smallStore([]string{"admin"}, []string{"123"}),
 			})

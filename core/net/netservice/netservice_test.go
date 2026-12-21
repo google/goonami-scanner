@@ -32,7 +32,6 @@ import (
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -767,7 +766,7 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 	if svc.WasCrawled("/index.html") {
 		t.Errorf("(*NetworkService)(nil).WasCrawled(...) = true, want false")
 	}
-	svc.AddVulnerability(vulnpb.Vulnerability_builder{Title: "vuln"}.Build(), finding.VulnTypeVerified)
+	svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{Title: "vuln"}), finding.VulnTypeVerified)
 	if svc.Vulnerabilities() != nil {
 		t.Errorf("(*NetworkService)(nil).Vulnerabilities() = %v, want nil", svc.Vulnerabilities())
 	}
@@ -1007,7 +1006,7 @@ func TestConcurrentAccess(t *testing.T) {
 						Port:     npb.Port_builder{PortNumber: 8080}.Build(),
 					}.Build())
 					svc.SetWebIdentity("app", []string{"1.0"}, "/app")
-					svc.AddVulnerability(vulnpb.Vulnerability_builder{Title: fmt.Sprintf("v-%d-%d", id, i)}.Build(), finding.VulnTypeVerified)
+					svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{Title: fmt.Sprintf("v-%d-%d", id, i)}), finding.VulnTypeVerified)
 					continue
 				}
 				_ = svc.Proto()
@@ -1043,7 +1042,7 @@ func TestConcurrentAccess(t *testing.T) {
 func TestAddAndGetVulnerabilities(t *testing.T) {
 	tests := []struct {
 		name     string
-		vuln     *vulnpb.Vulnerability
+		vuln     *finding.Vulnerability
 		vulnType finding.VulnType
 		wantLen  int
 	}{
@@ -1055,13 +1054,13 @@ func TestAddAndGetVulnerabilities(t *testing.T) {
 		},
 		{
 			name:     "when_verified_vulnerability_added_records_finding",
-			vuln:     vulnpb.Vulnerability_builder{Title: "RCE"}.Build(),
+			vuln:     finding.NewVulnerability(finding.VulnerabilityOptions{Title: "RCE"}),
 			vulnType: finding.VulnTypeVerified,
 			wantLen:  1,
 		},
 		{
 			name:     "when_present_vulnerability_added_preserves_type",
-			vuln:     vulnpb.Vulnerability_builder{Title: "Outdated"}.Build(),
+			vuln:     finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Outdated"}),
 			vulnType: finding.VulnTypePresent,
 			wantLen:  1,
 		},
@@ -1083,7 +1082,7 @@ func TestAddAndGetVulnerabilities(t *testing.T) {
 			if got[0].Type != tc.vulnType {
 				t.Errorf("got[0].Type = %v, want %v", got[0].Type, tc.vulnType)
 			}
-			if diff := cmp.Diff(tc.vuln, got[0].Vulnerability, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.vuln.Proto(), got[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("got[0].Vulnerability mismatch (-want +got):\n%s", diff)
 			}
 			if got[0].Timestamp.IsZero() {
@@ -1091,16 +1090,16 @@ func TestAddAndGetVulnerabilities(t *testing.T) {
 			}
 
 			// Mutating caller input or returned copy must not alter stored findings.
-			tc.vuln.SetTitle("mutated-caller")
-			got[0].Vulnerability.SetTitle("mutated-returned")
+			tc.vuln.AddTextDetail("k", "mutated-caller")
+			got[0].Vulnerability.AddTextDetail("k", "mutated-returned")
 			after := svc.Vulnerabilities()
-			if after[0].Vulnerability.GetTitle() == "mutated-caller" || after[0].Vulnerability.GetTitle() == "mutated-returned" {
-				t.Errorf("stored finding was mutated via external reference: %q", after[0].Vulnerability.GetTitle())
+			if len(after[0].Vulnerability.TextDetails()) != 0 {
+				t.Errorf("stored finding was mutated via external reference: %v", after[0].Vulnerability.TextDetails())
 			}
 
 			// Clone must deep-copy findings independently.
 			cloned := svc.Clone()
-			cloned.AddVulnerability(vulnpb.Vulnerability_builder{Title: "extra"}.Build(), finding.VulnTypeSafe)
+			cloned.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{Title: "extra"}), finding.VulnTypeSafe)
 			if len(svc.Vulnerabilities()) != 1 {
 				t.Errorf("mutating clone findings altered original: got %d, want 1", len(svc.Vulnerabilities()))
 			}

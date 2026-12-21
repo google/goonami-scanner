@@ -24,8 +24,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
-
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func TestDetectionAndServiceFindings(t *testing.T) {
@@ -37,8 +35,8 @@ func TestDetectionAndServiceFindings(t *testing.T) {
 		t.Errorf("DetectionFromProto(nil) != nil")
 	}
 
-	verifiedVuln := vulnpb.Vulnerability_builder{Title: "Verified RCE"}.Build()
-	safeVuln := vulnpb.Vulnerability_builder{Title: "Safe Check"}.Build()
+	verifiedVuln := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Verified RCE"})
+	safeVuln := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Safe Check"})
 	svc.AddVulnerability(verifiedVuln, finding.VulnTypeVerified)
 	svc.AddVulnerability(safeVuln, finding.VulnTypeSafe)
 
@@ -102,7 +100,7 @@ func TestDetectionListConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 			for i := range 20 {
 				svc := testService("example.com", uint32(8000+id), fmt.Sprintf("svc-%d-%d", id, i))
-				dl.Add(NewDetection(svc, vulnpb.Vulnerability_builder{Title: "v"}.Build(), finding.VulnTypeVerified))
+				dl.Add(NewDetection(svc, finding.NewVulnerability(finding.VulnerabilityOptions{Title: "v"}), finding.VulnTypeVerified))
 				_ = dl.Detections()
 				_ = dl.ToProto()
 			}

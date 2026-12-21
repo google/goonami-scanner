@@ -28,10 +28,9 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/core/runner"
 	"github.com/google/goonami-scanner/core/runner/simplerunner"
-
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 // Options are the parameters that control the behavior of the core engine of Goonami.
@@ -149,7 +148,7 @@ func (e *Entrypoint) Artifacts() string {
 // Advisories initializes all registered vulnerability detectors using the default configuration
 // and returns the combined list of advisories they support. If logger is non-nil, it replaces
 // the global logger before initializing detectors.
-func Advisories(ctx context.Context, logger log.Logger) (*vulnpb.VulnerabilityList, error) {
+func Advisories(ctx context.Context, logger log.Logger) (*finding.VulnerabilityList, error) {
 	ctx = log.ContextForModule(ctx, "entrypoint")
 	if logger != nil {
 		log.SetLogger(logger)
@@ -163,16 +162,10 @@ func Advisories(ctx context.Context, logger log.Logger) (*vulnpb.VulnerabilityLi
 	}
 
 	log.InfoContextf(ctx, "collecting advisories from %d vulnerability detectors", len(detectors))
-	var advisories []*vulnpb.Vulnerability
+	list := finding.NewVulnerabilityList()
 	for _, dt := range detectors {
-		for _, adv := range dt.Advisories() {
-			if adv != nil {
-				advisories = append(advisories, adv)
-			}
-		}
+		list.Add(dt.Advisories()...)
 	}
 
-	return vulnpb.VulnerabilityList_builder{
-		Vulnerabilities: advisories,
-	}.Build(), nil
+	return list, nil
 }

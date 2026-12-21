@@ -31,8 +31,6 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -99,27 +97,27 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns the base vulnerability metadata reported by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "OPENSSH_MUSL_PASSWORD_AUTH_BYPASS",
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "CVE",
 				Value:     "CVE-2026-123158",
-			}.Build(),
+			},
 		},
-		Severity:       vpb.Severity_CRITICAL,
+		Severity:       finding.SeverityCritical,
 		Title:          "OpenSSH Password Authentication Bypass on musl-based Systems",
 		Description:    "The OpenSSH server is vulnerable to a password authentication bypass when linked against musl libc. When authenticating an account whose shadow password field is '*' (such as the default root entry on Alpine Linux) and at least one other account on the system has a modular crypt password hash (such as SHA-512), supplying a password longer than 256 bytes causes musl's crypt() implementation to fail and return '*', matching the locked shadow entry and granting unauthorized access.",
 		Recommendation: "Upgrade OpenSSH to a patched version (such as openssh 9.9_p2-r1 or later on Alpine Linux), or disable password authentication (PasswordAuthentication no) in sshd_config.",
-	}.Build()
+	})
 }
 
 // Detect probes the target network service for the OpenSSH + musl crypt()
@@ -262,15 +260,11 @@ func (m *Module) tryPasswordWithRetry(ctx context.Context, state *serviceProbeSt
 	}
 }
 
-func buildVulnerability(verifiedUsername string) *vpb.Vulnerability {
+func buildVulnerability(verifiedUsername string) *finding.Vulnerability {
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: "Authentication bypass verified for locked account using >256-byte password",
-			TextData: vpb.TextData_builder{
-				Text: fmt.Sprintf("Successfully authenticated as %q with distinct %d-byte passwords while rejecting <=256-byte passwords.", verifiedUsername, probePasswordLen),
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail(
+		"Authentication bypass verified for locked account using >256-byte password",
+		fmt.Sprintf("Successfully authenticated as %q with distinct %d-byte passwords while rejecting <=256-byte passwords.", verifiedUsername, probePasswordLen),
+	)
 	return vuln
 }

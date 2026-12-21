@@ -27,7 +27,6 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func TestFakeDetectFnNoFindings(t *testing.T) {
@@ -66,14 +65,14 @@ func TestFakeVulnDetectorCountCalls(t *testing.T) {
 }
 
 func TestFakeVulnDetectorAdvisories(t *testing.T) {
-	wantAdv := []*vulnpb.Vulnerability{
-		vulnpb.Vulnerability_builder{Title: "vuln1"}.Build(),
+	wantAdv := []*finding.Vulnerability{
+		finding.NewVulnerability(finding.VulnerabilityOptions{Title: "vuln1"}),
 	}
 
 	tests := []struct {
 		name string
 		fake *FakeVulnDetector
-		want []*vulnpb.Vulnerability
+		want []*finding.Vulnerability
 	}{
 		{
 			name: "when_constructed_without_advisories_returns_nil",
@@ -90,7 +89,15 @@ func TestFakeVulnDetectorAdvisories(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := tc.fake.Advisories()
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			wantList := finding.NewVulnerabilityList(tc.want...)
+			gotList := finding.NewVulnerabilityList(got...)
+			if tc.want == nil {
+				if got != nil {
+					t.Errorf("Advisories() = %v, want nil", got)
+				}
+				return
+			}
+			if diff := cmp.Diff(wantList.ToProto(), gotList.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -98,12 +105,12 @@ func TestFakeVulnDetectorAdvisories(t *testing.T) {
 }
 
 func TestFakeVulnDetectorDetect(t *testing.T) {
-	wantVuln := vulnpb.Vulnerability_builder{Title: "test-vuln"}.Build()
+	wantVuln := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "test-vuln"})
 	tests := []struct {
 		name     string
 		detectFn FakeDetectFn
 		wantErr  error
-		want     *vulnpb.Vulnerability
+		want     *finding.Vulnerability
 	}{
 		{
 			name: "when_detection_succeeds_records_finding",
@@ -145,7 +152,7 @@ func TestFakeVulnDetectorDetect(t *testing.T) {
 			if len(findings) != 1 {
 				t.Fatalf("len(Vulnerabilities()) = %d, want 1", len(findings))
 			}
-			if diff := cmp.Diff(tc.want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 			}
 		})
@@ -202,14 +209,14 @@ func TestInitFakeVulnDetector(t *testing.T) {
 
 func TestInitFakeVulnDetectorWithAdvisories(t *testing.T) {
 	errInit := errors.New("init error")
-	wantAdv := []*vulnpb.Vulnerability{
-		vulnpb.Vulnerability_builder{Title: "vuln-adv"}.Build(),
+	wantAdv := []*finding.Vulnerability{
+		finding.NewVulnerability(finding.VulnerabilityOptions{Title: "vuln-adv"}),
 	}
 
 	testCases := []struct {
 		name     string
 		initErr  error
-		adv      []*vulnpb.Vulnerability
+		adv      []*finding.Vulnerability
 		wantErr  error
 		wantName string
 	}{
@@ -251,7 +258,7 @@ func TestInitFakeVulnDetectorWithAdvisories(t *testing.T) {
 			if fake.Name() != tc.wantName {
 				t.Errorf("detector name = %q, want %q", fake.Name(), tc.wantName)
 			}
-			if diff := cmp.Diff(tc.adv, fake.Advisories(), protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(tc.adv...).ToProto(), finding.NewVulnerabilityList(fake.Advisories()...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 		})

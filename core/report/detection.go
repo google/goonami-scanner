@@ -27,7 +27,6 @@ import (
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -47,7 +46,7 @@ func newDetectionFromSnapshot(snapshot *netservice.NetworkService, targetInfo *r
 }
 
 // NewDetection creates a Detection for a service finding with the current timestamp.
-func NewDetection(service *netservice.NetworkService, vulnerability *vulnpb.Vulnerability, vulnType finding.VulnType) *Detection {
+func NewDetection(service *netservice.NetworkService, vulnerability *finding.Vulnerability, vulnType finding.VulnType) *Detection {
 	snapshot := netservice.FromProto(service.Proto())
 	return newDetectionFromSnapshot(snapshot, snapshot.TargetInfo(), finding.New(vulnerability, vulnType))
 }
@@ -90,7 +89,7 @@ func DetectionFromProto(p *dpb.DetectionReport) *Detection {
 		targetInfo: targetInfo,
 		service:    netservice.FromProto(proto.CloneOf(p.GetNetworkService())),
 		finding: finding.Finding{
-			Vulnerability: proto.CloneOf(p.GetVulnerability()),
+			Vulnerability: finding.VulnerabilityFromProto(p.GetVulnerability()),
 			Type:          finding.VulnTypeFromDetectionStatus(p.GetDetectionStatus()),
 			Timestamp:     ts,
 		},
@@ -114,11 +113,11 @@ func (r *Detection) Service() *netservice.NetworkService {
 }
 
 // Vulnerability returns a clone of the vulnerability details in the detection.
-func (r *Detection) Vulnerability() *vulnpb.Vulnerability {
+func (r *Detection) Vulnerability() *finding.Vulnerability {
 	if r == nil {
 		return nil
 	}
-	return proto.CloneOf(r.finding.Vulnerability)
+	return r.finding.Vulnerability.Clone()
 }
 
 // Type returns the finding.VulnType classification of the detection.
@@ -159,7 +158,7 @@ func (r *Detection) ToProto() *dpb.DetectionReport {
 		NetworkService:     r.service.Proto(),
 		DetectionTimestamp: ts,
 		DetectionStatus:    finding.DetectionStatus(r.finding.Type),
-		Vulnerability:      proto.CloneOf(r.finding.Vulnerability),
+		Vulnerability:      r.finding.Vulnerability.Proto(),
 	}.Build()
 }
 

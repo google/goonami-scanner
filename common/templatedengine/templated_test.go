@@ -34,6 +34,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -41,7 +42,6 @@ import (
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func TestTNew(t *testing.T) {
@@ -745,22 +745,22 @@ func TestTemplatedDetector_DetectForPhase(t *testing.T) {
 }
 
 func TestTemplatedDetector_Advisories(t *testing.T) {
-	findingVuln := vulnpb.Vulnerability_builder{
+	findingVuln := finding.NewVulnerability(finding.VulnerabilityOptions{
 		Title: "Test Vulnerability",
-	}.Build()
+	})
 
 	tests := []struct {
 		name    string
 		proto   *tpb.TemplatedPlugin
-		want    []*vulnpb.Vulnerability
+		want    []*finding.Vulnerability
 		isClone bool
 	}{
 		{
 			name: "when_plugin_has_finding_returns_cloned_vulnerability",
 			proto: tpb.TemplatedPlugin_builder{
-				Finding: findingVuln,
+				Finding: findingVuln.Proto(),
 			}.Build(),
-			want:    []*vulnpb.Vulnerability{findingVuln},
+			want:    []*finding.Vulnerability{findingVuln},
 			isClone: true,
 		},
 		{
@@ -778,14 +778,18 @@ func TestTemplatedDetector_Advisories(t *testing.T) {
 			}
 
 			got := detector.Advisories()
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if tc.want == nil {
+				if got != nil {
+					t.Errorf("Advisories() = %v, want nil", got)
+				}
+			} else if diff := cmp.Diff(finding.NewVulnerabilityList(tc.want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 
 			if tc.isClone && len(got) > 0 {
-				got[0].SetTitle("mutated title")
+				got[0].AddTextDetail("k", "mutated")
 				second := detector.Advisories()
-				if second[0].GetTitle() == "mutated title" {
+				if len(second[0].TextDetails()) != 0 {
 					t.Errorf("Advisories() returned a mutable reference, expected an isolated clone")
 				}
 			}

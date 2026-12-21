@@ -36,7 +36,6 @@ import (
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func makeTestService(t *testing.T, serviceName string, port uint32, protocol npb.TransportProtocol) *nspb.NetworkService {
@@ -356,23 +355,23 @@ func TestHandlerCreationAndMetadata(t *testing.T) {
 			if vuln == nil {
 				t.Fatalf("Handler(%q).Vulnerability() = nil, want non-nil", tc.serviceName)
 			}
-			if got := vuln.GetMainId().GetPublisher(); got != "GOOGLE" {
-				t.Errorf("Handler(%q).Vulnerability().GetMainId().GetPublisher() = %q, want %q", tc.serviceName, got, "GOOGLE")
+			if got := vuln.MainID().Publisher; got != "GOOGLE" {
+				t.Errorf("Handler(%q).Vulnerability().MainID().Publisher = %q, want %q", tc.serviceName, got, "GOOGLE")
 			}
-			if got := vuln.GetMainId().GetValue(); got != tc.wantVulnID {
-				t.Errorf("Handler(%q).Vulnerability().GetMainId().GetValue() = %q, want %q", tc.serviceName, got, tc.wantVulnID)
+			if got := vuln.MainID().Value; got != tc.wantVulnID {
+				t.Errorf("Handler(%q).Vulnerability().MainID().Value = %q, want %q", tc.serviceName, got, tc.wantVulnID)
 			}
-			if got := vuln.GetSeverity(); got != vpb.Severity_CRITICAL {
-				t.Errorf("Handler(%q).Vulnerability().GetSeverity() = %v, want %v", tc.serviceName, got, vpb.Severity_CRITICAL)
+			if got := vuln.Severity(); got != finding.SeverityCritical {
+				t.Errorf("Handler(%q).Vulnerability().Severity() = %v, want %v", tc.serviceName, got, finding.SeverityCritical)
 			}
-			if got := vuln.GetTitle(); got != tc.wantTitle {
-				t.Errorf("Handler(%q).Vulnerability().GetTitle() = %q, want %q", tc.serviceName, got, tc.wantTitle)
+			if got := vuln.Title(); got != tc.wantTitle {
+				t.Errorf("Handler(%q).Vulnerability().Title() = %q, want %q", tc.serviceName, got, tc.wantTitle)
 			}
-			if got := vuln.GetDescription(); got != tc.wantDesc {
-				t.Errorf("Handler(%q).Vulnerability().GetDescription() = %q, want %q", tc.serviceName, got, tc.wantDesc)
+			if got := vuln.Description(); got != tc.wantDesc {
+				t.Errorf("Handler(%q).Vulnerability().Description() = %q, want %q", tc.serviceName, got, tc.wantDesc)
 			}
-			if got, want := vuln.GetRecommendation(), "Change the password of all affected users to a strong one."; got != want {
-				t.Errorf("Handler(%q).Vulnerability().GetRecommendation() = %q, want %q", tc.serviceName, got, want)
+			if got, want := vuln.Recommendation(), "Change the password of all affected users to a strong one."; got != want {
+				t.Errorf("Handler(%q).Vulnerability().Recommendation() = %q, want %q", tc.serviceName, got, want)
 			}
 		})
 	}
@@ -903,8 +902,8 @@ func TestDetectorDetect(t *testing.T) {
 				if f.Type != finding.VulnTypeVerified {
 					t.Errorf("finding Type = %v, want %v", f.Type, finding.VulnTypeVerified)
 				}
-				if gotID := f.Vulnerability.GetMainId().GetValue(); gotID != tc.wantVulnID {
-					t.Errorf("Vulnerability MainId.Value = %q, want %q", gotID, tc.wantVulnID)
+				if gotID := f.Vulnerability.MainID().Value; gotID != tc.wantVulnID {
+					t.Errorf("Vulnerability MainID.Value = %q, want %q", gotID, tc.wantVulnID)
 				}
 			}
 		})

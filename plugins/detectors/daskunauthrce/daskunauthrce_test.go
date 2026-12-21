@@ -46,7 +46,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func TestAllDetectorsRegistration(t *testing.T) {
@@ -139,17 +138,17 @@ func TestNew(t *testing.T) {
 }
 
 func TestAdvisories(t *testing.T) {
-	want := []*vpb.Vulnerability{
-		vpb.Vulnerability_builder{
-			MainId: vpb.VulnerabilityId_builder{
+	want := []*finding.Vulnerability{
+		finding.NewVulnerability(finding.VulnerabilityOptions{
+			MainID: finding.ID{
 				Publisher: vulnPublisher,
 				Value:     vulnID,
-			}.Build(),
-			Severity:       vpb.Severity_CRITICAL,
+			},
+			Severity:       finding.SeverityCritical,
 			Title:          vulnTitle,
 			Description:    vulnDescription,
 			Recommendation: vulnRecommendation,
-		}.Build(),
+		}),
 	}
 
 	tests := []struct {
@@ -168,13 +167,13 @@ func TestAdvisories(t *testing.T) {
 			}
 
 			got := detector.Advisories()
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 
-			got[0].SetTitle("mutated")
-			if second := detector.Advisories(); second[0].GetTitle() == "mutated" {
-				t.Errorf("Advisories()[0].GetTitle() = %q, want isolated clone %q", second[0].GetTitle(), vulnTitle)
+			got[0].AddTextDetail("k", "mutated")
+			if second := detector.Advisories(); len(second[0].TextDetails()) != 0 {
+				t.Errorf("Advisories()[0].TextDetails() = %v, want empty isolated clone", second[0].TextDetails())
 			}
 		})
 	}
@@ -356,10 +355,10 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 					operandB:    23456789,
 					computedSum: 35802467,
 				})
-				if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+				if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 					t.Errorf("Detect() vulnerability mismatch (-want +got):\n%s", diff)
 				}
-				if gotText := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText(); gotText != wantEvidence {
+				if gotText := findings[0].Vulnerability.TextDetails()[0].Text; gotText != wantEvidence {
 					t.Errorf("evidence text = %q, want %q", gotText, wantEvidence)
 				}
 			}
@@ -368,7 +367,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 			if gotFinding.Type != finding.VulnTypeVerified {
 				t.Errorf("finding.Type = %v, want %v", gotFinding.Type, finding.VulnTypeVerified)
 			}
-			gotEvidence := gotFinding.Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+			gotEvidence := gotFinding.Vulnerability.TextDetails()[0].Text
 			for _, sub := range tc.wantEvidenceSubstr {
 				if !strings.Contains(gotEvidence, sub) {
 					t.Errorf("evidence = %q, want substring %q", gotEvidence, sub)

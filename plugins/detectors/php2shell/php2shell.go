@@ -37,7 +37,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -139,31 +138,31 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns the base vulnerability metadata reported by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: vulnReportPublisher,
 			Value:     vulnReportID,
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "CVE",
 				Value:     "CVE-2026-109618",
-			}.Build(),
-			vpb.VulnerabilityId_builder{
+			},
+			{
 				Publisher: "CVE",
 				Value:     "CVE-2026-109619",
-			}.Build(),
+			},
 		},
-		Severity:       vpb.Severity_CRITICAL,
+		Severity:       finding.SeverityCritical,
 		Title:          vulnReportTitle,
 		Description:    vulnDescription,
 		Recommendation: vulnRecommendation,
-	}.Build()
+	})
 }
 
 type verificationResult struct {
@@ -614,19 +613,12 @@ func stripSessionQueryParam(targetURL string, sessionName string) string {
 	return u.String()
 }
 
-func buildVulnerability(res *verificationResult) *vpb.Vulnerability {
+func buildVulnerability(res *verificationResult) *finding.Vulnerability {
 	detailText := fmt.Sprintf(
 		"Vulnerable endpoint: %s\nSession parameter: %s\nMatched startup warning: %s",
 		res.targetURL, res.sessionName, res.matchedWarning)
 
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: additionalDetailDescription,
-			TextData: vpb.TextData_builder{
-				Text: detailText,
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail(additionalDetailDescription, detailText)
 	return vuln
 }

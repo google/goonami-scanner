@@ -24,8 +24,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
+	"github.com/google/goonami-scanner/core/report/finding"
 )
 
 // FakeDetectFn is the function that overrides the Detect() of the fake detector.
@@ -50,11 +49,11 @@ type FakeVulnDetector struct {
 	override   FakeDetectFn
 	mut        sync.Mutex
 	scanCalls  int
-	advisories []*vulnpb.Vulnerability
+	advisories []*finding.Vulnerability
 }
 
 // Advisories returns the advisories configured on the fake detector.
-func (m *FakeVulnDetector) Advisories() []*vulnpb.Vulnerability {
+func (m *FakeVulnDetector) Advisories() []*finding.Vulnerability {
 	return m.advisories
 }
 
@@ -83,7 +82,7 @@ func NewFakeVulnDetector(name string, override FakeDetectFn) *FakeVulnDetector {
 }
 
 // NewFakeVulnDetectorWithAdvisories creates a new FakeVulnDetector with the given advisories.
-func NewFakeVulnDetectorWithAdvisories(name string, advisories []*vulnpb.Vulnerability, override FakeDetectFn) *FakeVulnDetector {
+func NewFakeVulnDetectorWithAdvisories(name string, advisories []*finding.Vulnerability, override FakeDetectFn) *FakeVulnDetector {
 	return &FakeVulnDetector{
 		BaseModule: module.NewBaseModule(name),
 		override:   override,
@@ -105,7 +104,7 @@ func InitFakeVulnDetector(name string, err error, override FakeDetectFn) module.
 
 // InitFakeVulnDetectorWithAdvisories returns an init function for a FakeVulnDetector with the
 // given advisories. If err is provided, the init function immediately returns it.
-func InitFakeVulnDetectorWithAdvisories(name string, err error, advisories []*vulnpb.Vulnerability, override FakeDetectFn) module.InitVulnDetectorFn {
+func InitFakeVulnDetectorWithAdvisories(name string, err error, advisories []*finding.Vulnerability, override FakeDetectFn) module.InitVulnDetectorFn {
 	return func(ctx context.Context, c *config.Config) (module.VulnDetector, error) {
 		if err != nil {
 			return nil, err

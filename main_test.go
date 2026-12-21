@@ -31,12 +31,12 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	smpb "github.com/google/goonami-scanner/core/metrics/scan_metrics_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 var (
@@ -428,15 +428,15 @@ func TestValidateFlags(t *testing.T) {
 }
 
 func TestRunAdvisoriesFlag(t *testing.T) {
-	vuln1 := vulnpb.Vulnerability_builder{Title: "Advisory 1"}.Build()
-	vuln2 := vulnpb.Vulnerability_builder{Title: "Advisory 2"}.Build()
+	vuln1 := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Advisory 1"})
+	vuln2 := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Advisory 2"})
 	initErr := errors.New("detector initialization error")
 
 	tests := []struct {
 		name       string
 		setupReg   func()
 		advisories func(tempDir string) string
-		want       *vulnpb.VulnerabilityList
+		want       *finding.VulnerabilityList
 		wantErr    error
 	}{
 		{
@@ -448,15 +448,13 @@ func TestRunAdvisoriesFlag(t *testing.T) {
 				module.RegisterFingerprinter("fp1", func(ctx context.Context, config *config.Config) (module.Fingerprinter, error) {
 					return nil, errors.New("fingerprinter must not be initialized")
 				})
-				module.RegisterDetector("d1", fakemodule.InitFakeVulnDetectorWithAdvisories("d1", nil, []*vulnpb.Vulnerability{vuln1}, fakemodule.FakeDetectFnNoFindings))
-				module.RegisterDetector("d2", fakemodule.InitFakeVulnDetectorWithAdvisories("d2", nil, []*vulnpb.Vulnerability{vuln2}, fakemodule.FakeDetectFnNoFindings))
+				module.RegisterDetector("d1", fakemodule.InitFakeVulnDetectorWithAdvisories("d1", nil, []*finding.Vulnerability{vuln1}, fakemodule.FakeDetectFnNoFindings))
+				module.RegisterDetector("d2", fakemodule.InitFakeVulnDetectorWithAdvisories("d2", nil, []*finding.Vulnerability{vuln2}, fakemodule.FakeDetectFnNoFindings))
 			},
 			advisories: func(tempDir string) string {
 				return path.Join(tempDir, "advisories.textproto")
 			},
-			want: vulnpb.VulnerabilityList_builder{
-				Vulnerabilities: []*vulnpb.Vulnerability{vuln1, vuln2},
-			}.Build(),
+			want:    finding.NewVulnerabilityList(vuln1, vuln2),
 			wantErr: nil,
 		},
 		{
@@ -465,7 +463,7 @@ func TestRunAdvisoriesFlag(t *testing.T) {
 			advisories: func(tempDir string) string {
 				return path.Join(tempDir, "empty.textproto")
 			},
-			want:    &vulnpb.VulnerabilityList{},
+			want:    finding.NewVulnerabilityList(),
 			wantErr: nil,
 		},
 		{
@@ -519,12 +517,12 @@ func TestRunAdvisoriesFlag(t *testing.T) {
 				t.Fatalf("failed to read written advisories file: %v", err)
 			}
 
-			got := &vulnpb.VulnerabilityList{}
+			got := finding.NewVulnerabilityList().ToProto()
 			if err := prototext.Unmarshal(data, got); err != nil {
 				t.Fatalf("failed to unmarshal written advisories textproto: %v", err)
 			}
 
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want.ToProto(), got, protocmp.Transform()); diff != "" {
 				t.Errorf("written advisories diff (-want +got):\n%s", diff)
 			}
 		})

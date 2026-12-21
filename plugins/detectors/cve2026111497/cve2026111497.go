@@ -32,8 +32,6 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -160,23 +158,23 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns the vulnerability advisory detected by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "CVE-2026-111497",
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "CVE",
 				Value:     "CVE-2026-111497",
-			}.Build(),
+			},
 		},
-		Severity: vpb.Severity_CRITICAL,
+		Severity: finding.SeverityCritical,
 		Title:    "Google Brotli Decoder Out-of-Bounds Write Remote Code Execution (CVE-2026-111497)",
 		Description: "The target HTTP service automatically decompresses Brotli-encoded " +
 			"(Content-Encoding: br) request bodies using an unpatched version of the Google " +
@@ -189,7 +187,7 @@ func baseVulnerability() *vpb.Vulnerability {
 		Recommendation: "Upgrade the Brotli library (libbrotli / brotli package) to version " +
 			"1.0.10, 1.1.1, 1.2.1, or later, which narrows the maximum block-length prefix code " +
 			"range to 24 bits and clamps decoded block lengths to 1 << 24.",
-	}.Build()
+	})
 }
 
 // Detect probes the target web service for CVE-2026-111497 using a 5-step zero-side-effect
@@ -418,19 +416,16 @@ func isUnencodedRejectionStatus(code int) bool {
 	return isDecompressionFailureStatus(code) || code == http.StatusUnsupportedMediaType
 }
 
-func buildVulnerability(verifiedURL string) *vpb.Vulnerability {
+func buildVulnerability(verifiedURL string) *finding.Vulnerability {
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			TextData: vpb.TextData_builder{
-				Text: fmt.Sprintf(
-					"Verified CVE-2026-111497 on endpoint %s via differential Brotli Content-Encoding: br "+
-						"decompression of a 25-bit block_length_2 (1 << 25) stream.",
-					verifiedURL,
-				),
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail(
+		"",
+		fmt.Sprintf(
+			"Verified CVE-2026-111497 on endpoint %s via differential Brotli Content-Encoding: br "+
+				"decompression of a 25-bit block_length_2 (1 << 25) stream.",
+			verifiedURL,
+		),
+	)
 	return vuln
 }
 

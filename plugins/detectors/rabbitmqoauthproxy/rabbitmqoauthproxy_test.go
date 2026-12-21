@@ -60,7 +60,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 var fixedTestNow = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -156,8 +155,8 @@ func TestRegistrationAndAdvisories(t *testing.T) {
 	}
 	det.(*Module).nowFn = func() time.Time { return fixedTestNow }
 	got := det.Advisories()
-	want := []*vpb.Vulnerability{baseVulnerability()}
-	if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+	want := []*finding.Vulnerability{baseVulnerability()}
+	if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 		t.Errorf("Advisories() diff (-want +got):\n%s", diff)
 	}
 }
@@ -254,7 +253,7 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 		appRoot          string
 		handler          func(t *testing.T) (http.HandlerFunc, func(t *testing.T))
 		wantVulnerable   bool
-		wantVuln         func(baseURL string) *vpb.Vulnerability
+		wantVuln         func(baseURL string) *finding.Vulnerability
 		wantEvidence     func(baseURL string) *mintedTokenEvidence
 		wantTextContains []string
 	}{
@@ -301,7 +300,7 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 					}
 			},
 			wantVulnerable: true,
-			wantVuln: func(baseURL string) *vpb.Vulnerability {
+			wantVuln: func(baseURL string) *finding.Vulnerability {
 				detail := fmt.Sprintf(
 					`Unauthenticated OAuth2 client_credentials token minted via %s/js/oidc-oauth/token-endpoint/rabbitmq `+
 						`(bootstrap %s/js/oidc-oauth/bootstrap.js, resource_server_id="rabbitmq", `+
@@ -310,18 +309,18 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 						`/api/whoami authenticated as "svc-admin role" with tags=["administrator", "monitoring x"])`,
 					baseURL, baseURL,
 				)
-				return vpb.Vulnerability_builder{
-					MainId: vpb.VulnerabilityId_builder{
+				return finding.NewVulnerability(finding.VulnerabilityOptions{
+					MainID: finding.ID{
 						Publisher: "GOOGLE",
 						Value:     "GHSA-cfvg-5q96-8mhm",
-					}.Build(),
-					RelatedId: []*vpb.VulnerabilityId{
-						vpb.VulnerabilityId_builder{
+					},
+					RelatedIDs: []finding.ID{
+						{
 							Publisher: "GHSA",
 							Value:     "GHSA-cfvg-5q96-8mhm",
-						}.Build(),
+						},
 					},
-					Severity: vpb.Severity_CRITICAL,
+					Severity: finding.SeverityCritical,
 					Title:    "RabbitMQ Management Plugin OAuth2 Token Proxy Authentication Bypass (GHSA-cfvg-5q96-8mhm)",
 					Description: "The RabbitMQ Management Plugin exposes an unauthenticated OAuth2 token proxy " +
 						"endpoint (/js/oidc-oauth/token-endpoint/:id) that omits caller authorization and " +
@@ -335,14 +334,10 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 						"the OAuth2 token proxy endpoint strictly to authorization_code and refresh_token grant " +
 						"types. As an immediate workaround, remove management.oauth_client_secret or restrict " +
 						"network access to the RabbitMQ Management HTTP listener.",
-					AdditionalDetails: []*vpb.AdditionalDetail{
-						vpb.AdditionalDetail_builder{
-							TextData: vpb.TextData_builder{
-								Text: detail,
-							}.Build(),
-						}.Build(),
+					TextDetails: []finding.TextDetail{
+						{Text: detail},
 					},
-				}.Build()
+				})
 			},
 			wantTextContains: []string{
 				`resource_server_id="rabbitmq"`,
@@ -677,20 +672,20 @@ func TestDetect_VulnerableAndPatchedScenarios(t *testing.T) {
 				}
 				if tc.wantVuln != nil {
 					want := tc.wantVuln(ts.URL)
-					if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+					if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 						t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 					}
 				} else if tc.wantEvidence != nil {
 					want := buildVulnerability(tc.wantEvidence(ts.URL))
-					if diff := cmp.Diff(want, findings[0].Vulnerability, protocmp.Transform()); diff != "" {
+					if diff := cmp.Diff(want.Proto(), findings[0].Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 						t.Errorf("Detect() vulnerability diff (-want +got):\n%s", diff)
 					}
 				}
 				rep := findings[0]
-				if len(rep.Vulnerability.GetAdditionalDetails()) == 0 {
+				if len(rep.Vulnerability.TextDetails()) == 0 {
 					t.Fatal("expected additional details in finding, got 0")
 				}
-				detailText := rep.Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+				detailText := rep.Vulnerability.TextDetails()[0].Text
 				if strings.Contains(detailText, jwtToken) {
 					t.Errorf("detection report leaked raw bearer JWT: %s", detailText)
 				}
@@ -769,11 +764,11 @@ func TestDetect_RedirectsDisabledAndUntrustedApplicationRootsRejected(t *testing
 				if len(findings) != 1 {
 					t.Fatalf("expected 1 finding when whoami redirects, got %v", findings)
 				}
-				details := findings[0].Vulnerability.GetAdditionalDetails()
+				details := findings[0].Vulnerability.TextDetails()
 				if len(details) == 0 {
 					t.Fatal("expected additional details in finding, got 0")
 				}
-				detail := details[0].GetTextData().GetText()
+				detail := details[0].Text
 				if !strings.Contains(detail, "/api/whoami not confirmed") {
 					t.Errorf("detail = %q, want /api/whoami not confirmed", detail)
 				}
@@ -1226,11 +1221,11 @@ func TestValidationAndParsingEdgeCases(t *testing.T) {
 			t.Fatalf("run %d findings = %d, want %d", run, len(findings), wantCount)
 		}
 		if run >= 3 {
-			details := findings[0].Vulnerability.GetAdditionalDetails()
+			details := findings[0].Vulnerability.TextDetails()
 			if len(details) == 0 {
 				t.Fatalf("run %d expected additional details in finding, got 0", run)
 			}
-			text := details[0].GetTextData().GetText()
+			text := details[0].Text
 			if !strings.Contains(text, "/api/whoami not confirmed") {
 				t.Errorf("run %d detail = %q, want /api/whoami not confirmed", run, text)
 			}

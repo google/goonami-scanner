@@ -31,11 +31,11 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func init() {
@@ -436,32 +436,30 @@ func TestNewInstallsRecorder(t *testing.T) {
 func TestAdvisories(t *testing.T) {
 	initErr := errors.New("detector init failed")
 
-	vuln1 := vulnpb.Vulnerability_builder{Title: "Vuln 1"}.Build()
-	vuln2 := vulnpb.Vulnerability_builder{Title: "Vuln 2"}.Build()
-	vuln3 := vulnpb.Vulnerability_builder{Title: "Vuln 3"}.Build()
+	vuln1 := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Vuln 1"})
+	vuln2 := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Vuln 2"})
+	vuln3 := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Vuln 3"})
 
 	tests := []struct {
 		name     string
 		setupReg func()
-		want     *vulnpb.VulnerabilityList
+		want     *finding.VulnerabilityList
 		wantErr  error
 	}{
 		{
 			name:     "when_no_detectors_registered_returns_empty_list",
 			setupReg: func() {},
-			want:     &vulnpb.VulnerabilityList{},
+			want:     finding.NewVulnerabilityList(),
 			wantErr:  nil,
 		},
 		{
 			name: "when_detectors_registered_flattens_advisories_in_registration_order",
 			setupReg: func() {
-				module.RegisterDetector("d1", fakemodule.InitFakeVulnDetectorWithAdvisories("d1", nil, []*vulnpb.Vulnerability{vuln1, vuln2}, fakemodule.FakeDetectFnNoFindings))
+				module.RegisterDetector("d1", fakemodule.InitFakeVulnDetectorWithAdvisories("d1", nil, []*finding.Vulnerability{vuln1, vuln2}, fakemodule.FakeDetectFnNoFindings))
 				module.RegisterDetector("d2", fakemodule.InitFakeVulnDetectorWithAdvisories("d2", nil, nil, fakemodule.FakeDetectFnNoFindings))
-				module.RegisterDetector("d3", fakemodule.InitFakeVulnDetectorWithAdvisories("d3", nil, []*vulnpb.Vulnerability{vuln3}, fakemodule.FakeDetectFnNoFindings))
+				module.RegisterDetector("d3", fakemodule.InitFakeVulnDetectorWithAdvisories("d3", nil, []*finding.Vulnerability{vuln3}, fakemodule.FakeDetectFnNoFindings))
 			},
-			want: vulnpb.VulnerabilityList_builder{
-				Vulnerabilities: []*vulnpb.Vulnerability{vuln1, vuln2, vuln3},
-			}.Build(),
+			want:    finding.NewVulnerabilityList(vuln1, vuln2, vuln3),
 			wantErr: nil,
 		},
 		{
@@ -487,7 +485,7 @@ func TestAdvisories(t *testing.T) {
 				return
 			}
 
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want.ToProto(), got.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() diff (-want +got):\n%s", diff)
 			}
 		})

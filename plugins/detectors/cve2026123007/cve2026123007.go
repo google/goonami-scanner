@@ -38,8 +38,6 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -101,27 +99,27 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns the vulnerability advisory metadata reported by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: vulnReportPublisher,
 			Value:     vulnReportID,
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "CVE",
 				Value:     vulnReportID,
-			}.Build(),
+			},
 		},
-		Severity:       vpb.Severity_CRITICAL,
+		Severity:       finding.SeverityCritical,
 		Title:          vulnReportTitle,
 		Description:    vulnDescription,
 		Recommendation: vulnRecommendation,
-	}.Build()
+	})
 }
 
 // Detect checks whether service terminates HTTP/2 with an unpatched NGINX
@@ -207,7 +205,7 @@ func hasStaticAssetExtension(p string) bool {
 	return false
 }
 
-func buildVulnerability(ev *probeMatch) *vpb.Vulnerability {
+func buildVulnerability(ev *probeMatch) *finding.Vulnerability {
 	detailText := fmt.Sprintf(
 		"Verified unpatched NGINX ngx_http_v2 flow-control window validation over HTTP/2 (%s) at %s://%s%s "+
 			"(settings_len=%d, max_concurrent_streams=%d, static_body_bytes=%d, burst_streams=%d, tail_refused_streams=%d, "+
@@ -225,13 +223,6 @@ func buildVulnerability(ev *probeMatch) *vpb.Vulnerability {
 	)
 
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: "Non-destructive NGINX HTTP/2 queued-frame Stream 0 WINDOW_UPDATE verification evidence",
-			TextData: vpb.TextData_builder{
-				Text: detailText,
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail("Non-destructive NGINX HTTP/2 queued-frame Stream 0 WINDOW_UPDATE verification evidence", detailText)
 	return vuln
 }

@@ -23,7 +23,6 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func TestVulnTypeMapping(t *testing.T) {
@@ -104,7 +103,7 @@ func TestVulnTypeIsFinding(t *testing.T) {
 }
 
 func TestNewAndCloneFinding(t *testing.T) {
-	orig := vulnpb.Vulnerability_builder{Title: "RCE"}.Build()
+	orig := NewVulnerability(VulnerabilityOptions{Title: "RCE"})
 	f := New(orig, VulnTypeVerified)
 
 	if f.Type != VulnTypeVerified {
@@ -116,18 +115,18 @@ func TestNewAndCloneFinding(t *testing.T) {
 	if !f.IsFinding() {
 		t.Errorf("New().IsFinding() = false, want true")
 	}
-	if diff := cmp.Diff(orig, f.Vulnerability, protocmp.Transform()); diff != "" {
+	if diff := cmp.Diff(orig.Proto(), f.Vulnerability.Proto(), protocmp.Transform()); diff != "" {
 		t.Errorf("New().Vulnerability mismatch (-want +got):\n%s", diff)
 	}
 
-	orig.SetTitle("mutated-orig")
-	if f.Vulnerability.GetTitle() != "RCE" {
-		t.Errorf("mutating input affected New() finding: got %q, want %q", f.Vulnerability.GetTitle(), "RCE")
+	orig.AddTextDetail("k", "mutated-orig")
+	if len(f.Vulnerability.TextDetails()) != 0 {
+		t.Errorf("mutating input affected New() finding: got %v details, want 0", f.Vulnerability.TextDetails())
 	}
 
 	cloned := f.Clone()
-	cloned.Vulnerability.SetTitle("mutated-clone")
-	if f.Vulnerability.GetTitle() != "RCE" {
-		t.Errorf("mutating Clone() affected original finding: got %q, want %q", f.Vulnerability.GetTitle(), "RCE")
+	cloned.Vulnerability.AddTextDetail("k", "mutated-clone")
+	if len(f.Vulnerability.TextDetails()) != 0 {
+		t.Errorf("mutating Clone() affected original finding: got %v details, want 0", f.Vulnerability.TextDetails())
 	}
 }

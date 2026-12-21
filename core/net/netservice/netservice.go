@@ -31,7 +31,6 @@ import (
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
@@ -475,7 +474,7 @@ func (s *NetworkService) absoluteURI(uri string) (string, error) {
 
 // AddVulnerability records a cloned vulnerability finding on the service with its type and
 // current timestamp. Calling on a nil receiver or with a nil vulnerability is a no-op.
-func (s *NetworkService) AddVulnerability(vuln *vulnpb.Vulnerability, vulnType finding.VulnType) {
+func (s *NetworkService) AddVulnerability(vuln *finding.Vulnerability, vulnType finding.VulnType) {
 	if s == nil || vuln == nil {
 		return
 	}

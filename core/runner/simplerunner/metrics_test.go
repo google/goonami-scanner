@@ -33,7 +33,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 // installCollector installs a metrics collector for the duration of the test and
@@ -91,11 +90,11 @@ func scanReport(names ...string) func(ctx context.Context, target string) (*repo
 // service it is given.
 func detectOneFinding() fakemodule.FakeDetectFn {
 	return func(ctx context.Context, svc *netservice.NetworkService) error {
-		svc.AddVulnerability(vpb.Vulnerability_builder{
-			MainId:   vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln"}.Build(),
+		svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+			MainID:   finding.ID{Publisher: "FAKE", Value: "Vuln"},
 			Title:    "Fake Vulnerability",
-			Severity: vpb.Severity_HIGH,
-		}.Build(), finding.VulnTypeVerified)
+			Severity: finding.SeverityHigh,
+		}), finding.VulnTypeVerified)
 		return nil
 	}
 }

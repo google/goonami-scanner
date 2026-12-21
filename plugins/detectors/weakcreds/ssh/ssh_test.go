@@ -41,7 +41,6 @@ import (
 	configpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	networkpb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	networkservicepb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vulnerabilitypb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 func smallStore(users, passes []string) *credentialstore.CredentialStore {
@@ -135,8 +134,8 @@ func startCancelingSSHServer(t *testing.T, cancel context.CancelFunc) *networkse
 func extractFoundCredentials(service *netservice.NetworkService) []string {
 	var creds []string
 	for _, f := range service.Vulnerabilities() {
-		for _, ad := range f.Vulnerability.GetAdditionalDetails() {
-			creds = append(creds, ad.GetTextData().GetText())
+		for _, td := range f.Vulnerability.TextDetails() {
+			creds = append(creds, td.Text)
 		}
 	}
 	return creds
@@ -211,11 +210,11 @@ func TestNewAndOptions(t *testing.T) {
 				t.Errorf("Worker.Close() = %v, want nil", err)
 			}
 			vuln := h.Vulnerability()
-			if got := vuln.GetMainId().GetValue(); got != "WEAK_CREDENTIALS_FOR_SSH" {
-				t.Errorf("Vulnerability().GetMainId().GetValue() = %q, want %q", got, "WEAK_CREDENTIALS_FOR_SSH")
+			if got := vuln.MainID().Value; got != "WEAK_CREDENTIALS_FOR_SSH" {
+				t.Errorf("Vulnerability().MainID().Value = %q, want %q", got, "WEAK_CREDENTIALS_FOR_SSH")
 			}
-			if got := vuln.GetSeverity(); got != vulnerabilitypb.Severity_CRITICAL {
-				t.Errorf("Vulnerability().GetSeverity() = %v, want %v", got, vulnerabilitypb.Severity_CRITICAL)
+			if got := vuln.Severity(); got != finding.SeverityCritical {
+				t.Errorf("Vulnerability().Severity() = %v, want %v", got, finding.SeverityCritical)
 			}
 		})
 	}

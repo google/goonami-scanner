@@ -34,7 +34,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 var (
@@ -113,11 +112,11 @@ func (d *Detector) PluginTimeout() (time.Duration, bool) {
 }
 
 // Advisories returns the base vulnerability advisory reported by this detector.
-func (d *Detector) Advisories() []*vpb.Vulnerability {
+func (d *Detector) Advisories() []*finding.Vulnerability {
 	if d.handler == nil || d.handler.Vulnerability() == nil {
 		return nil
 	}
-	return []*vpb.Vulnerability{proto.CloneOf(d.handler.Vulnerability())}
+	return []*finding.Vulnerability{d.handler.Vulnerability().Clone()}
 }
 
 // Detect fingerprints the target service and brute-forces credentials up to the
@@ -196,18 +195,9 @@ func (d *Detector) candidates() []Credential {
 }
 
 func (d *Detector) recordVulnerability(service *netservice.NetworkService, validCreds []Credential) {
-	vuln := proto.CloneOf(d.handler.Vulnerability())
-
-	details := vuln.GetAdditionalDetails()
+	vuln := d.handler.Vulnerability().Clone()
 	for _, cred := range validCreds {
-		details = append(details, vpb.AdditionalDetail_builder{
-			Description: "Weak credential found in format username:password",
-			TextData: vpb.TextData_builder{
-				Text: cred.String(),
-			}.Build(),
-		}.Build())
+		vuln.AddTextDetail("Weak credential found in format username:password", cred.String())
 	}
-	vuln.SetAdditionalDetails(details)
-
 	service.AddVulnerability(vuln, finding.VulnTypeVerified)
 }

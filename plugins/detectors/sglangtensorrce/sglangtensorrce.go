@@ -44,8 +44,6 @@ import (
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -93,25 +91,25 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns the vulnerability advisory reported by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: vulnPublisher,
 			Value:     vulnID,
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{Publisher: "CVE", Value: cve2026}.Build(),
-			vpb.VulnerabilityId_builder{Publisher: "CVE", Value: cve2025}.Build(),
 		},
-		Severity:       vpb.Severity_CRITICAL,
+		RelatedIDs: []finding.ID{
+			{Publisher: "CVE", Value: cve2026},
+			{Publisher: "CVE", Value: cve2025},
+		},
+		Severity:       finding.SeverityCritical,
 		Title:          vulnTitle,
 		Description:    vulnDescription,
 		Recommendation: vulnRecommendation,
-	}.Build()
+	})
 }
 
 // Detect probes HTTP services for unauthenticated SGLang servers vulnerable to
@@ -470,20 +468,13 @@ func generateSecret() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func buildVulnerability(endpointURL, modelPath string, tpSize int) *vpb.Vulnerability {
+func buildVulnerability(endpointURL, modelPath string, tpSize int) *finding.Vulnerability {
 	evidence := fmt.Sprintf(
 		"Verified unauthenticated SGLang deserialization RCE at %s (model_path=%q, tp_size=%d) via out-of-band HTTP callback.",
 		endpointURL, modelPath, tpSize,
 	)
 
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: "SGLang /update_weights_from_tensor out-of-band callback verification",
-			TextData: vpb.TextData_builder{
-				Text: evidence,
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail("SGLang /update_weights_from_tensor out-of-band callback verification", evidence)
 	return vuln
 }

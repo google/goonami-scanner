@@ -144,10 +144,10 @@ func TestEmbeddedDetectorsAdvisories(t *testing.T) {
 			if len(advisories) != 1 {
 				t.Fatalf("len(detector.Advisories()) = %d, want 1", len(advisories))
 			}
-			if advisories[0].GetTitle() == "" {
+			if advisories[0].Title() == "" {
 				t.Errorf("advisory for %q has empty title", plugin.GetInfo().GetName())
 			}
-			if advisories[0].GetMainId().GetValue() == "" {
+			if advisories[0].MainID().Value == "" {
 				t.Errorf("advisory for %q has empty main_id value", plugin.GetInfo().GetName())
 			}
 		})

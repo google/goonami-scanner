@@ -453,11 +453,11 @@ func TestDetectStep(t *testing.T) {
 		},
 	}.Build())
 	fakeDetectFnWithFinding := func(ctx context.Context, svc *netservice.NetworkService) error {
-		svc.AddVulnerability(&vpb.Vulnerability{}, finding.VulnTypeVerified)
+		svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{}), finding.VulnTypeVerified)
 		return nil
 	}
 	fakeDetectFnPartialOnError := func(ctx context.Context, svc *netservice.NetworkService) error {
-		svc.AddVulnerability(&vpb.Vulnerability{}, finding.VulnTypeVerified)
+		svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{}), finding.VulnTypeVerified)
 		return fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
 	}
 
@@ -784,20 +784,20 @@ func TestRun(t *testing.T) {
 	fakeDetectFnWithGranularFindings := func(ctx context.Context, svc *netservice.NetworkService) error {
 		switch svc.ServiceName() {
 		case "svc1":
-			svc.AddVulnerability(vpb.Vulnerability_builder{
-				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+			svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+				MainID: finding.ID{Publisher: "FAKE", Value: "Vuln1"},
 				Title:  "Fake Vulnerability 1",
-			}.Build(), finding.VulnTypeVerified)
+			}), finding.VulnTypeVerified)
 		case "svc2":
-			svc.AddVulnerability(vpb.Vulnerability_builder{
-				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
+			svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+				MainID: finding.ID{Publisher: "FAKE", Value: "Vuln2"},
 				Title:  "Fake Vulnerability 2",
-			}.Build(), finding.VulnTypePresent)
+			}), finding.VulnTypePresent)
 		case "svc3":
-			svc.AddVulnerability(vpb.Vulnerability_builder{
-				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln3"}.Build(),
+			svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+				MainID: finding.ID{Publisher: "FAKE", Value: "Vuln3"},
 				Title:  "Fake Vulnerability 3",
-			}.Build(), finding.VulnTypeSafe)
+			}), finding.VulnTypeSafe)
 		}
 		return nil
 	}
@@ -806,10 +806,10 @@ func TestRun(t *testing.T) {
 		if svc.ServiceName() != "svc1" {
 			return nil
 		}
-		svc.AddVulnerability(vpb.Vulnerability_builder{
-			MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+		svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+			MainID: finding.ID{Publisher: "FAKE", Value: "Vuln1"},
 			Title:  "Fake Vulnerability 1",
-		}.Build(), finding.VulnTypeVerified)
+		}), finding.VulnTypeVerified)
 		return fmt.Errorf("%w: %w", config.ErrBruteForceTimeout, context.DeadlineExceeded)
 	}
 
@@ -817,10 +817,10 @@ func TestRun(t *testing.T) {
 		if svc.ServiceName() != "svc2" {
 			return nil
 		}
-		svc.AddVulnerability(vpb.Vulnerability_builder{
-			MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
+		svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+			MainID: finding.ID{Publisher: "FAKE", Value: "Vuln2"},
 			Title:  "Fake Vulnerability 2",
-		}.Build(), finding.VulnTypePresent)
+		}), finding.VulnTypePresent)
 		return nil
 	}
 
@@ -1320,20 +1320,20 @@ func TestRun_PluginTimeout(t *testing.T) {
 
 		d1 := fakemodule.NewFakeVulnDetector("d1", func(ctx context.Context, svc *netservice.NetworkService) error {
 			<-ctx.Done()
-			svc.AddVulnerability(vpb.Vulnerability_builder{
-				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+			svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+				MainID: finding.ID{Publisher: "FAKE", Value: "Vuln1"},
 				Title:  "Partial Vulnerability",
-			}.Build(), finding.VulnTypeVerified)
+			}), finding.VulnTypeVerified)
 			return ctx.Err()
 		})
 		d2 := fakemodule.NewFakeVulnDetector("d2", func(ctx context.Context, svc *netservice.NetworkService) error {
 			if svc.ServiceName() != "svc2" {
 				return nil
 			}
-			svc.AddVulnerability(vpb.Vulnerability_builder{
-				MainId: vpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln2"}.Build(),
+			svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+				MainID: finding.ID{Publisher: "FAKE", Value: "Vuln2"},
 				Title:  "Second Detector Vulnerability",
-			}.Build(), finding.VulnTypePresent)
+			}), finding.VulnTypePresent)
 			return nil
 		})
 

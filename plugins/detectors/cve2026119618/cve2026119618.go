@@ -38,8 +38,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/net/http2/hpack"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -91,27 +89,27 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns a fresh vulnerability advisory list reported by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: vulnReportPublisher,
 			Value:     vulnReportID,
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "CVE",
 				Value:     "CVE-2026-119618",
-			}.Build(),
+			},
 		},
-		Severity:       vpb.Severity_CRITICAL,
+		Severity:       finding.SeverityCritical,
 		Title:          vulnReportTitle,
 		Description:    vulnDescription,
 		Recommendation: vulnRecommendation,
-	}.Build()
+	})
 }
 
 type detectionEvidence struct {
@@ -322,7 +320,7 @@ func verifyStream5BodyControl(resp h2Response, reqPath, authority, nonce string)
 	return "HTTP 200 echoed 1-byte body (TraceEnable extended)", true
 }
 
-func buildVulnerability(ev *detectionEvidence) *vpb.Vulnerability {
+func buildVulnerability(ev *detectionEvidence) *finding.Vulnerability {
 	scheme := "http"
 	if ev.mode == transportH2TLS {
 		scheme = "https"
@@ -334,14 +332,7 @@ func buildVulnerability(ev *detectionEvidence) *vpb.Vulnerability {
 	)
 
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			Description: "HTTP/2 assign_headers() causal-ablation verification evidence.",
-			TextData: vpb.TextData_builder{
-				Text: detailText,
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail("HTTP/2 assign_headers() causal-ablation verification evidence.", detailText)
 	return vuln
 }
 

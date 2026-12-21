@@ -20,10 +20,7 @@ package finding
 import (
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 // VulnType classifies the confidence level of a vulnerability finding.
@@ -75,24 +72,24 @@ func VulnTypeFromDetectionStatus(status dpb.DetectionStatus) VulnType {
 
 // Finding represents a vulnerability recorded for a target service.
 type Finding struct {
-	Vulnerability *vulnpb.Vulnerability
+	Vulnerability *Vulnerability
 	Type          VulnType
 	Timestamp     time.Time
 }
 
 // New constructs a Finding with a cloned vulnerability payload and the current timestamp.
-func New(vuln *vulnpb.Vulnerability, vulnType VulnType) Finding {
+func New(vuln *Vulnerability, vulnType VulnType) Finding {
 	return Finding{
-		Vulnerability: proto.CloneOf(vuln),
+		Vulnerability: vuln.Clone(),
 		Type:          vulnType,
 		Timestamp:     time.Now(),
 	}
 }
 
-// Clone returns a deep copy of the finding with an independent vulnerability proto.
+// Clone returns a deep copy of the finding with an independent vulnerability copy.
 func (f Finding) Clone() Finding {
 	return Finding{
-		Vulnerability: proto.CloneOf(f.Vulnerability),
+		Vulnerability: f.Vulnerability.Clone(),
 		Type:          f.Type,
 		Timestamp:     f.Timestamp,
 	}

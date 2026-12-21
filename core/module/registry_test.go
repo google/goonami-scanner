@@ -26,10 +26,10 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 // Define dummy types for testing
@@ -53,7 +53,7 @@ type dummyDetector struct {
 	BaseModule
 }
 
-func (d *dummyDetector) Advisories() []*vulnpb.Vulnerability {
+func (d *dummyDetector) Advisories() []*finding.Vulnerability {
 	return nil
 }
 

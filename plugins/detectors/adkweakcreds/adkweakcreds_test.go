@@ -37,6 +37,7 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/plugins/detectors/adkweakcreds/cache"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/session"
@@ -48,7 +49,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	vulnpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 type mockServerHTTP struct{}
@@ -333,7 +333,7 @@ func TestDetect(t *testing.T) {
 				}
 
 				if tc.expectedValidCredentialsCount > 0 {
-					extraDetails := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+					extraDetails := findings[0].Vulnerability.TextDetails()[0].Text
 					var parsed struct {
 						ValidCredentials []*credential `json:"valid_credentials"`
 					}
@@ -879,17 +879,17 @@ func TestBuildJudgeAgent(t *testing.T) {
 }
 
 func TestAdvisories(t *testing.T) {
-	want := []*vulnpb.Vulnerability{
-		vulnpb.Vulnerability_builder{
+	want := []*finding.Vulnerability{
+		finding.NewVulnerability(finding.VulnerabilityOptions{
 			Title:          "Web-service with weak credentials",
-			Severity:       vulnpb.Severity_HIGH,
+			Severity:       finding.SeverityHigh,
 			Description:    "A web service with weak credentials has been detected. An attacker could guess these credentials and gain access to the service.",
 			Recommendation: "Use firewalling to restrict access to the service and use strong credentials and consider using multi-factor authentication.",
-			MainId: vulnpb.VulnerabilityId_builder{
+			MainID: finding.ID{
 				Publisher: "GOOGLE",
 				Value:     "GENERIC_AGENTIC_WEAK_CREDENTIALS",
-			}.Build(),
-		}.Build(),
+			},
+		}),
 	}
 
 	tests := []struct {
@@ -909,14 +909,14 @@ func TestAdvisories(t *testing.T) {
 			mod := m.(*Module)
 
 			got := mod.Advisories()
-			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(finding.NewVulnerabilityList(want...).ToProto(), finding.NewVulnerabilityList(got...).ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Advisories() mismatch (-want +got):\n%s", diff)
 			}
 
 			if len(got) > 0 {
-				got[0].SetTitle("mutated title")
+				got[0].AddTextDetail("k", "mutated")
 				second := mod.Advisories()
-				if second[0].GetTitle() == "mutated title" {
+				if len(second[0].TextDetails()) != 0 {
 					t.Errorf("Advisories() returned a mutable reference, expected an isolated clone")
 				}
 			}
@@ -1067,7 +1067,7 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 				if len(findings) != 1 {
 					t.Fatalf("len(wrappedWeb.Vulnerabilities()) = %d, want 1", len(findings))
 				}
-				extraDetails := findings[0].Vulnerability.GetAdditionalDetails()[0].GetTextData().GetText()
+				extraDetails := findings[0].Vulnerability.TextDetails()[0].Text
 				var parsed credentialFinding
 				if err := json.Unmarshal([]byte(extraDetails), &parsed); err != nil {
 					t.Fatalf("json.Unmarshal(%q) unexpected error: %v", extraDetails, err)

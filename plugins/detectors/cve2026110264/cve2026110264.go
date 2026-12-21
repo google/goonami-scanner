@@ -38,8 +38,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"golang.org/x/net/html"
-
-	vpb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
 )
 
 const (
@@ -133,23 +131,23 @@ func New(ctx context.Context, cfg *config.Config) (module.VulnDetector, error) {
 }
 
 // Advisories returns the vulnerability advisory detected by this module.
-func (m *Module) Advisories() []*vpb.Vulnerability {
-	return []*vpb.Vulnerability{baseVulnerability()}
+func (m *Module) Advisories() []*finding.Vulnerability {
+	return []*finding.Vulnerability{baseVulnerability()}
 }
 
-func baseVulnerability() *vpb.Vulnerability {
-	return vpb.Vulnerability_builder{
-		MainId: vpb.VulnerabilityId_builder{
+func baseVulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "CVE-2026-110264",
-		}.Build(),
-		RelatedId: []*vpb.VulnerabilityId{
-			vpb.VulnerabilityId_builder{
+		},
+		RelatedIDs: []finding.ID{
+			{
 				Publisher: "CVE",
 				Value:     "CVE-2026-110264",
-			}.Build(),
+			},
 		},
-		Severity: vpb.Severity_CRITICAL,
+		Severity: finding.SeverityCritical,
 		Title:    "GitLab CE/EE & Onigmo Regular Expression Range Repeat 16-bit Integer Overflow RCE (CVE-2026-110264)",
 		Description: "The target GitLab instance is vulnerable to CVE-2026-110264. When rendering " +
 			"or previewing an Org-mode (.org) document, org-ruby (<= 0.9.12) interpolates " +
@@ -165,7 +163,7 @@ func baseVulnerability() *vpb.Vulnerability {
 			"rejects regular expressions when (MemNumType)reg->num_repeat <= 0 with " +
 			"ONIGERR_TOO_MANY_RANGE_REPEAT. For installations using a system-managed Ruby runtime " +
 			"rather than Omnibus packages, also upgrade Ruby to 3.3.13, 3.4.12, 4.0.9, or later.",
-	}.Build()
+	})
 }
 
 // Detect probes the target web service for CVE-2026-110264 by discovering a public GitLab project
@@ -617,17 +615,14 @@ func buildOrgProbePayload() string {
 	return form.Encode()
 }
 
-func buildVulnerability(verifiedURL string) *vpb.Vulnerability {
+func buildVulnerability(verifiedURL string) *finding.Vulnerability {
 	vuln := baseVulnerability()
-	vuln.SetAdditionalDetails([]*vpb.AdditionalDetail{
-		vpb.AdditionalDetail_builder{
-			TextData: vpb.TextData_builder{
-				Text: fmt.Sprintf(
-					"Verified CVE-2026-110264 on %s via Org-mode #+TODO: 32,768-quantifier range-repeat MemNumType overflow.",
-					verifiedURL,
-				),
-			}.Build(),
-		}.Build(),
-	})
+	vuln.AddTextDetail(
+		"",
+		fmt.Sprintf(
+			"Verified CVE-2026-110264 on %s via Org-mode #+TODO: 32,768-quantifier range-repeat MemNumType overflow.",
+			verifiedURL,
+		),
+	)
 	return vuln
 }

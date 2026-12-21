@@ -30,8 +30,7 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	vulnerabilitypb "github.com/google/tsunami-security-scanner/proto/go/vulnerability_go_proto"
+	"github.com/google/goonami-scanner/core/report/finding"
 )
 
 const (
@@ -130,17 +129,17 @@ func (h *Handler) Close() error {
 
 // Vulnerability returns the base vulnerability metadata reported when weak SSH
 // credentials are discovered.
-func (h *Handler) Vulnerability() *vulnerabilitypb.Vulnerability {
-	return vulnerabilitypb.Vulnerability_builder{
-		MainId: vulnerabilitypb.VulnerabilityId_builder{
+func (h *Handler) Vulnerability() *finding.Vulnerability {
+	return finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{
 			Publisher: "GOOGLE",
 			Value:     "WEAK_CREDENTIALS_FOR_SSH",
-		}.Build(),
-		Severity:       vulnerabilitypb.Severity_CRITICAL,
+		},
+		Severity:       finding.SeverityCritical,
 		Title:          "Weak 'ssh' service credential",
 		Description:    "Well known or weak credentials are detected for 'ssh' service.",
 		Recommendation: "Change the password of all affected users to a strong one.",
-	}.Build()
+	})
 }
 
 // Fingerprint verifies whether the target network service is an SSH server that
