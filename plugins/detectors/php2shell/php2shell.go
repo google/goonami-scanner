@@ -33,11 +33,10 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 const (
@@ -365,9 +364,9 @@ func extractMatchedStartupFlushWarning(body string) (string, bool) {
 func extractCustomSessionNamesFromCrawl(service *netservice.NetworkService) []string {
 	var allHeaders []string
 	for _, crawlResult := range service.CrawlResults() {
-		for _, header := range crawlResult.GetResponseHeaders() {
-			if strings.EqualFold(header.GetKey(), "Set-Cookie") {
-				allHeaders = append(allHeaders, header.GetValue())
+		for _, header := range crawlResult.Headers() {
+			if strings.EqualFold(header.Key, "Set-Cookie") {
+				allHeaders = append(allHeaders, header.Value)
 			}
 		}
 	}
@@ -435,10 +434,10 @@ func getTargetURLs(service *netservice.NetworkService) ([]string, error) {
 		if addedCrawledPhpURLs >= maxCrawledPhpURLs {
 			break
 		}
-		if int(cr.GetResponseCode()) == http.StatusNotFound {
+		if int(cr.ResponseCode()) == http.StatusNotFound {
 			continue
 		}
-		crawledURL := cr.GetCrawlTarget().GetUrl()
+		crawledURL := cr.URL()
 		if isPhpURL(crawledURL) {
 			addTarget(crawledURL)
 			addedCrawledPhpURLs++
@@ -446,7 +445,7 @@ func getTargetURLs(service *netservice.NetworkService) ([]string, error) {
 	}
 	if addedCrawledPhpURLs == 0 {
 		for _, cr := range crawlResults {
-			crawledURL := cr.GetCrawlTarget().GetUrl()
+			crawledURL := cr.URL()
 			if isPhpURL(crawledURL) {
 				addTarget(crawledURL)
 				addedCrawledPhpURLs++
@@ -466,7 +465,7 @@ func getTargetURLs(service *netservice.NetworkService) ([]string, error) {
 				break
 			}
 			if isExtensionlessHTMLCrawlResult(cr, rootURL) {
-				addTarget(cr.GetCrawlTarget().GetUrl())
+				addTarget(cr.URL())
 				addedExtensionlessURLs++
 			}
 		}
@@ -475,11 +474,11 @@ func getTargetURLs(service *netservice.NetworkService) ([]string, error) {
 	return targetURLs, nil
 }
 
-func isExtensionlessHTMLCrawlResult(cr *wcpb.CrawlResult, rootURL string) bool {
-	if int(cr.GetResponseCode()) != http.StatusOK || !hasHTMLContentType(cr) {
+func isExtensionlessHTMLCrawlResult(cr *crawl.Result, rootURL string) bool {
+	if int(cr.ResponseCode()) != http.StatusOK || !hasHTMLContentType(cr) {
 		return false
 	}
-	crawledURL := cr.GetCrawlTarget().GetUrl()
+	crawledURL := cr.URL()
 	if !strings.HasPrefix(crawledURL, rootURL) {
 		return false
 	}
@@ -500,15 +499,10 @@ func isExtensionlessHTMLCrawlResult(cr *wcpb.CrawlResult, rootURL string) bool {
 	return !strings.Contains(lastSegment, ".")
 }
 
-func hasHTMLContentType(cr *wcpb.CrawlResult) bool {
-	contentType := cr.GetContentType()
+func hasHTMLContentType(cr *crawl.Result) bool {
+	contentType := cr.HTTPContentType()
 	if contentType == "" {
-		for _, h := range cr.GetResponseHeaders() {
-			if strings.EqualFold(h.GetKey(), "Content-Type") {
-				contentType = h.GetValue()
-				break
-			}
-		}
+		contentType, _ = cr.Header("Content-Type")
 	}
 	normalized := strings.ToLower(strings.TrimSpace(contentType))
 	return strings.HasPrefix(normalized, "text/html") || strings.HasPrefix(normalized, "application/xhtml+xml")

@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -32,7 +33,6 @@ import (
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 func TestHasTLS(t *testing.T) {
@@ -222,52 +222,29 @@ func TestBuildAllWebRoots(t *testing.T) {
 
 func TestAddCrawlResults(t *testing.T) {
 	tests := []struct {
-		name         string
-		service      *nspb.NetworkService
-		crawlResults []*wcpb.CrawlResult
-		want         *nspb.NetworkService
+		name                string
+		service             *nspb.NetworkService
+		initialCrawlResults []*crawl.Result
+		crawlResults        []*crawl.Result
+		wantURLs            []string
 	}{
 		{
 			name:    "when_service_context_is_missing_it_is_created",
 			service: nspb.NetworkService_builder{}.Build(),
-			crawlResults: []*wcpb.CrawlResult{
-				wcpb.CrawlResult_builder{
-					CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-				}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/1"}),
 			},
-			want: nspb.NetworkService_builder{
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			wantURLs: []string{"http://local.lan/1"},
 		},
 		{
 			name: "when_web_service_context_is_missing_it_is_created",
 			service: nspb.NetworkService_builder{
 				ServiceContext: nspb.ServiceContext_builder{}.Build(),
 			}.Build(),
-			crawlResults: []*wcpb.CrawlResult{
-				wcpb.CrawlResult_builder{
-					CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-				}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/1"}),
 			},
-			want: nspb.NetworkService_builder{
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			wantURLs: []string{"http://local.lan/1"},
 		},
 		{
 			name: "when_crawl_results_are_missing_they_are_initialized_with_new_results",
@@ -276,64 +253,41 @@ func TestAddCrawlResults(t *testing.T) {
 					WebServiceContext: nspb.WebServiceContext_builder{}.Build(),
 				}.Build(),
 			}.Build(),
-			crawlResults: []*wcpb.CrawlResult{
-				wcpb.CrawlResult_builder{
-					CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-				}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/1"}),
 			},
-			want: nspb.NetworkService_builder{
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			wantURLs: []string{"http://local.lan/1"},
 		},
 		{
 			name: "when_crawl_results_already_exist_new_results_are_appended",
 			service: nspb.NetworkService_builder{
 				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
+					WebServiceContext: nspb.WebServiceContext_builder{}.Build(),
 				}.Build(),
 			}.Build(),
-			crawlResults: []*wcpb.CrawlResult{
-				wcpb.CrawlResult_builder{
-					CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/2"}.Build(),
-				}.Build(),
+			initialCrawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/1"}),
 			},
-			want: nspb.NetworkService_builder{
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/2"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/2"}),
+			},
+			wantURLs: []string{"http://local.lan/1", "http://local.lan/2"},
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := FromProto(tc.service)
+			if len(tc.initialCrawlResults) > 0 {
+				svc.AddCrawlResults(tc.initialCrawlResults)
+			}
 			svc.AddCrawlResults(tc.crawlResults)
-			if diff := cmp.Diff(tc.want, svc.Proto(), protocmp.Transform()); diff != "" {
-				t.Errorf("AddCrawlResults(%v, %v) returned diff (-want +got):\n%s", tc.service, tc.crawlResults, diff)
+			var gotURLs []string
+			for _, cr := range svc.CrawlResults() {
+				gotURLs = append(gotURLs, cr.URL())
+			}
+			if diff := cmp.Diff(tc.wantURLs, gotURLs); diff != "" {
+				t.Errorf("AddCrawlResults(%v, %v) URLs diff (-want +got):\n%s", tc.service, tc.crawlResults, diff)
 			}
 		})
 	}
@@ -345,10 +299,11 @@ func TestWasCrawled(t *testing.T) {
 	}.Build()
 
 	tests := []struct {
-		name    string
-		service *nspb.NetworkService
-		uri     string
-		want    bool
+		name         string
+		service      *nspb.NetworkService
+		crawlResults []*crawl.Result
+		uri          string
+		want         bool
 	}{
 		{
 			name:    "when_service_context_is_missing_returns_false",
@@ -377,89 +332,48 @@ func TestWasCrawled(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "when_relative_uri_is_not_in_crawl_results_returns_false",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: endpoint,
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/2"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_relative_uri_is_not_in_crawl_results_returns_false",
+			service: nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/2"}),
+			},
 			uri:  "/1",
 			want: false,
 		},
 		{
-			name: "when_relative_uri_is_in_crawl_results_returns_true",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: endpoint,
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/2"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_relative_uri_is_in_crawl_results_returns_true",
+			service: nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/1"}),
+				crawl.New(crawl.Options{URL: "http://local.lan/2"}),
+			},
 			uri:  "/1",
 			want: true,
 		},
 		{
-			name: "when_relative_uri_without_slash_is_in_crawl_results_returns_true",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: endpoint,
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_relative_uri_without_slash_is_in_crawl_results_returns_true",
+			service: nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/1"}),
+			},
 			uri:  "1",
 			want: true,
 		},
 		{
-			name: "when_absolute_uri_is_in_crawl_results_returns_true",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: endpoint,
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_absolute_uri_is_in_crawl_results_returns_true",
+			service: nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/1"}),
+			},
 			uri:  "http://local.lan/1",
 			want: true,
 		},
 		{
-			name: "when_endpoint_is_invalid_returns_false",
-			service: nspb.NetworkService_builder{
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_endpoint_is_invalid_returns_false",
+			service: nspb.NetworkService_builder{}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/1"}),
+			},
 			uri:  "/1",
 			want: false,
 		},
@@ -467,7 +381,11 @@ func TestWasCrawled(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := FromProto(tc.service).WasCrawled(tc.uri); got != tc.want {
+			ns := FromProto(tc.service)
+			if len(tc.crawlResults) > 0 {
+				ns.AddCrawlResults(tc.crawlResults)
+			}
+			if got := ns.WasCrawled(tc.uri); got != tc.want {
 				t.Errorf("WasCrawled(%v, %q) = %v, want: %v", tc.service, tc.uri, got, tc.want)
 			}
 		})
@@ -482,9 +400,10 @@ func TestGetCrawlContent(t *testing.T) {
 	tests := []struct {
 		name            string
 		service         *nspb.NetworkService
+		crawlResults    []*crawl.Result
 		uri             string
 		wantContent     []byte
-		wantContentType wcpb.CrawlContentType
+		wantContentType crawl.ContentType
 		wantOk          bool
 	}{
 		{
@@ -492,7 +411,7 @@ func TestGetCrawlContent(t *testing.T) {
 			service:         nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
 			uri:             "/1",
 			wantContent:     nil,
-			wantContentType: wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED,
+			wantContentType: crawl.ContentTypeUnspecified,
 			wantOk:          false,
 		},
 		{
@@ -503,7 +422,7 @@ func TestGetCrawlContent(t *testing.T) {
 			}.Build(),
 			uri:             "/1",
 			wantContent:     nil,
-			wantContentType: wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED,
+			wantContentType: crawl.ContentTypeUnspecified,
 			wantOk:          false,
 		},
 		{
@@ -516,119 +435,88 @@ func TestGetCrawlContent(t *testing.T) {
 			}.Build(),
 			uri:             "/1",
 			wantContent:     nil,
-			wantContentType: wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED,
+			wantContentType: crawl.ContentTypeUnspecified,
 			wantOk:          false,
 		},
 		{
-			name: "when_relative_uri_is_not_in_crawl_results_returns_false",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: endpoint,
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/2"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_relative_uri_is_not_in_crawl_results_returns_false",
+			service: nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "http://local.lan/2"}),
+			},
 			uri:             "/1",
 			wantContent:     nil,
-			wantContentType: wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED,
+			wantContentType: crawl.ContentTypeUnspecified,
 			wantOk:          false,
 		},
 		{
-			name: "when_relative_uri_is_in_crawl_results_returns_content_and_true",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: endpoint,
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-								Content:          []byte("some_content_data"),
-								CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
-							}.Build(),
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://local.lan/2"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_relative_uri_is_in_crawl_results_returns_content_and_true",
+			service: nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{
+					URL:         "http://local.lan/1",
+					Content:     []byte("some_content_data"),
+					ContentType: crawl.ContentTypeRaw,
+				}),
+				crawl.New(crawl.Options{URL: "http://local.lan/2"}),
+			},
 			uri:             "/1",
 			wantContent:     []byte("some_content_data"),
-			wantContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
+			wantContentType: crawl.ContentTypeRaw,
 			wantOk:          true,
 		},
 		{
-			name: "when_relative_uri_without_slash_is_in_crawl_results_returns_content_and_true",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: endpoint,
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-								Content:          []byte("some_content_data_no_slash"),
-								CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_relative_uri_without_slash_is_in_crawl_results_returns_content_and_true",
+			service: nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{
+					URL:         "http://local.lan/1",
+					Content:     []byte("some_content_data_no_slash"),
+					ContentType: crawl.ContentTypeHash,
+				}),
+			},
 			uri:             "1",
 			wantContent:     []byte("some_content_data_no_slash"),
-			wantContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
+			wantContentType: crawl.ContentTypeHash,
 			wantOk:          true,
 		},
 		{
-			name: "when_absolute_uri_is_in_crawl_results_returns_content_and_true",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: endpoint,
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-								Content:          []byte("some_absolute_data"),
-								CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_absolute_uri_is_in_crawl_results_returns_content_and_true",
+			service: nspb.NetworkService_builder{NetworkEndpoint: endpoint}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{
+					URL:         "http://local.lan/1",
+					Content:     []byte("some_absolute_data"),
+					ContentType: crawl.ContentTypeRaw,
+				}),
+			},
 			uri:             "http://local.lan/1",
 			wantContent:     []byte("some_absolute_data"),
-			wantContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
+			wantContentType: crawl.ContentTypeRaw,
 			wantOk:          true,
 		},
 		{
-			name: "when_endpoint_is_invalid_returns_false",
-			service: nspb.NetworkService_builder{
-				ServiceContext: nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://local.lan/1"}.Build(),
-								Content:          []byte("some_data"),
-								CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
-							}.Build(),
-						},
-					}.Build(),
-				}.Build(),
-			}.Build(),
+			name:    "when_endpoint_is_invalid_returns_false",
+			service: nspb.NetworkService_builder{}.Build(),
+			crawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{
+					URL:         "http://local.lan/1",
+					Content:     []byte("some_data"),
+					ContentType: crawl.ContentTypeRaw,
+				}),
+			},
 			uri:             "/1",
 			wantContent:     nil,
-			wantContentType: wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED,
+			wantContentType: crawl.ContentTypeUnspecified,
 			wantOk:          false,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			gotContent, gotContentType, gotOk := FromProto(tc.service).GetCrawlContent(tc.uri)
+			svc := FromProto(tc.service)
+			svc.AddCrawlResults(tc.crawlResults)
+			gotContent, gotContentType, gotOk := svc.GetCrawlContent(tc.uri)
 			if !bytes.Equal(gotContent, tc.wantContent) || gotContentType != tc.wantContentType || gotOk != tc.wantOk {
 				t.Errorf("GetCrawlContent(%v, %q) = (%q, %v, %v), want: (%q, %v, %v)",
 					tc.service, tc.uri, gotContent, gotContentType, gotOk, tc.wantContent, tc.wantContentType, tc.wantOk)
@@ -758,7 +646,7 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 	if _, err := svc.BuildAllWebRoots(); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
 		t.Errorf("(*NetworkService)(nil).BuildAllWebRoots() error = %v, want %v", err, netendpoint.ErrEndpointMissingAddress)
 	}
-	svc.AddCrawlResults([]*wcpb.CrawlResult{wcpb.CrawlResult_builder{}.Build()})
+	svc.AddCrawlResults([]*crawl.Result{crawl.New(crawl.Options{})})
 	svc.AddSupportedSSLVersion("TLSv1.3")
 	svc.AddSupportedHTTPMethod("GET")
 	svc.SetEndpoint(npb.NetworkEndpoint_builder{}.Build())
@@ -877,10 +765,17 @@ func TestAccessorsAndMutators(t *testing.T) {
 	svc.AddSupportedHTTPMethod("")
 	svc.AddSupportedHTTPMethod("GET")
 	svc.AddSupportedHTTPMethod("GET")
-	svc.AddCrawlResults([]*wcpb.CrawlResult{
-		wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://example.com/a"}.Build()}.Build(),
+	svc.AddCrawlResults([]*crawl.Result{
+		crawl.New(crawl.Options{URL: "http://example.com/a"}),
 	})
 	svc.SetWebIdentity("Grafana", []string{"10.0.0"}, "/grafana")
+
+	if !svc.HasWebSoftware() {
+		t.Errorf("HasWebSoftware() = false, want true")
+	}
+	if diff := cmp.Diff([]string{"10.0.0"}, svc.WebVersions()); diff != "" {
+		t.Errorf("WebVersions() diff (-want +got):\n%s", diff)
+	}
 
 	if diff := cmp.Diff([]string{"TLSv1.3"}, svc.Proto().GetSupportedSslVersions()); diff != "" {
 		t.Errorf("SupportedSslVersions diff (-want +got):\n%s", diff)
@@ -956,6 +851,9 @@ func TestAccessorsAndMutators(t *testing.T) {
 	if len(svc.Proto().GetServiceContext().GetWebServiceContext().GetVersionSet().GetVersions()) != 0 {
 		t.Errorf("SetWebIdentity(nil versions) left non-empty versions")
 	}
+	if got := svc.WebVersions(); got != nil {
+		t.Errorf("WebVersions() after nil SetWebIdentity = %#v, want nil", got)
+	}
 
 	// Mutating the returned CrawlResults copy must not mutate internal proto storage.
 	crawlsCopy := svc.CrawlResults()
@@ -993,12 +891,12 @@ func TestConcurrentAccess(t *testing.T) {
 				if id%2 == 0 {
 					svc.AddSupportedHTTPMethod("GET")
 					svc.AddSupportedSSLVersion("TLSv1.3")
-					svc.AddCrawlResults([]*wcpb.CrawlResult{
-						wcpb.CrawlResult_builder{
-							CrawlTarget:      wcpb.CrawlTarget_builder{Url: fmt.Sprintf("https://example.com:8080/%d/%d", id, i)}.Build(),
-							Content:          []byte("ok"),
-							CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
-						}.Build(),
+					svc.AddCrawlResults([]*crawl.Result{
+						crawl.New(crawl.Options{
+							URL:         fmt.Sprintf("https://example.com:8080/%d/%d", id, i),
+							Content:     []byte("ok"),
+							ContentType: crawl.ContentTypeRaw,
+						}),
 					})
 					svc.SetEndpoint(npb.NetworkEndpoint_builder{
 						Type:     npb.NetworkEndpoint_HOSTNAME_PORT,

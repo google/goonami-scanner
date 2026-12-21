@@ -32,6 +32,7 @@ import (
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/cache"
@@ -40,7 +41,6 @@ import (
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/storage"
 
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 const (
@@ -133,7 +133,7 @@ func (m *Module) fingerprintEndpoint(ctx context.Context, service *netservice.Ne
 	// max_requests before the second endpoint is crawled and reconciled.
 	crawler := httpcrawler.NewSimpleCrawler(ctx, m.coreConfig)
 	run := &runInfo{
-		crawlResults: make(map[string]*wcpb.CrawlResult),
+		crawlResults: make(map[string]*crawl.Result),
 	}
 	httpCache := cache.New(
 		goohttp.SharedClient(m.coreConfig),

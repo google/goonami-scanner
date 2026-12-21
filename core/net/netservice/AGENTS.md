@@ -7,7 +7,7 @@ metadata and web crawl state. Each `NetworkService` guards reads and writes with
 an internal `sync.RWMutex`. It determines whether a target service supports
 SSL/TLS, TCP, or HTTP, and builds `http://` or `https://` base URLs from the
 service's `NetworkEndpoint` for HTTP clients, LLM tools, and templated
-detectors. It also appends and queries `*wcpb.CrawlResult` entries stored in the
+detectors. It also appends and queries `crawl.Result` entries stored in the
 service's `WebServiceContext`, resolving relative or absolute URIs against the
 primary web root.
 
@@ -22,15 +22,16 @@ primary web root.
     `(*NetworkService).Clone()` returns a deep copy with an independent mutex.
 -   **`Endpoint`, `HasEndpoint`, `Hostname`, `IPAddress`, `Port`, `Host`,
     `URIAuthority`, `URIAuthorities`, `TargetInfo`, `ServiceName`,
-    `SoftwareName`, `WebSoftwareName`, `TransportProtocol`, `IsTCP`,
-    `ApplicationRoot`, and `CrawlResults`**: Nil-safe, read-locked accessors for
-    a deep copy of the service's `NetworkEndpoint` (`nil` when unset), endpoint
-    presence, scalar endpoint fields (`Hostname`, `IPAddress`, `Port`),
-    formatted host and URI authority strings (`Host`, `URIAuthority`,
-    `URIAuthorities`), a `TargetInfo` proto builder (`TargetInfo`), service
-    name, software name, web software name, transport protocol, TCP/unspecified
-    transport check (`IsTCP`), web application root, and a shallow-cloned
-    `*wcpb.CrawlResult` slice (`CrawlResults`).
+    `SoftwareName`, `WebSoftwareName`, `HasWebSoftware`, `WebVersions`,
+    `TransportProtocol`, `IsTCP`, `ApplicationRoot`, and `CrawlResults`**:
+    Nil-safe, read-locked accessors for a deep copy of the service's
+    `NetworkEndpoint` (`nil` when unset), endpoint presence, scalar endpoint
+    fields (`Hostname`, `IPAddress`, `Port`), formatted host and URI authority
+    strings (`Host`, `URIAuthority`, `URIAuthorities`), a `TargetInfo` proto
+    builder (`TargetInfo`), service name, software name, web software name,
+    presence/version helpers, transport protocol, TCP/unspecified transport
+    check (`IsTCP`), web application root, and cloned `*crawl.Result` wrappers
+    (`CrawlResults`).
 -   **`SetEndpoint`, `AddSupportedSSLVersion`, `AddSupportedHTTPMethod`, and
     `SetWebIdentity`**: Nil-safe, write-locked mutators for replacing the
     endpoint (`SetEndpoint`), appending deduplicated TLS versions or HTTP
@@ -50,15 +51,14 @@ primary web root.
     from `BuildAllWebRoots` without a trailing slash, prioritizing the hostname
     so HTTP virtual-host matching succeeds.
 -   **`AddCrawlResults`**: `(*NetworkService).AddCrawlResults(crawlResults
-    []*wcpb.CrawlResult)` appends `crawlResults` to
+    []*crawl.Result)` clones and appends non-nil `crawlResults` to
     `WebServiceContext.CrawlResults` under the write lock, initializing
     `ServiceContext` and `WebServiceContext` when missing.
 -   **`GetCrawlContent` and `WasCrawled`**: `(*NetworkService).GetCrawlContent(
-    uri string) ([]byte, wcpb.CrawlContentType, bool)` resolves relative or
-    absolute `uri` values against `BuildWebRoot()` and returns the first
-    matching `CrawlResult` content, `CrawlContentType`, and `true`, or
-    `(nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false)` when
-    unresolved or absent.
+    uri string) ([]byte, crawl.ContentType, bool)` resolves relative or absolute
+    `uri` values against `BuildWebRoot()` and returns a copy of the first
+    matching crawl content, `crawl.ContentType`, and `true`, or
+    `(nil, crawl.ContentTypeUnspecified, false)` when unresolved or absent.
     `(*NetworkService).WasCrawled(uri string) bool` wraps `GetCrawlContent` to
     report whether the resolved `uri` appears in the service's crawl results.
 -   **`AddVulnerability` and `Vulnerabilities`**:
@@ -74,8 +74,8 @@ primary web root.
 import (
   "fmt"
 
+  "github.com/google/goonami-scanner/core/net/crawl"
   "github.com/google/goonami-scanner/core/net/netservice"
-  wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 func recordAndReadPage(
@@ -92,12 +92,12 @@ func recordAndReadPage(
   }
 
   targetURL := webRoot + "/login"
-  result := wcpb.CrawlResult_builder{
-    CrawlTarget:      wcpb.CrawlTarget_builder{Url: targetURL}.Build(),
-    Content:          payload,
-    CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_RAW,
-  }.Build()
-  service.AddCrawlResults([]*wcpb.CrawlResult{result})
+  result := crawl.New(crawl.Options{
+    URL:         targetURL,
+    Content:     payload,
+    ContentType: crawl.ContentTypeRaw,
+  })
+  service.AddCrawlResults([]*crawl.Result{result})
 
   if body, _, ok := service.GetCrawlContent("/login"); ok {
     return body, nil

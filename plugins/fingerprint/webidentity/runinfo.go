@@ -23,14 +23,13 @@ import (
 	"sync"
 
 	"github.com/google/goonami-scanner/common/clients/httpcrawler"
-
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
+	"github.com/google/goonami-scanner/core/net/crawl"
 )
 
 // runInfo contains internal state for a single run of the fingerprinting module.
 type runInfo struct {
 	mut          sync.Mutex
-	crawlResults map[string]*wcpb.CrawlResult
+	crawlResults map[string]*crawl.Result
 }
 
 // AddVisited records a visited page and its content hash in the crawl results.
@@ -38,15 +37,13 @@ func (r *runInfo) AddVisited(info *httpcrawler.PageInfo, resp *http.Response, co
 	r.mut.Lock()
 	defer r.mut.Unlock()
 
-	r.crawlResults[info.URL] = wcpb.CrawlResult_builder{
-		CrawlTarget: wcpb.CrawlTarget_builder{
-			Url: info.URL,
-		}.Build(),
-		CrawlDepth:       info.Depth,
-		ResponseCode:     int32(resp.StatusCode),
-		Content:          content,
-		CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
-	}.Build()
+	r.crawlResults[info.URL] = crawl.New(crawl.Options{
+		URL:          info.URL,
+		Depth:        info.Depth,
+		ResponseCode: int32(resp.StatusCode),
+		Content:      content,
+		ContentType:  crawl.ContentTypeHash,
+	})
 }
 
 // HasCrawlResult reports whether a crawl result exists for the given URL.
@@ -59,16 +56,16 @@ func (r *runInfo) HasCrawlResult(url string) bool {
 }
 
 // CrawlResults returns all recorded crawl results sorted by target URL.
-func (r *runInfo) CrawlResults() []*wcpb.CrawlResult {
+func (r *runInfo) CrawlResults() []*crawl.Result {
 	r.mut.Lock()
 	defer r.mut.Unlock()
 
-	crawlResults := make([]*wcpb.CrawlResult, 0, len(r.crawlResults))
+	crawlResults := make([]*crawl.Result, 0, len(r.crawlResults))
 	for _, result := range r.crawlResults {
 		crawlResults = append(crawlResults, result)
 	}
-	slices.SortFunc(crawlResults, func(a, b *wcpb.CrawlResult) int {
-		return cmp.Compare(a.GetCrawlTarget().GetUrl(), b.GetCrawlTarget().GetUrl())
+	slices.SortFunc(crawlResults, func(a, b *crawl.Result) int {
+		return cmp.Compare(a.URL(), b.URL())
 	})
 
 	return crawlResults

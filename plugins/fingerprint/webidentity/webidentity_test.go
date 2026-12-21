@@ -2250,3 +2250,33 @@ func TestAreServicesIdenticalDoubleSlashPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestAreServicesIdenticalWebSoftware(t *testing.T) {
+	tests := []struct {
+		name string
+		s1   *nspb.NetworkService
+		s2   *nspb.NetworkService
+		want bool
+	}{
+		{
+			name: "when_only_one_service_has_web_software_returns_false",
+			s1:   buildTestService(npb.NetworkEndpoint_HOSTNAME_PORT, "/app", "WordPress"),
+			s2:   buildTestService(npb.NetworkEndpoint_IP_PORT, "", ""),
+			want: false,
+		},
+		{
+			name: "when_services_have_different_web_software_and_no_crawls_returns_false",
+			s1:   buildTestService(npb.NetworkEndpoint_HOSTNAME_PORT, "/app", "WordPress"),
+			s2:   buildTestService(npb.NetworkEndpoint_IP_PORT, "/app", "Grafana"),
+			want: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := areServicesIdentical(netservice.FromProto(tc.s1), netservice.FromProto(tc.s2)); got != tc.want {
+				t.Errorf("areServicesIdentical() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

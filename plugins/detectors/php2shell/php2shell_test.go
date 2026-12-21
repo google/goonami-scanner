@@ -30,6 +30,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/config"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
@@ -38,7 +39,6 @@ import (
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 const (
@@ -359,28 +359,16 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.FromProto(svc).AddCrawlResults([]*wcpb.CrawlResult{
-					wcpb.CrawlResult_builder{
-						CrawlTarget: wcpb.CrawlTarget_builder{
-							Url:        srv.URL + "/login.php",
-							HttpMethod: "GET",
-						}.Build(),
+				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+					crawl.New(crawl.Options{
+						URL:          srv.URL + "/login.php",
 						ResponseCode: http.StatusNotFound,
-						ResponseHeaders: []*wcpb.HttpHeader{
-							wcpb.HttpHeader_builder{
-								Key:   "Set-Cookie",
-								Value: "FIRSTSESSID=0123456789abcdef; Path=/",
-							}.Build(),
-							wcpb.HttpHeader_builder{
-								Key:   "Set-Cookie",
-								Value: "SECONDSESSID=fedcba9876543210; Path=/",
-							}.Build(),
-							wcpb.HttpHeader_builder{
-								Key:   "Set-Cookie",
-								Value: "THIRDSESSID=aabbccddeeff0011; Path=/",
-							}.Build(),
+						Headers: []crawl.HTTPHeader{
+							{Key: "Set-Cookie", Value: "FIRSTSESSID=0123456789abcdef; Path=/"},
+							{Key: "Set-Cookie", Value: "SECONDSESSID=fedcba9876543210; Path=/"},
+							{Key: "Set-Cookie", Value: "THIRDSESSID=aabbccddeeff0011; Path=/"},
 						},
-					}.Build(),
+					}),
 				})
 				return t.Context(), svc, ""
 			},
@@ -401,20 +389,14 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.FromProto(svc).AddCrawlResults([]*wcpb.CrawlResult{
-					wcpb.CrawlResult_builder{
-						CrawlTarget: wcpb.CrawlTarget_builder{
-							Url:        srv.URL + "/account",
-							HttpMethod: "GET",
-						}.Build(),
+				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+					crawl.New(crawl.Options{
+						URL:          srv.URL + "/account",
 						ResponseCode: http.StatusOK,
-						ResponseHeaders: []*wcpb.HttpHeader{
-							wcpb.HttpHeader_builder{
-								Key:   "Set-Cookie",
-								Value: "APP-SESS-ID=0123456789abcdef0123456789; Path=/; HttpOnly",
-							}.Build(),
+						Headers: []crawl.HTTPHeader{
+							{Key: "Set-Cookie", Value: "APP-SESS-ID=0123456789abcdef0123456789; Path=/; HttpOnly"},
 						},
-					}.Build(),
+					}),
 				})
 				return t.Context(), svc, srv.URL + "/index.php"
 			},
@@ -442,24 +424,15 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.FromProto(svc).AddCrawlResults([]*wcpb.CrawlResult{
-					wcpb.CrawlResult_builder{
-						CrawlTarget: wcpb.CrawlTarget_builder{
-							Url:        srv.URL + "/account",
-							HttpMethod: "GET",
-						}.Build(),
+				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+					crawl.New(crawl.Options{
+						URL:          srv.URL + "/account",
 						ResponseCode: http.StatusOK,
-						ResponseHeaders: []*wcpb.HttpHeader{
-							wcpb.HttpHeader_builder{
-								Key:   "Set-Cookie",
-								Value: "theme_cookie=darkmode1; Path=/",
-							}.Build(),
-							wcpb.HttpHeader_builder{
-								Key:   "Set-Cookie",
-								Value: `CUSTOM_SESS="a1b2_c3.d4~e5%2Cf6"; Path=/; HttpOnly`,
-							}.Build(),
+						Headers: []crawl.HTTPHeader{
+							{Key: "Set-Cookie", Value: "theme_cookie=darkmode1; Path=/"},
+							{Key: "Set-Cookie", Value: `CUSTOM_SESS="a1b2_c3.d4~e5%2Cf6"; Path=/; HttpOnly`},
 						},
-					}.Build(),
+					}),
 				})
 				return t.Context(), svc, srv.URL + "/index.php"
 			},
@@ -489,21 +462,15 @@ func TestDetect(t *testing.T) {
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
 				crawledURL := srv.URL + "/custom/upload.php?PHPSESSID=0123456789abcdef0123456789abcdef&id=42#frag"
-				netservice.FromProto(svc).AddCrawlResults([]*wcpb.CrawlResult{
-					wcpb.CrawlResult_builder{
-						CrawlTarget: wcpb.CrawlTarget_builder{
-							Url:        srv.URL + "/legacy/removed.php",
-							HttpMethod: "GET",
-						}.Build(),
+				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+					crawl.New(crawl.Options{
+						URL:          srv.URL + "/legacy/removed.php",
 						ResponseCode: http.StatusNotFound,
-					}.Build(),
-					wcpb.CrawlResult_builder{
-						CrawlTarget: wcpb.CrawlTarget_builder{
-							Url:        crawledURL,
-							HttpMethod: "GET",
-						}.Build(),
+					}),
+					crawl.New(crawl.Options{
+						URL:          crawledURL,
 						ResponseCode: http.StatusOK,
-					}.Build(),
+					}),
 				})
 				return t.Context(), svc, crawledURL
 			},
@@ -530,20 +497,14 @@ func TestDetect(t *testing.T) {
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
 				extensionlessURL := srv.URL + "/users/login"
-				netservice.FromProto(svc).AddCrawlResults([]*wcpb.CrawlResult{
-					wcpb.CrawlResult_builder{
-						CrawlTarget: wcpb.CrawlTarget_builder{
-							Url:        extensionlessURL,
-							HttpMethod: "GET",
-						}.Build(),
+				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+					crawl.New(crawl.Options{
+						URL:          extensionlessURL,
 						ResponseCode: http.StatusOK,
-						ResponseHeaders: []*wcpb.HttpHeader{
-							wcpb.HttpHeader_builder{
-								Key:   "Content-Type",
-								Value: "application/xhtml+xml; charset=UTF-8",
-							}.Build(),
+						Headers: []crawl.HTTPHeader{
+							{Key: "Content-Type", Value: "application/xhtml+xml; charset=UTF-8"},
 						},
-					}.Build(),
+					}),
 				})
 				return t.Context(), svc, extensionlessURL
 			},

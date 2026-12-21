@@ -29,6 +29,7 @@ import (
 	"testing"
 
 	"github.com/google/goonami-scanner/core/config"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netservice"
@@ -38,7 +39,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 func createNetworkService(host string, port int, tls bool) *netservice.NetworkService {
@@ -372,12 +372,12 @@ func TestFindForService(t *testing.T) {
 			},
 			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
 				svc := createNetworkService("localhost", 8080, false)
-				crawlResult := wcpb.CrawlResult_builder{
-					CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://localhost:8080/login"}.Build(),
-					Content:          []byte(expectedHash),
-					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
-				}.Build()
-				svc.AddCrawlResults([]*wcpb.CrawlResult{crawlResult})
+				crawlResult := crawl.New(crawl.Options{
+					URL:         "http://localhost:8080/login",
+					Content:     []byte(expectedHash),
+					ContentType: crawl.ContentTypeHash,
+				})
+				svc.AddCrawlResults([]*crawl.Result{crawlResult})
 				return svc, func() {}
 			},
 			wantStrategy: []byte("strategy_crawled"),
@@ -405,12 +405,12 @@ func TestFindForService(t *testing.T) {
 				host, portStr, _ := net.SplitHostPort(ts.Listener.Addr().String())
 				port, _ := strconv.Atoi(portStr)
 				svc := createNetworkService(host, port, false)
-				crawlResult := wcpb.CrawlResult_builder{
-					CrawlTarget:      wcpb.CrawlTarget_builder{Url: ts.URL + "/login"}.Build(),
-					Content:          []byte(expectedHash),
-					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED,
-				}.Build()
-				svc.AddCrawlResults([]*wcpb.CrawlResult{crawlResult})
+				crawlResult := crawl.New(crawl.Options{
+					URL:         ts.URL + "/login",
+					Content:     []byte(expectedHash),
+					ContentType: crawl.ContentTypeUnspecified,
+				})
+				svc.AddCrawlResults([]*crawl.Result{crawlResult})
 				return svc, func() {
 					ts.Close()
 					if serverHit {
@@ -443,12 +443,12 @@ func TestFindForService(t *testing.T) {
 				host, portStr, _ := net.SplitHostPort(ts.Listener.Addr().String())
 				port, _ := strconv.Atoi(portStr)
 				svc := createNetworkService(host, port, false)
-				crawlResult := wcpb.CrawlResult_builder{
-					CrawlTarget:      wcpb.CrawlTarget_builder{Url: ts.URL + "/login"}.Build(),
-					Content:          []byte("mismatch_hash"),
-					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
-				}.Build()
-				svc.AddCrawlResults([]*wcpb.CrawlResult{crawlResult})
+				crawlResult := crawl.New(crawl.Options{
+					URL:         ts.URL + "/login",
+					Content:     []byte("mismatch_hash"),
+					ContentType: crawl.ContentTypeHash,
+				})
+				svc.AddCrawlResults([]*crawl.Result{crawlResult})
 				return svc, func() {
 					ts.Close()
 					if serverHit {

@@ -18,11 +18,13 @@
 package netservice
 
 import (
+	"bytes"
 	"fmt"
 	"net/url"
 	"slices"
 	"sync"
 
+	"github.com/google/goonami-scanner/core/net/crawl"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
@@ -265,14 +267,52 @@ func (s *NetworkService) WebSoftwareName() string {
 	return s.proto.GetServiceContext().GetWebServiceContext().GetSoftware().GetName()
 }
 
-// CrawlResults returns a shallow copy of the service's crawl results slice.
-func (s *NetworkService) CrawlResults() []*wcpb.CrawlResult {
+// HasWebSoftware reports whether the service's web service context has a Software entry set.
+func (s *NetworkService) HasWebSoftware() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proto.GetServiceContext().GetWebServiceContext().HasSoftware()
+}
+
+// WebVersions returns the version strings recorded in the web service context, or nil if unset or nil.
+func (s *NetworkService) WebVersions() []string {
 	if s == nil {
 		return nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return slices.Clone(s.proto.GetServiceContext().GetWebServiceContext().GetCrawlResults())
+	versions := s.proto.GetServiceContext().GetWebServiceContext().GetVersionSet().GetVersions()
+	if len(versions) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(versions))
+	for _, v := range versions {
+		out = append(out, v.GetFullVersionString())
+	}
+	return out
+}
+
+// CrawlResults returns cloned crawl.Result wrappers for all crawl results recorded on the service.
+func (s *NetworkService) CrawlResults() []*crawl.Result {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	protos := s.proto.GetServiceContext().GetWebServiceContext().GetCrawlResults()
+	if len(protos) == 0 {
+		return nil
+	}
+	out := make([]*crawl.Result, 0, len(protos))
+	for _, cr := range protos {
+		if wrapped := crawl.FromProto(cr); wrapped != nil {
+			out = append(out, wrapped)
+		}
+	}
+	return out
 }
 
 // HasTLS returns whether the network service supports SSL/TLS.
@@ -375,17 +415,28 @@ func (s *NetworkService) buildAllWebRoots() ([]string, error) {
 	return webRoots, nil
 }
 
-// AddCrawlResults adds the given set of crawl results to the service context.
-func (s *NetworkService) AddCrawlResults(crawlResults []*wcpb.CrawlResult) {
+// AddCrawlResults clones and appends non-nil crawl results to the service context.
+func (s *NetworkService) AddCrawlResults(crawlResults []*crawl.Result) {
 	if s == nil || s.proto == nil {
 		return
+	}
+	var protos []*wcpb.CrawlResult
+	if len(crawlResults) > 0 {
+		protos = make([]*wcpb.CrawlResult, 0, len(crawlResults))
+		for _, cr := range crawlResults {
+			if cr != nil {
+				protos = append(protos, cr.Proto())
+			}
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	wsc := s.ensureWebServiceContext()
-	results := append(wsc.GetCrawlResults(), crawlResults...)
-	wsc.SetCrawlResults(results)
+	if len(protos) > 0 {
+		results := append(wsc.GetCrawlResults(), protos...)
+		wsc.SetCrawlResults(results)
+	}
 }
 
 // SetWebIdentity sets the identified web software, versions, and application root in WebServiceContext.
@@ -425,26 +476,26 @@ func (s *NetworkService) ensureWebServiceContext() *nspb.WebServiceContext {
 	return s.proto.GetServiceContext().GetWebServiceContext()
 }
 
-// GetCrawlContent returns the content of the given URI from the service crawl results.
-func (s *NetworkService) GetCrawlContent(uri string) ([]byte, wcpb.CrawlContentType, bool) {
+// GetCrawlContent returns a copy of the content bytes and content type of the given URI from the service crawl results.
+func (s *NetworkService) GetCrawlContent(uri string) ([]byte, crawl.ContentType, bool) {
 	if s == nil {
-		return nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false
+		return nil, crawl.ContentTypeUnspecified, false
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	targetURL, err := s.absoluteURI(uri)
 	if err != nil {
-		return nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false
+		return nil, crawl.ContentTypeUnspecified, false
 	}
 
 	for _, result := range s.proto.GetServiceContext().GetWebServiceContext().GetCrawlResults() {
 		if result.GetCrawlTarget().GetUrl() == targetURL {
-			return result.GetContent(), result.GetCrawlContentType(), true
+			return bytes.Clone(result.GetContent()), crawl.ContentTypeFromProto(result.GetCrawlContentType()), true
 		}
 	}
 
-	return nil, wcpb.CrawlContentType_CONTENT_TYPE_UNSPECIFIED, false
+	return nil, crawl.ContentTypeUnspecified, false
 }
 
 // WasCrawled returns whether the given URI was crawled on the service.

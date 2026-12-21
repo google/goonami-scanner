@@ -28,11 +28,10 @@ import (
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
-
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 const (
@@ -144,7 +143,7 @@ func (idx *Index) FindForService(ctx context.Context, cfg *config.Config, servic
 		if service.WasCrawled(path) {
 			content, contentType, ok := service.GetCrawlContent(path)
 
-			if !ok || contentType != wcpb.CrawlContentType_CONTENT_TYPE_HASH {
+			if !ok || contentType != crawl.ContentTypeHash {
 				continue
 			}
 

@@ -22,14 +22,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/common/clients/httpcrawler"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	"google.golang.org/protobuf/testing/protocmp"
-
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 func createRunInfo() *runInfo {
 	return &runInfo{
-		crawlResults: make(map[string]*wcpb.CrawlResult),
+		crawlResults: make(map[string]*crawl.Result),
 	}
 }
 
@@ -42,7 +41,7 @@ func TestRunInfoAddVisitedAndCrawlResults(t *testing.T) {
 	tests := []struct {
 		name  string
 		pages []visitedPage
-		want  []*wcpb.CrawlResult
+		want  []*crawl.Result
 	}{
 		{
 			name: "when_multiple_pages_visited_returns_crawl_results_sorted_by_url",
@@ -63,28 +62,28 @@ func TestRunInfoAddVisitedAndCrawlResults(t *testing.T) {
 					content: []byte("content2"),
 				},
 			},
-			want: []*wcpb.CrawlResult{
-				wcpb.CrawlResult_builder{
-					CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://localhost/1"}.Build(),
-					CrawlDepth:       1,
-					ResponseCode:     200,
-					Content:          []byte("content1"),
-					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
-				}.Build(),
-				wcpb.CrawlResult_builder{
-					CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://localhost/2"}.Build(),
-					CrawlDepth:       1,
-					ResponseCode:     404,
-					Content:          []byte("content2"),
-					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
-				}.Build(),
-				wcpb.CrawlResult_builder{
-					CrawlTarget:      wcpb.CrawlTarget_builder{Url: "http://localhost/3"}.Build(),
-					CrawlDepth:       1,
-					ResponseCode:     200,
-					Content:          []byte("content3"),
-					CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
-				}.Build(),
+			want: []*crawl.Result{
+				crawl.New(crawl.Options{
+					URL:          "http://localhost/1",
+					Depth:        1,
+					ResponseCode: 200,
+					Content:      []byte("content1"),
+					ContentType:  crawl.ContentTypeHash,
+				}),
+				crawl.New(crawl.Options{
+					URL:          "http://localhost/2",
+					Depth:        1,
+					ResponseCode: 404,
+					Content:      []byte("content2"),
+					ContentType:  crawl.ContentTypeHash,
+				}),
+				crawl.New(crawl.Options{
+					URL:          "http://localhost/3",
+					Depth:        1,
+					ResponseCode: 200,
+					Content:      []byte("content3"),
+					ContentType:  crawl.ContentTypeHash,
+				}),
 			},
 		},
 	}
@@ -97,8 +96,13 @@ func TestRunInfoAddVisitedAndCrawlResults(t *testing.T) {
 			}
 
 			got := ri.CrawlResults()
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
-				t.Errorf("CrawlResults() returned diff (-want +got):\n%s", diff)
+			if len(got) != len(tc.want) {
+				t.Fatalf("len(ri.CrawlResults()) = %d, want %d", len(got), len(tc.want))
+			}
+			for i := range tc.want {
+				if diff := cmp.Diff(tc.want[i].Proto(), got[i].Proto(), protocmp.Transform()); diff != "" {
+					t.Errorf("CrawlResults()[%d] returned diff (-want +got):\n%s", i, diff)
+				}
 			}
 		})
 	}

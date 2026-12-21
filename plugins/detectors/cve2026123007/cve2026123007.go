@@ -182,7 +182,7 @@ func crawledCandidatePaths(service *netservice.NetworkService, baseURL *url.URL,
 	var paths []string
 	seen := map[string]bool{"/": true}
 	for _, cr := range service.CrawlResults() {
-		p, ok := extractSafeLocalPath(cr.GetCrawlTarget().GetUrl(), baseURL, opts)
+		p, ok := extractSafeLocalPath(cr.URL(), baseURL, opts)
 		if !ok || seen[p] || !hasStaticAssetExtension(p) {
 			continue
 		}

@@ -25,13 +25,12 @@ import (
 	"strings"
 
 	"github.com/google/goonami-scanner/core/log"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/engine"
 	"google.golang.org/protobuf/proto"
 
 	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 type endpointResult struct {
@@ -88,7 +87,7 @@ func sameIdentification(a, b *engine.IdentificationResult) bool {
 		slices.Equal(a.Versions, b.Versions)
 }
 
-func buildIdentifiedServices(ctx context.Context, service *netservice.NetworkService, identifications []*rootResult, crawlResults []*wcpb.CrawlResult) []*netservice.NetworkService {
+func buildIdentifiedServices(ctx context.Context, service *netservice.NetworkService, identifications []*rootResult, crawlResults []*crawl.Result) []*netservice.NetworkService {
 	if len(identifications) == 0 {
 		log.DebugContextf(ctx, log.DebugLevelService, "no matches found for service")
 		service.AddCrawlResults(crawlResults)
@@ -111,10 +110,10 @@ func buildIdentifiedServices(ctx context.Context, service *netservice.NetworkSer
 	return networkServices
 }
 
-func serviceFromUnidentifiedCrawls(service *netservice.NetworkService, knownRoots []string, crawls []*wcpb.CrawlResult) *netservice.NetworkService {
-	var unidentifiedCrawls []*wcpb.CrawlResult
+func serviceFromUnidentifiedCrawls(service *netservice.NetworkService, knownRoots []string, crawls []*crawl.Result) *netservice.NetworkService {
+	var unidentifiedCrawls []*crawl.Result
 	for _, result := range crawls {
-		targetURL := result.GetCrawlTarget().GetUrl()
+		targetURL := result.URL()
 		if slices.ContainsFunc(knownRoots, func(root string) bool { return strings.HasPrefix(targetURL, root) }) {
 			continue
 		}
@@ -131,12 +130,12 @@ func serviceFromUnidentifiedCrawls(service *netservice.NetworkService, knownRoot
 }
 
 // identityToNewService returns a copy of service populated with identification and crawl results.
-func identityToNewService(service *netservice.NetworkService, crawls []*wcpb.CrawlResult, idResult *engine.IdentificationResult, fullRoots []string) *netservice.NetworkService {
+func identityToNewService(service *netservice.NetworkService, crawls []*crawl.Result, idResult *engine.IdentificationResult, fullRoots []string) *netservice.NetworkService {
 	newService := service.Clone()
 
-	var results []*wcpb.CrawlResult
+	var results []*crawl.Result
 	for _, r := range crawls {
-		targetURL := r.GetCrawlTarget().GetUrl()
+		targetURL := r.URL()
 		if slices.ContainsFunc(fullRoots, func(root string) bool { return strings.HasPrefix(targetURL, root) }) {
 			results = append(results, r)
 		}
@@ -255,21 +254,19 @@ func reconcileServices(baseService *netservice.NetworkService, services []*netse
 }
 
 func areServicesIdentical(s1, s2 *netservice.NetworkService) bool {
-	wsc1 := s1.Proto().GetServiceContext().GetWebServiceContext()
-	wsc2 := s2.Proto().GetServiceContext().GetWebServiceContext()
-
-	if wsc1.HasSoftware() && wsc2.HasSoftware() {
-		return wsc1.GetSoftware().GetName() == wsc2.GetSoftware().GetName() &&
-			extractPath(wsc1.GetApplicationRoot()) == extractPath(wsc2.GetApplicationRoot()) &&
-			proto.Equal(wsc1.GetVersionSet(), wsc2.GetVersionSet())
-	}
-
-	if wsc1.HasSoftware() != wsc2.HasSoftware() {
+	if s1.HasWebSoftware() != s2.HasWebSoftware() {
 		return false
 	}
+	if s1.HasWebSoftware() {
+		return s1.WebSoftwareName() == s2.WebSoftwareName() &&
+			extractPath(s1.ApplicationRoot()) == extractPath(s2.ApplicationRoot()) &&
+			slices.Equal(s1.WebVersions(), s2.WebVersions())
+	}
 
-	statuses1 := crawlStatuses(wsc1)
-	statuses2 := crawlStatuses(wsc2)
+	crawls1 := s1.CrawlResults()
+	crawls2 := s2.CrawlResults()
+	statuses1 := crawlStatuses(crawls1)
+	statuses2 := crawlStatuses(crawls2)
 	if len(statuses1) != len(statuses2) {
 		return false
 	}
@@ -281,23 +278,23 @@ func areServicesIdentical(s1, s2 *netservice.NetworkService) bool {
 		paths[path] = struct{}{}
 	}
 	if len(paths) <= 1 {
-		return maps.Equal(crawlHashes(wsc1), crawlHashes(wsc2))
+		return maps.Equal(crawlHashes(crawls1), crawlHashes(crawls2))
 	}
 	return maps.Equal(statuses1, statuses2)
 }
 
-func crawlStatuses(wsc *nspb.WebServiceContext) map[string]int32 {
-	statuses := make(map[string]int32, len(wsc.GetCrawlResults()))
-	for _, r := range wsc.GetCrawlResults() {
-		statuses[extractRequestTarget(r.GetCrawlTarget().GetUrl())] = r.GetResponseCode()
+func crawlStatuses(crawls []*crawl.Result) map[string]int32 {
+	statuses := make(map[string]int32, len(crawls))
+	for _, r := range crawls {
+		statuses[extractRequestTarget(r.URL())] = r.ResponseCode()
 	}
 	return statuses
 }
 
-func crawlHashes(wsc *nspb.WebServiceContext) map[string]string {
-	hashes := make(map[string]string, len(wsc.GetCrawlResults()))
-	for _, r := range wsc.GetCrawlResults() {
-		hashes[extractRequestTarget(r.GetCrawlTarget().GetUrl())] = string(r.GetContent())
+func crawlHashes(crawls []*crawl.Result) map[string]string {
+	hashes := make(map[string]string, len(crawls))
+	for _, r := range crawls {
+		hashes[extractRequestTarget(r.URL())] = string(r.Content())
 	}
 	return hashes
 }

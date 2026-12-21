@@ -208,7 +208,7 @@ func extractCandidatePaths(service *netservice.NetworkService, maxCrawled int) [
 		if addedCrawled >= maxCrawled {
 			break
 		}
-		rawTarget := strings.TrimSpace(cr.GetCrawlTarget().GetUrl())
+		rawTarget := strings.TrimSpace(cr.URL())
 		if rawTarget == "" {
 			continue
 		}
