@@ -19,12 +19,15 @@ package report
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
+	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
+	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -261,6 +264,7 @@ func (s *ScanResults) ToProto() *srpb.ScanResults {
 		return nil
 	}
 
+	targetIP := uniqueTargetIP(s.targetInfo)
 	var scanFindings []*srpb.ScanFinding
 	var detectionProtos []*dpb.DetectionReport
 	for _, d := range s.detections {
@@ -271,7 +275,7 @@ func (s *ScanResults) ToProto() *srpb.ScanResults {
 		if d.IsFinding() {
 			scanFindings = append(scanFindings, srpb.ScanFinding_builder{
 				TargetInfo:     proto.CloneOf(s.targetInfo),
-				NetworkService: d.Service().Proto(),
+				NetworkService: withTargetIP(d.Service().Proto(), targetIP),
 				Vulnerability:  d.Vulnerability(),
 			}.Build())
 		}
@@ -297,4 +301,58 @@ func (s *ScanResults) ToProto() *srpb.ScanResults {
 			DetectionReports: detectionProtos,
 		}.Build(),
 	}.Build()
+}
+
+// uniqueTargetIP returns the target IP address from info if every populated IP
+// across its network endpoints resolves to the same address, or nil otherwise.
+func uniqueTargetIP(info *rpb.TargetInfo) *npb.IpAddress {
+	var resolved *npb.IpAddress
+	for _, ep := range info.GetNetworkEndpoints() {
+		ip := ep.GetIpAddress()
+		addr := strings.TrimSpace(ip.GetAddress())
+		if addr == "" {
+			continue
+		}
+		if resolved == nil {
+			resolved = ip
+			continue
+		}
+		if strings.TrimSpace(resolved.GetAddress()) != addr {
+			return nil
+		}
+	}
+	return resolved
+}
+
+// withTargetIP returns a clone of svc with ip attached when svc has a
+// hostname-based endpoint missing an IP address, promoting HOSTNAME to
+// IP_HOSTNAME and HOSTNAME_PORT to IP_HOSTNAME_PORT. Otherwise it returns svc
+// unchanged so detection reports are not mutated.
+func withTargetIP(svc *nspb.NetworkService, ip *npb.IpAddress) *nspb.NetworkService {
+	if svc == nil || ip == nil {
+		return svc
+	}
+	ep := svc.GetNetworkEndpoint()
+	if strings.TrimSpace(ep.GetIpAddress().GetAddress()) != "" {
+		return svc
+	}
+	if strings.TrimSpace(ep.GetHostname().GetName()) == "" {
+		return svc
+	}
+
+	var promotedType npb.NetworkEndpoint_Type
+	switch ep.GetType() {
+	case npb.NetworkEndpoint_HOSTNAME, npb.NetworkEndpoint_IP_HOSTNAME:
+		promotedType = npb.NetworkEndpoint_IP_HOSTNAME
+	case npb.NetworkEndpoint_HOSTNAME_PORT, npb.NetworkEndpoint_IP_HOSTNAME_PORT:
+		promotedType = npb.NetworkEndpoint_IP_HOSTNAME_PORT
+	default:
+		return svc
+	}
+
+	cloned := proto.CloneOf(svc)
+	clonedEp := cloned.GetNetworkEndpoint()
+	clonedEp.SetType(promotedType)
+	clonedEp.SetIpAddress(proto.CloneOf(ip))
+	return cloned
 }

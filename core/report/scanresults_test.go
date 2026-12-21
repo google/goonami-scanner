@@ -186,3 +186,238 @@ func TestScanResultsNilReceiver(t *testing.T) {
 		t.Errorf("(*ScanResults)(nil) returned unexpected non-zero value")
 	}
 }
+
+func TestScanResultsToProtoTargetIPBackfill(t *testing.T) {
+	vuln := vulnpb.Vulnerability_builder{
+		MainId: vulnpb.VulnerabilityId_builder{Publisher: "FAKE", Value: "Vuln1"}.Build(),
+		Title:  "Fake Vulnerability 1",
+	}.Build()
+
+	ipv4 := func(addr string) *npb.IpAddress {
+		return npb.IpAddress_builder{
+			AddressFamily: npb.AddressFamily_IPV4,
+			Address:       addr,
+		}.Build()
+	}
+	ipv6 := func(addr string) *npb.IpAddress {
+		return npb.IpAddress_builder{
+			AddressFamily: npb.AddressFamily_IPV6,
+			Address:       addr,
+		}.Build()
+	}
+
+	targetEndpoint := func(epType npb.NetworkEndpoint_Type, hostname string, ip *npb.IpAddress) *npb.NetworkEndpoint {
+		b := npb.NetworkEndpoint_builder{
+			Type:      epType,
+			IpAddress: ip,
+		}
+		if hostname != "" {
+			b.Hostname = npb.Hostname_builder{Name: hostname}.Build()
+		}
+		return b.Build()
+	}
+
+	webService := func(epType npb.NetworkEndpoint_Type, hostname string, ip *npb.IpAddress, port uint32) *nspb.NetworkService {
+		ep := npb.NetworkEndpoint_builder{
+			Type:      epType,
+			IpAddress: ip,
+		}
+		if hostname != "" {
+			ep.Hostname = npb.Hostname_builder{Name: hostname}.Build()
+		}
+		if port > 0 {
+			ep.Port = npb.Port_builder{PortNumber: port}.Build()
+		}
+		return nspb.NetworkService_builder{
+			NetworkEndpoint: ep.Build(),
+			ServiceName:     "http",
+		}.Build()
+	}
+
+	tests := []struct {
+		name                 string
+		targetInfo           *rpb.TargetInfo
+		detectionService     *nspb.NetworkService
+		wantFindingService   *nspb.NetworkService
+		wantDetectionService *nspb.NetworkService
+	}{
+		{
+			name: "when_finding_is_hostname_port_and_target_has_single_ipv4_backfills_ip_without_mutating_detection_report",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("1.1.1.1"), 443),
+			wantDetectionService: webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+		},
+		{
+			name: "when_finding_is_hostname_without_port_backfills_ip_and_promotes_to_ip_hostname",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_HOSTNAME, "example.com", nil, 0),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv4("1.1.1.1"), 0),
+			wantDetectionService: webService(npb.NetworkEndpoint_HOSTNAME, "example.com", nil, 0),
+		},
+		{
+			name: "when_finding_is_hostname_port_and_target_has_single_ipv6_preserves_ipv6_address_family",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv6("2001:db8::1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv6("2001:db8::1"), 443),
+			wantDetectionService: webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+		},
+		{
+			name: "when_finding_is_ip_hostname_with_empty_ip_backfills_ip",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP, "", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", nil, 0),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv4("1.1.1.1"), 0),
+			wantDetectionService: webService(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", nil, 0),
+		},
+		{
+			name: "when_finding_is_ip_hostname_port_with_empty_ip_backfills_ip",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP, "", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", nil, 443),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("1.1.1.1"), 443),
+			wantDetectionService: webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", nil, 443),
+		},
+		{
+			name: "when_finding_ip_hostname_port_already_has_ip_leaves_endpoint_unchanged",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("9.9.9.9"), 443),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("9.9.9.9"), 443),
+			wantDetectionService: webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("9.9.9.9"), 443),
+		},
+		{
+			name: "when_finding_ip_port_already_has_ip_leaves_endpoint_unchanged",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("9.9.9.9"), 80),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("9.9.9.9"), 80),
+			wantDetectionService: webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("9.9.9.9"), 80),
+		},
+		{
+			name: "when_finding_ip_port_with_hostname_and_empty_ip_leaves_endpoint_unchanged",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP, "", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_IP_PORT, "example.com", nil, 80),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_PORT, "example.com", nil, 80),
+			wantDetectionService: webService(npb.NetworkEndpoint_IP_PORT, "example.com", nil, 80),
+		},
+		{
+			name: "when_target_info_has_no_ip_leaves_hostname_port_unchanged",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_HOSTNAME, "example.com", nil),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+			wantFindingService:   webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+			wantDetectionService: webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+		},
+		{
+			name: "when_target_info_has_multiple_distinct_ips_leaves_hostname_port_unchanged",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP, "", ipv4("1.1.1.1")),
+					targetEndpoint(npb.NetworkEndpoint_IP, "", ipv4("2.2.2.2")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+			wantFindingService:   webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+			wantDetectionService: webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+		},
+		{
+			name: "when_target_info_repeats_same_ip_backfills_ip",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_HOSTNAME, "alias.example.com", nil),
+					targetEndpoint(npb.NetworkEndpoint_IP, "", ipv4("1.1.1.1")),
+					targetEndpoint(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+			wantFindingService:   webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("1.1.1.1"), 443),
+			wantDetectionService: webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443),
+		},
+		{
+			name: "when_finding_endpoint_has_empty_hostname_leaves_endpoint_unchanged",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP, "", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+			detectionService:     webService(npb.NetworkEndpoint_HOSTNAME_PORT, "", nil, 443),
+			wantFindingService:   webService(npb.NetworkEndpoint_HOSTNAME_PORT, "", nil, 443),
+			wantDetectionService: webService(npb.NetworkEndpoint_HOSTNAME_PORT, "", nil, 443),
+		},
+		{
+			name: "when_finding_has_nil_network_service_leaves_finding_service_nil",
+			targetInfo: rpb.TargetInfo_builder{
+				NetworkEndpoints: []*npb.NetworkEndpoint{
+					targetEndpoint(npb.NetworkEndpoint_IP, "", ipv4("1.1.1.1")),
+				},
+			}.Build(),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			det := DetectionFromProto(dpb.DetectionReport_builder{
+				DetectionStatus: dpb.DetectionStatus_VULNERABILITY_VERIFIED,
+				NetworkService:  tc.detectionService,
+				Vulnerability:   vuln,
+			}.Build())
+			results := NewScanResults(ScanResultsOptions{
+				Status:      ScanStatusSucceeded,
+				TargetAlive: true,
+				TargetInfo:  tc.targetInfo,
+				Detections:  []*Detection{det},
+			})
+
+			got := results.ToProto()
+			if len(got.GetScanFindings()) != 1 {
+				t.Fatalf("len(ScanResults.ToProto().ScanFindings) = %d, want 1", len(got.GetScanFindings()))
+			}
+			if len(got.GetFullDetectionReports().GetDetectionReports()) != 1 {
+				t.Fatalf("len(ScanResults.ToProto().FullDetectionReports.DetectionReports) = %d, want 1", len(got.GetFullDetectionReports().GetDetectionReports()))
+			}
+
+			gotFindingSvc := got.GetScanFindings()[0].GetNetworkService()
+			if diff := cmp.Diff(tc.wantFindingService, gotFindingSvc, protocmp.Transform()); diff != "" {
+				t.Errorf("ScanResults.ToProto() ScanFindings[0].NetworkService diff (-want +got):\n%s", diff)
+			}
+
+			gotDetectionSvc := got.GetFullDetectionReports().GetDetectionReports()[0].GetNetworkService()
+			if diff := cmp.Diff(tc.wantDetectionService, gotDetectionSvc, protocmp.Transform()); diff != "" {
+				t.Errorf("ScanResults.ToProto() FullDetectionReports.DetectionReports[0].NetworkService diff (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

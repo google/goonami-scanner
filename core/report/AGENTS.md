@@ -27,7 +27,9 @@ boundaries (`FromProto` / `ToProto`).
 -   **`ScanResults`**: Immutable scan summary holding status, timestamps,
     target metadata, reconnaissance services, and detections
     (`ScanResultsOptions`, `NewScanResults`, `ScanResultsFromProto`, `Findings`,
-    `ToProto`).
+    `ToProto`). `ToProto` backfills a unique resolved IP from `TargetInfo` onto
+    hostname-only `ScanFinding` endpoints without mutating
+    `FullDetectionReports`.
 
 ## Usage
 

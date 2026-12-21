@@ -214,8 +214,14 @@ func reconcileEndpointResults(baseService *netservice.NetworkService, results []
 	case 2:
 		host, ip := results[0], results[1]
 		// If only one split endpoint responded (e.g., an SNI-required server closing
-		// bare-IP connections with EOF), drop the unresponsive sibling.
+		// bare-IP connections with EOF), drop the unresponsive sibling. Restore the base
+		// endpoint on surviving hostname services so the resolved IP is preserved while
+		// hostname remains prioritized for URI construction; do not restore the hostname
+		// when only the bare IP responded.
 		if host.hasAnyResponse && !ip.hasAnyResponse && len(ip.apps) == 0 {
+			for _, svc := range host.services {
+				svc.SetEndpoint(baseService.Endpoint())
+			}
 			return host.services, host.apps
 		}
 		if ip.hasAnyResponse && !host.hasAnyResponse && len(host.apps) == 0 {

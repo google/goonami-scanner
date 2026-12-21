@@ -1409,10 +1409,12 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 	const (
 		grafanaPage     = "I am Grafana"
 		linkWithEOFPage = `<a href="/broken">broken</a><a href="/v1/app">v1</a>`
+		linkToV1Page    = `<a href="/v1/app">v1</a>`
 	)
 
 	grafanaHash := pageHash(t, grafanaPage)
 	linkWithEOFHash := pageHash(t, linkWithEOFPage)
+	linkToV1Hash := pageHash(t, linkToV1Page)
 
 	fingerprints := []*fpb.WebFingerprint{
 		fpb.WebFingerprint_builder{
@@ -1500,8 +1502,25 @@ func TestFingerprintCrawlEOF(t *testing.T) {
 			hostPages: map[string]string{"/": grafanaPage},
 			eofIP:     true,
 			want: []*nspb.NetworkService{
-				buildTestService(npb.NetworkEndpoint_HOSTNAME_PORT, "/", "grafana",
+				buildTestService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "/", "grafana",
 					buildTestCrawl("{host_uri}/", 0, grafanaHash),
+				),
+			},
+		},
+		{
+			name:   "when_ip_endpoint_returns_eof_restores_base_endpoint_on_all_host_services",
+			epType: npb.NetworkEndpoint_IP_HOSTNAME_PORT,
+			hostPages: map[string]string{
+				"/":       linkToV1Page,
+				"/v1/app": grafanaPage,
+			},
+			eofIP: true,
+			want: []*nspb.NetworkService{
+				buildTestService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "/v1", "grafana",
+					buildTestCrawl("{host_uri}/v1/app", 1, grafanaHash),
+				),
+				buildTestService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "", "",
+					buildTestCrawl("{host_uri}/", 0, linkToV1Hash),
 				),
 			},
 		},
@@ -2123,7 +2142,7 @@ func TestFingerprintEndpointDeduplication(t *testing.T) {
 					fmt.Fprintln(w, "<html><body>home</body></html>")
 				}
 			},
-			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_HOSTNAME_PORT},
+			wantTypes: []npb.NetworkEndpoint_Type{npb.NetworkEndpoint_IP_HOSTNAME_PORT},
 		},
 	}
 
