@@ -6,6 +6,18 @@ introducing circular dependencies between `netservice` and `report`.
 
 ## Services
 
+-   **`Severity` (`SeverityUnspecified`, `SeverityMinimal`, `SeverityLow`,
+    `SeverityMedium`, `SeverityHigh`, `SeverityCritical`)**: Impact severity
+    enum with `ToProto()`, `SeverityFromProto(vulnpb.Severity)`, and `String()`.
+-   **`ID` & `TextDetail`**: Structured vulnerability identifier (`Publisher`,
+    `Value`, `Link`) and UTF-8 text evidence record (`Description`, `Text`).
+-   **`Vulnerability` (`NewVulnerability`, `VulnerabilityFromProto`, `Clone`,
+    `Proto`, `AddTextDetail`, `TextDetails`, accessors)**: Concurrency-safe,
+    nil-safe wrapper around `*vulnpb.Vulnerability` constructed from
+    `VulnerabilityOptions`.
+-   **`VulnerabilityList` (`NewVulnerabilityList`, `VulnerabilityListFromProto`,
+    `Add`, `Vulnerabilities`, `ToProto`)**: Concurrency-safe collection of
+    `*Vulnerability` entries with protobuf list conversion.
 -   **`VulnType` (`VulnTypeUnknown`, `VulnTypeSafe`, `VulnTypePresent`,
     `VulnTypeVerified`)**: Confidence classification for a recorded finding,
     with `IsFinding() bool`, `DetectionStatus(VulnType)`, and
