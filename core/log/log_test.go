@@ -22,9 +22,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/google/goonami-scanner/core/net/netservice"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 )
 
 var buf bytes.Buffer
@@ -135,22 +133,12 @@ func TestDefaultLoggerDebug(t *testing.T) {
 	}
 }
 
-func testService(ip string, hostname string, port uint32) *netservice.NetworkService {
-	ep := npb.NetworkEndpoint_builder{
-		Port: npb.Port_builder{PortNumber: port}.Build(),
-	}
-	if ip != "" {
-		ep.IpAddress = npb.IpAddress_builder{
-			Address:       ip,
-			AddressFamily: npb.AddressFamily_IPV4,
-		}.Build()
-	}
-	if hostname != "" {
-		ep.Hostname = npb.Hostname_builder{Name: hostname}.Build()
-	}
-	return netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: ep.Build(),
-	}.Build())
+func testService(ip string, hostname string, port uint32) *netendpoint.Endpoint {
+	return netendpoint.New(netendpoint.Options{
+		IPAddress: ip,
+		Hostname:  hostname,
+		Port:      port,
+	})
 }
 
 func TestDefaultLoggerPrefix(t *testing.T) {
@@ -158,7 +146,7 @@ func TestDefaultLoggerPrefix(t *testing.T) {
 		name       string
 		host       string
 		module     string
-		service    *netservice.NetworkService
+		service    ServiceEndpoint
 		msg        string
 		wantPrefix string
 		isVuln     bool

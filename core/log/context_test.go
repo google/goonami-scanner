@@ -19,11 +19,9 @@ package log
 import (
 	"context"
 	"testing"
-
-	"github.com/google/goonami-scanner/core/net/netservice"
 )
 
-func buildTestContext(ctx context.Context, host string, module string, service *netservice.NetworkService) context.Context {
+func buildTestContext(ctx context.Context, host string, module string, service ServiceEndpoint) context.Context {
 	switch {
 	case service != nil && module != "":
 		return ContextForModuleAndService(ctx, module, service)
@@ -46,7 +44,7 @@ func TestHostFromContext(t *testing.T) {
 		parentHost string
 		host       string
 		module     string
-		service    *netservice.NetworkService
+		service    ServiceEndpoint
 		want       string
 	}{
 		{
@@ -120,6 +118,48 @@ func TestHostFromContext(t *testing.T) {
 			ctx = buildTestContext(ctx, tc.host, tc.module, tc.service)
 			if got := HostFromContext(ctx); got != tc.want {
 				t.Errorf("HostFromContext() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	clearedCtx := ContextForService(ContextForHost(t.Context(), "10.0.0.1"), nil)
+	if got := HostFromContext(clearedCtx); got != "" {
+		t.Errorf("HostFromContext(nil service) = %q, want empty string", got)
+	}
+}
+
+func TestModuleFromContext(t *testing.T) {
+	testCases := []struct {
+		name string
+		ctx  context.Context
+		want string
+	}{
+		{
+			name: "when_no_module_returns_empty_string",
+			ctx:  t.Context(),
+			want: "",
+		},
+		{
+			name: "when_module_set_directly_returns_module",
+			ctx:  ContextForModule(t.Context(), "my-module"),
+			want: "my-module",
+		},
+		{
+			name: "when_module_and_host_set_returns_module",
+			ctx:  ContextForModuleAndHost(t.Context(), "host-module", "10.0.0.1"),
+			want: "host-module",
+		},
+		{
+			name: "when_module_and_service_set_returns_module",
+			ctx:  ContextForModuleAndService(t.Context(), "svc-module", testService("1.2.3.4", "", 443)),
+			want: "svc-module",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ModuleFromContext(tc.ctx); got != tc.want {
+				t.Errorf("ModuleFromContext() = %q, want %q", got, tc.want)
 			}
 		})
 	}

@@ -18,9 +18,13 @@ package log
 
 import (
 	"context"
-
-	"github.com/google/goonami-scanner/core/net/netservice"
 )
+
+// ServiceEndpoint describes the host and port metadata of a target network service.
+type ServiceEndpoint interface {
+	Host() (string, error)
+	Port() uint32
+}
 
 type (
 	hostKey    struct{}
@@ -44,6 +48,12 @@ func ContextForModule(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, moduleKey{}, name)
 }
 
+// ModuleFromContext returns the module name attached to the context, or an empty string if none is attached.
+func ModuleFromContext(ctx context.Context) string {
+	module, _ := ctx.Value(moduleKey{}).(string)
+	return module
+}
+
 // ContextForModuleAndHost returns a new context with both the module name and the host attached.
 func ContextForModuleAndHost(ctx context.Context, name string, host string) context.Context {
 	return ContextForModule(ContextForHost(ctx, host), name)
@@ -51,7 +61,10 @@ func ContextForModuleAndHost(ctx context.Context, name string, host string) cont
 
 // ContextForService returns a new context with the service information (host
 // and port) attached, clearing any prior host if the endpoint has no address.
-func ContextForService(ctx context.Context, service *netservice.NetworkService) context.Context {
+func ContextForService(ctx context.Context, service ServiceEndpoint) context.Context {
+	if service == nil {
+		return context.WithValue(ContextForHost(ctx, ""), serviceKey{}, 0)
+	}
 	host, _ := service.Host()
 	ctx = ContextForHost(ctx, host)
 	return context.WithValue(ctx, serviceKey{}, int(service.Port()))
@@ -59,6 +72,6 @@ func ContextForService(ctx context.Context, service *netservice.NetworkService) 
 
 // ContextForModuleAndService returns a new context with both the module name and the service
 // information (host and port) attached.
-func ContextForModuleAndService(ctx context.Context, name string, service *netservice.NetworkService) context.Context {
+func ContextForModuleAndService(ctx context.Context, name string, service ServiceEndpoint) context.Context {
 	return ContextForModule(ContextForService(ctx, service), name)
 }

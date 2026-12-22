@@ -43,15 +43,17 @@ inspect the active host via `HostFromContext`.
     attaches a canonical target `host` string to `ctx` (passing `""` clears any
     previously attached host), and `HostFromContext(ctx)` returns the attached
     host string or `""` when none is present.
--   **`ContextForModule` and `ContextForModuleAndHost`**: Attach a module name
-    (`string`), or both a target `host` and module `name`, to a
-    `context.Context`.
--   **`ContextForService` and `ContextForModuleAndService`**: Extract the
-    canonical host (via `netendpoint.ToHost`) and port number from a
-    `*netservice.NetworkService` and attach them—optionally alongside a module
-    `name`—to `ctx`. If `service` is `nil` or its endpoint lacks a valid host
-    address, `ContextForService` clears any prior host attached to `ctx` so
-    subsequent logs and metrics do not inherit a stale host.
+-   **`ContextForModule`, `ModuleFromContext`, and `ContextForModuleAndHost`**:
+    Attach or read a module name (`string`), or attach both a target `host` and
+    module `name`, on a `context.Context`.
+-   **`ServiceEndpoint`, `ContextForService`, `ContextForModuleAndService`**:
+    Extract the canonical host and port number from any `ServiceEndpoint`
+    (`Host() (string, error)` and `Port() uint32`, satisfied by
+    `*netservice.NetworkService` and `*netendpoint.Endpoint`) and attach
+    them—optionally alongside a module `name`—to `ctx`. If `service` is `nil`
+    or lacks a valid host address, `ContextForService` clears any prior host
+    attached to `ctx` so subsequent logs and metrics do not inherit a stale
+    host.
 
 ## Usage
 
