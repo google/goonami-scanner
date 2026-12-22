@@ -39,8 +39,6 @@ import (
 
 	bruteforceconfigpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	configpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	networkpb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	networkservicepb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func smallStore(users, passes []string) *credentialstore.CredentialStore {
@@ -71,7 +69,7 @@ func fastBruteForceConfig(stopAtFirst bool) *config.Config {
 	}.Build())
 }
 
-func startFakePasswordSSHServer(t *testing.T, validCreds map[string]string, acceptAll bool) *networkservicepb.NetworkService {
+func startFakePasswordSSHServer(t *testing.T, validCreds map[string]string, acceptAll bool) *netservice.NetworkService {
 	t.Helper()
 	srv, err := fakessh.New(&ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -90,11 +88,10 @@ func startFakePasswordSSHServer(t *testing.T, validCreds map[string]string, acce
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 
-	svc := proto.CloneOf(srv.NetworkService())
-	return svc
+	return srv.NetworkService()
 }
 
-func startFakeKeyboardInteractiveSSHServer(t *testing.T, validCreds map[string]string) *networkservicepb.NetworkService {
+func startFakeKeyboardInteractiveSSHServer(t *testing.T, validCreds map[string]string) *netservice.NetworkService {
 	t.Helper()
 	srv, err := fakessh.New(&ssh.ServerConfig{
 		KeyboardInteractiveCallback: func(c ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
@@ -116,7 +113,7 @@ func startFakeKeyboardInteractiveSSHServer(t *testing.T, validCreds map[string]s
 	return srv.NetworkService()
 }
 
-func startCancelingSSHServer(t *testing.T, cancel context.CancelFunc) *networkservicepb.NetworkService {
+func startCancelingSSHServer(t *testing.T, cancel context.CancelFunc) *netservice.NetworkService {
 	t.Helper()
 	srv, err := fakessh.New(&ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -306,11 +303,10 @@ func TestDetect_WeakCredentialsFound(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			wrapped := netservice.FromProto(svc)
-			if err := detector.Detect(ctx, wrapped); err != nil {
+			if err := detector.Detect(ctx, svc); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			findings := wrapped.Vulnerabilities()
+			findings := svc.Vulnerabilities()
 			if len(findings) != 1 {
 				t.Fatalf("len(Detect(%v) findings) = %d, want 1", svc, len(findings))
 			}
@@ -319,7 +315,7 @@ func TestDetect_WeakCredentialsFound(t *testing.T) {
 				t.Errorf("finding.Type = %v, want %v", got, finding.VulnTypeVerified)
 			}
 
-			gotCreds := extractFoundCredentials(wrapped)
+			gotCreds := extractFoundCredentials(svc)
 			if diff := cmp.Diff(tc.wantCreds, gotCreds); diff != "" {
 				t.Errorf("Detect(%v) credentials diff (-want +got):\n%s", svc, diff)
 			}
@@ -330,13 +326,13 @@ func TestDetect_WeakCredentialsFound(t *testing.T) {
 func TestDetect_KeyboardInteractiveAndEmptyPassword(t *testing.T) {
 	tests := []struct {
 		name        string
-		serverSetup func(t *testing.T) *networkservicepb.NetworkService
+		serverSetup func(t *testing.T) *netservice.NetworkService
 		opts        *bruteforce.Options
 		wantCreds   []string
 	}{
 		{
 			name: "when_keyboard_interactive_weak_password_matches_returns_verified_finding",
-			serverSetup: func(t *testing.T) *networkservicepb.NetworkService {
+			serverSetup: func(t *testing.T) *netservice.NetworkService {
 				return startFakeKeyboardInteractiveSSHServer(t, map[string]string{"root": "Password"})
 			},
 			opts: &bruteforce.Options{
@@ -346,7 +342,7 @@ func TestDetect_KeyboardInteractiveAndEmptyPassword(t *testing.T) {
 		},
 		{
 			name: "when_keyboard_interactive_password_is_strong_returns_no_findings",
-			serverSetup: func(t *testing.T) *networkservicepb.NetworkService {
+			serverSetup: func(t *testing.T) *netservice.NetworkService {
 				return startFakeKeyboardInteractiveSSHServer(t, map[string]string{"root": "Str0ng_UnGu3ssable_P@ssw0rd!"})
 			},
 			opts: &bruteforce.Options{
@@ -356,7 +352,7 @@ func TestDetect_KeyboardInteractiveAndEmptyPassword(t *testing.T) {
 		},
 		{
 			name: "when_empty_password_matches_with_default_store_returns_verified_finding",
-			serverSetup: func(t *testing.T) *networkservicepb.NetworkService {
+			serverSetup: func(t *testing.T) *netservice.NetworkService {
 				return startFakePasswordSSHServer(t, map[string]string{"root": ""}, false)
 			},
 			opts:      nil,
@@ -374,12 +370,11 @@ func TestDetect_KeyboardInteractiveAndEmptyPassword(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			wrapped := netservice.FromProto(svc)
-			if err := detector.Detect(ctx, wrapped); err != nil {
+			if err := detector.Detect(ctx, svc); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
 
-			gotCreds := extractFoundCredentials(wrapped)
+			gotCreds := extractFoundCredentials(svc)
 			if diff := cmp.Diff(tc.wantCreds, gotCreds); diff != "" {
 				t.Errorf("Detect(%v) credentials diff (-want +got):\n%s", svc, diff)
 			}
@@ -391,35 +386,37 @@ func TestDetect_NoWeakCredentials(t *testing.T) {
 	tests := []struct {
 		name        string
 		validCreds  map[string]string
-		protocol    networkpb.TransportProtocol
+		protocol    netendpoint.TransportProtocol
 		httpMethods []string
 	}{
 		{
 			name:       "when_password_is_strong_returns_no_findings",
 			validCreds: map[string]string{"root": "Str0ng_UnGu3ssable_P@ssw0rd!"},
-			protocol:   networkpb.TransportProtocol_TCP,
+			protocol:   netendpoint.TransportProtocolTCP,
 		},
 		{
 			name:        "when_service_is_web_service_skips_without_findings",
 			validCreds:  map[string]string{"root": "123456"},
-			protocol:    networkpb.TransportProtocol_TCP,
+			protocol:    netendpoint.TransportProtocolTCP,
 			httpMethods: []string{"GET"},
 		},
 		{
 			name:       "when_transport_protocol_is_udp_skips_without_findings",
 			validCreds: map[string]string{"root": "123456"},
-			protocol:   networkpb.TransportProtocol_UDP,
+			protocol:   netendpoint.TransportProtocolUDP,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			svc := startFakePasswordSSHServer(t, tc.validCreds, false)
-			svc.SetTransportProtocol(tc.protocol)
-			if len(tc.httpMethods) > 0 {
-				svc.SetSupportedHttpMethods(tc.httpMethods)
-			}
+			baseSvc := startFakePasswordSSHServer(t, tc.validCreds, false)
+			svc := netservice.New(netservice.Options{
+				Endpoint:             baseSvc.Endpoint(),
+				ServiceName:          baseSvc.ServiceName(),
+				TransportProtocol:    tc.protocol,
+				SupportedHTTPMethods: tc.httpMethods,
+			})
 
 			detector, err := NewWithOptions(ctx, fastBruteForceConfig(true), &bruteforce.Options{
 				CredentialStore: smallStore([]string{"root"}, []string{"123456"}),
@@ -428,12 +425,11 @@ func TestDetect_NoWeakCredentials(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			wrapped := netservice.FromProto(svc)
-			if err := detector.Detect(ctx, wrapped); err != nil {
+			if err := detector.Detect(ctx, svc); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			if len(wrapped.Vulnerabilities()) != 0 {
-				t.Errorf("Detect(%v) recorded %d findings, want 0", svc, len(wrapped.Vulnerabilities()))
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) recorded %d findings, want 0", svc, len(svc.Vulnerabilities()))
 			}
 		})
 	}
@@ -453,23 +449,19 @@ func TestDetect_PublicKeyOnlyAndNonSSHService(t *testing.T) {
 	closedPort := uint32(closedLn.Addr().(*net.TCPAddr).Port)
 	_ = closedLn.Close()
 
-	closedSvc := networkservicepb.NetworkService_builder{
+	closedSvc := netservice.New(netservice.Options{
 		ServiceName: "ssh",
-		NetworkEndpoint: networkpb.NetworkEndpoint_builder{
-			Type: networkpb.NetworkEndpoint_IP_PORT,
-			IpAddress: networkpb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: networkpb.AddressFamily_IPV4,
-			}.Build(),
-			Port: networkpb.Port_builder{
-				PortNumber: closedPort,
-			}.Build(),
-		}.Build(),
-	}.Build()
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          closedPort,
+		}),
+	})
 
 	tests := []struct {
 		name string
-		svc  *networkservicepb.NetworkService
+		svc  *netservice.NetworkService
 	}{
 		{
 			name: "when_public_key_only_ssh_server_skips_brute_forcing",
@@ -491,12 +483,11 @@ func TestDetect_PublicKeyOnlyAndNonSSHService(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			wrapped := netservice.FromProto(tc.svc)
-			if err := detector.Detect(ctx, wrapped); err != nil {
+			if err := detector.Detect(ctx, tc.svc); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", tc.svc, err)
 			}
-			if len(wrapped.Vulnerabilities()) != 0 {
-				t.Errorf("Detect(%v) recorded %d findings, want 0", tc.svc, len(wrapped.Vulnerabilities()))
+			if len(tc.svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) recorded %d findings, want 0", tc.svc, len(tc.svc.Vulnerabilities()))
 			}
 		})
 	}
@@ -504,10 +495,10 @@ func TestDetect_PublicKeyOnlyAndNonSSHService(t *testing.T) {
 
 func TestHandler_FingerprintErrors(t *testing.T) {
 	h := &Handler{client: sshclient.New(fastBruteForceConfig(true))}
-	invalidSvc := networkservicepb.NetworkService_builder{
-		ServiceName:     "ssh",
-		NetworkEndpoint: &networkpb.NetworkEndpoint{},
-	}.Build()
+	invalidSvc := netservice.New(netservice.Options{
+		ServiceName: "ssh",
+		Endpoint:    netendpoint.New(netendpoint.Options{}),
+	})
 
 	tests := []struct {
 		name                string
@@ -544,7 +535,7 @@ func TestHandler_FingerprintErrors(t *testing.T) {
 				cancel()
 			}
 
-			_, err := h.Fingerprint(ctx, netservice.FromProto(svc))
+			_, err := h.Fingerprint(ctx, svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Fingerprint(%v) error = %v, want %v", svc, err, tc.wantErr)
 			}
@@ -554,10 +545,10 @@ func TestHandler_FingerprintErrors(t *testing.T) {
 
 func TestHandler_TestCredentialErrors(t *testing.T) {
 	h := &Handler{client: sshclient.New(fastBruteForceConfig(true))}
-	invalidSvc := networkservicepb.NetworkService_builder{
-		ServiceName:     "ssh",
-		NetworkEndpoint: &networkpb.NetworkEndpoint{},
-	}.Build()
+	invalidSvc := netservice.New(netservice.Options{
+		ServiceName: "ssh",
+		Endpoint:    netendpoint.New(netendpoint.Options{}),
+	})
 	cred := bruteforce.Credential{Username: "root", Password: "123"}
 
 	tests := []struct {
@@ -595,7 +586,7 @@ func TestHandler_TestCredentialErrors(t *testing.T) {
 				cancel()
 			}
 
-			_, err := h.TestCredential(ctx, netservice.FromProto(svc), cred)
+			_, err := h.TestCredential(ctx, svc, cred)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("TestCredential(%v, %v) error = %v, want %v", svc, cred, err, tc.wantErr)
 			}
@@ -608,7 +599,7 @@ func TestDetect_StopsCleanlyOnMidRunTransportFailure(t *testing.T) {
 
 	// Proxy TCP connections: forward the first connection (fingerprint probe), then
 	// close subsequent connections immediately to simulate a target dropping SSH traffic.
-	targetAddr, err := netendpoint.ToURIAuthority(netendpoint.FromProto(targetSvc.GetNetworkEndpoint()))
+	targetAddr, err := targetSvc.URIAuthority()
 	if err != nil {
 		t.Fatalf("ToURIAuthority() failed: %v", err)
 	}
@@ -649,20 +640,16 @@ func TestDetect_StopsCleanlyOnMidRunTransportFailure(t *testing.T) {
 	}()
 
 	proxyAddr := ln.Addr().(*net.TCPAddr)
-	svc := networkservicepb.NetworkService_builder{
+	svc := netservice.New(netservice.Options{
 		ServiceName:       "ssh",
-		TransportProtocol: networkpb.TransportProtocol_TCP,
-		NetworkEndpoint: networkpb.NetworkEndpoint_builder{
-			Type: networkpb.NetworkEndpoint_IP_PORT,
-			IpAddress: networkpb.IpAddress_builder{
-				Address:       proxyAddr.IP.String(),
-				AddressFamily: networkpb.AddressFamily_IPV4,
-			}.Build(),
-			Port: networkpb.Port_builder{
-				PortNumber: uint32(proxyAddr.Port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		TransportProtocol: netendpoint.TransportProtocolTCP,
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     proxyAddr.IP.String(),
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(proxyAddr.Port),
+		}),
+	})
 
 	detector, err := NewWithOptions(t.Context(), fastBruteForceConfig(true), &bruteforce.Options{
 		CredentialStore: smallStore([]string{"root", "admin", "user"}, []string{"p1", "p2", "p3"}),
@@ -671,12 +658,11 @@ func TestDetect_StopsCleanlyOnMidRunTransportFailure(t *testing.T) {
 		t.Fatalf("NewWithOptions() unexpected error: %v", err)
 	}
 
-	wrapped := netservice.FromProto(svc)
-	if err := detector.Detect(t.Context(), wrapped); err != nil {
+	if err := detector.Detect(t.Context(), svc); err != nil {
 		t.Fatalf("Detect() unexpected error: %v", err)
 	}
-	if len(wrapped.Vulnerabilities()) != 0 {
-		t.Errorf("len(Vulnerabilities()) = %d, want 0", len(wrapped.Vulnerabilities()))
+	if len(svc.Vulnerabilities()) != 0 {
+		t.Errorf("len(Vulnerabilities()) = %d, want 0", len(svc.Vulnerabilities()))
 	}
 	// 1 fingerprint probe + maxConsecutiveTransportErrors (3) failed attempts = 4 connections, not 1+9=10.
 	if got, want := connCount.Load(), int32(1+maxConsecutiveTransportErrors); got != want {

@@ -30,12 +30,12 @@ import (
 	"strings"
 
 	"github.com/google/goonami-scanner/common/templatedengine/environment"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/encoding/prototext"
 
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
 	ttpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 // LoadPluginsAndTests walks the given filesystem and unmarshals all TemplatedPlugin and
@@ -198,8 +198,8 @@ func MatchesConditions(ctx context.Context, r *http.Request, cond *ttpb.MockHttp
 	return true
 }
 
-// ServiceForServer builds a NetworkService proto pointing to the given httptest.Server.
-func ServiceForServer(server *httptest.Server) (*nspb.NetworkService, error) {
+// ServiceForServer builds a NetworkService pointing to the given httptest.Server.
+func ServiceForServer(server *httptest.Server) (*netservice.NetworkService, error) {
 	rawURL := strings.TrimPrefix(server.URL, "http://")
 	hostPort := strings.Split(rawURL, ":")
 	if len(hostPort) != 2 {
@@ -210,19 +210,15 @@ func ServiceForServer(server *httptest.Server) (*nspb.NetworkService, error) {
 	port := 80
 	fmt.Sscanf(hostPort[1], "%d", &port)
 
-	return nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type:     npb.NetworkEndpoint_IP_HOSTNAME_PORT,
-			Hostname: npb.Hostname_builder{Name: host}.Build(),
-			IpAddress: npb.IpAddress_builder{
-				AddressFamily: npb.AddressFamily_IPV4,
-				Address:       host,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
+	return netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPHostnamePort,
+			Hostname:      host,
+			IPAddress:     host,
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(port),
+		}),
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST", "PUT", "DELETE", "HEAD"},
-	}.Build(), nil
+		SupportedHTTPMethods: []string{"GET", "POST", "PUT", "DELETE", "HEAD"},
+	}), nil
 }

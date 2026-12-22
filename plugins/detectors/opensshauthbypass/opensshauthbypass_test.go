@@ -40,8 +40,6 @@ import (
 
 	sccpb "github.com/google/goonami-scanner/common/clients/sshclient/ssh_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const testOpenSSHBanner = "SSH-2.0-OpenSSH_9.9"
@@ -190,7 +188,7 @@ func startControllableTCPProxy(t *testing.T, upstreamAddr string) (string, *atom
 	}
 }
 
-func makeServiceForAddr(t *testing.T, addr, serviceName string) *nspb.NetworkService {
+func makeServiceForAddr(t *testing.T, addr, serviceName string) *netservice.NetworkService {
 	t.Helper()
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -200,19 +198,15 @@ func makeServiceForAddr(t *testing.T, addr, serviceName string) *nspb.NetworkSer
 	if _, scanErr := fmt.Sscanf(portStr, "%d", &port); scanErr != nil {
 		t.Fatalf("fmt.Sscanf(%q) failed: %v", portStr, scanErr)
 	}
-	return nspb.NetworkService_builder{
+	return netservice.New(netservice.Options{
 		ServiceName: serviceName,
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       host,
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     host,
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(port),
+		}),
+	})
 }
 
 func TestNew(t *testing.T) {
@@ -263,14 +257,14 @@ func TestDetect(t *testing.T) {
 		name          string
 		cfg           *config.Config
 		customSleepFn func(t *testing.T, sleepCalls *atomic.Int32) func(context.Context, time.Duration) error
-		setup         func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32))
+		setup         func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32))
 		wantFindings  bool
 		wantUsername  string
 		wantErr       error
 	}{
 		{
 			name: "when_vulnerable_openssh_server_for_root_returns_verified_finding",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -291,7 +285,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_vulnerable_openssh_requires_second_attempt_in_connection_returns_verified_finding",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				var attempts atomic.Int32
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
@@ -314,7 +308,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_root_rejected_and_non_root_alpine_vulnerable_on_second_prompt_returns_verified_finding",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				var alpinePrompts atomic.Int32
 				var sawShortNegativeControl atomic.Bool
 				srv, err := fakessh.New(&ssh.ServerConfig{
@@ -349,7 +343,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_only_final_guest_candidate_is_vulnerable_verifies_guest_account",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -370,7 +364,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_patched_openssh_rejects_long_password_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -390,7 +384,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_second_long_password_rejected_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -410,7 +404,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_honeypot_accepts_short_password_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -427,7 +421,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_first_user_accepts_short_password_continues_and_verifies_later_locked_user",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -451,7 +445,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_non_openssh_dropbear_banner_aborts_after_single_connection",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: "SSH-2.0-dropbear_2024.85",
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -479,7 +473,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_second_long_probe_aborts_service_does_not_continue_to_next_candidate",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -509,7 +503,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_keyboard_interactive_only_aborts_after_single_connection",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					KeyboardInteractiveCallback: func(c ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
@@ -534,7 +528,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_first_user_drops_prompt_one_before_rejection_aborts_after_first_connection",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				dropDone := make(chan struct{})
 				t.Cleanup(func() { close(dropDone) })
 				var closeActive func()
@@ -566,7 +560,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_first_user_rejects_prompt_one_and_drops_prompt_two_continues_to_alpine",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				dropDone := make(chan struct{})
 				t.Cleanup(func() { close(dropDone) })
 				var rootAttempts atomic.Int32
@@ -601,7 +595,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_password_auth_unsupported_aborts_after_single_connection",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
@@ -626,7 +620,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_connection_refused_aborts_immediately_with_zero_sleeps",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				listener, err := net.Listen("tcp", "127.0.0.1:0")
 				if err != nil {
 					t.Fatalf("net.Listen failed: %v", err)
@@ -643,7 +637,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_unconfirmed_endpoint_drops_with_zero_bytes_performs_zero_retries_even_when_labeled_ssh",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				proxyAddr, connCount := startCountingTCPProxy(t, "127.0.0.1:1", func(int32) bool { return true })
 				return t.Context(), makeServiceForAddr(t, proxyAddr, "ssh"), func(t *testing.T, sleepCalls int32) {
 					if got := connCount.Load(); got != 1 {
@@ -658,7 +652,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_openssh_banner_confirmed_on_any_port_retries_subsequent_zero_byte_drops",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -687,7 +681,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_cumulative_penalty_retries_exhausted_across_users_stops_at_per_service_cap",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -721,7 +715,7 @@ func TestDetect(t *testing.T) {
 					return context.Canceled
 				}
 			},
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -749,59 +743,56 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_web_service_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
-				svc := nspb.NetworkService_builder{
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
+				svc := netservice.New(netservice.Options{
 					ServiceName:          "http",
-					SupportedHttpMethods: []string{"GET"},
-					NetworkEndpoint: npb.NetworkEndpoint_builder{
-						Type:      npb.NetworkEndpoint_IP_PORT,
-						IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-						Port:      npb.Port_builder{PortNumber: 80}.Build(),
-					}.Build(),
-				}.Build()
+					SupportedHTTPMethods: []string{"GET"},
+					Endpoint: netendpoint.New(netendpoint.Options{
+						IPAddress: "127.0.0.1",
+						Port:      80,
+					}),
+				})
 				return t.Context(), svc, nil
 			},
 			wantFindings: false,
 		},
 		{
 			name: "when_tls_service_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
-				svc := nspb.NetworkService_builder{
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
+				svc := netservice.New(netservice.Options{
 					ServiceName:          "unknown",
-					SupportedSslVersions: []string{"TLSv1.3"},
-					NetworkEndpoint: npb.NetworkEndpoint_builder{
-						Type:      npb.NetworkEndpoint_IP_PORT,
-						IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-						Port:      npb.Port_builder{PortNumber: 2222}.Build(),
-					}.Build(),
-				}.Build()
+					SupportedSSLVersions: []string{"TLSv1.3"},
+					Endpoint: netendpoint.New(netendpoint.Options{
+						IPAddress: "127.0.0.1",
+						Port:      2222,
+					}),
+				})
 				return t.Context(), svc, nil
 			},
 			wantFindings: false,
 		},
 		{
 			name: "when_udp_service_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
-				svc := nspb.NetworkService_builder{
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
+				svc := netservice.New(netservice.Options{
 					ServiceName:       "ssh",
-					TransportProtocol: npb.TransportProtocol_UDP,
-					NetworkEndpoint: npb.NetworkEndpoint_builder{
-						Type:      npb.NetworkEndpoint_IP_PORT,
-						IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-						Port:      npb.Port_builder{PortNumber: 22}.Build(),
-					}.Build(),
-				}.Build()
+					TransportProtocol: netendpoint.TransportProtocolUDP,
+					Endpoint: netendpoint.New(netendpoint.Options{
+						IPAddress: "127.0.0.1",
+						Port:      22,
+					}),
+				})
 				return t.Context(), svc, nil
 			},
 			wantFindings: false,
 		},
 		{
 			name: "when_invalid_network_endpoint_returns_error",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
-				svc := nspb.NetworkService_builder{
-					ServiceName:     "ssh",
-					NetworkEndpoint: npb.NetworkEndpoint_builder{}.Build(),
-				}.Build()
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
+				svc := netservice.New(netservice.Options{
+					ServiceName: "ssh",
+					Endpoint:    netendpoint.New(netendpoint.Options{}),
+				})
 				return t.Context(), svc, nil
 			},
 			wantFindings: false,
@@ -809,10 +800,10 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_context_canceled_before_start_returns_error",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
-				svc := nspb.NetworkService_builder{ServiceName: "ssh"}.Build()
+				svc := netservice.New(netservice.Options{ServiceName: "ssh"})
 				return ctx, svc, nil
 			},
 			wantFindings: false,
@@ -820,7 +811,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_context_canceled_during_first_probe_returns_error",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				ctx, cancel := context.WithCancel(t.Context())
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
@@ -840,7 +831,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_context_canceled_during_second_probe_returns_error",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				ctx, cancel := context.WithCancel(t.Context())
 				var attempts atomic.Int32
 				srv, err := fakessh.New(&ssh.ServerConfig{
@@ -864,7 +855,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_context_canceled_during_short_probe_returns_error",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				ctx, cancel := context.WithCancel(t.Context())
 				var attempts atomic.Int32
 				srv, err := fakessh.New(&ssh.ServerConfig{
@@ -895,7 +886,7 @@ func TestDetect(t *testing.T) {
 					}.Build(),
 				}.Build(),
 			}.Build()),
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				listener, err := net.Listen("tcp", "127.0.0.1:0")
 				if err != nil {
 					t.Fatalf("net.Listen failed: %v", err)
@@ -927,7 +918,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_non_ssh_service_sends_http_banner_returns_no_findings_after_one_connection",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				listener, err := net.Listen("tcp", "127.0.0.1:0")
 				if err != nil {
 					t.Fatalf("net.Listen failed: %v", err)
@@ -964,7 +955,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_short_probe_connection_refused_returns_no_findings_with_zero_sleeps",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				ready := make(chan struct{})
 				var attempts atomic.Int32
 				var srv *fakessh.Server
@@ -1004,7 +995,7 @@ func TestDetect(t *testing.T) {
 					}.Build(),
 				}.Build(),
 			}.Build()),
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, func(t *testing.T, sleepCalls int32)) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, func(t *testing.T, sleepCalls int32)) {
 				srv, err := fakessh.New(&ssh.ServerConfig{
 					ServerVersion: testOpenSSHBanner,
 					PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
@@ -1058,7 +1049,7 @@ func TestDetect(t *testing.T) {
 				}
 			}
 
-			wrapped := netservice.FromProto(svc)
+			wrapped := svc
 			err = mod.Detect(ctx, wrapped)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)

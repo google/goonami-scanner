@@ -29,7 +29,6 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
-	"github.com/google/goonami-scanner/core/net/netservice"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
@@ -92,11 +91,10 @@ func runTestCase(t *testing.T, plugin *tpb.TemplatedPlugin, tc *ttpb.TemplatedPl
 	httpmock := faketemplated.NewHTTPServer(ctx, tc.GetMockHttpServer(), env)
 	defer httpmock.Close()
 
-	servicePB, err := faketemplated.ServiceForServer(httpmock)
+	service, err := faketemplated.ServiceForServer(httpmock)
 	if err != nil {
 		t.Fatalf("ServiceForServer() failed: %v", err)
 	}
-	service := netservice.FromProto(servicePB)
 	env.InitializeFor(ctx, service)
 
 	detector, err := templatedengine.NewForTesting(ctx, cfg, plugin, env)

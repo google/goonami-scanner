@@ -165,7 +165,7 @@ func TestNew(t *testing.T) {
 				t.Errorf("server.Port() = %d, want > 0", server.Port())
 			}
 			svc := server.NetworkService()
-			if svc.GetServiceName() != "ssh" {
+			if svc.ServiceName() != "ssh" {
 				t.Errorf("server.NetworkService() = %v, want valid ssh service", svc)
 			}
 

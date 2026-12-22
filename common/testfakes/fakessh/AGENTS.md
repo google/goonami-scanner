@@ -7,7 +7,7 @@ host key, supporting custom `ssh.ServerConfig` setups as well as preconfigured
 password and public-key-only authentication modes. Accepted connections complete
 authentication and immediately close opened channels while discarding requests,
 and helper accessors expose the bound address, port, and a Tsunami
-`NetworkService` protobuf descriptor.
+`NetworkService` descriptors.
 
 ## Services
 
@@ -32,8 +32,8 @@ and helper accessors expose the bound address, port, and a Tsunami
 -   **`(*Server).Addr() string` and `(*Server).Port() int`**: Return the bound
     `127.0.0.1:<port>` TCP address string and integer port number that the
     server is listening on.
--   **`(*Server).NetworkService() *nspb.NetworkService`**: Constructs a Tsunami
-    `NetworkService` protobuf message (`service_name: "ssh"`, IPv4 `127.0.0.1`,
+-   **`(*Server).NetworkService() *netservice.NetworkService`**: Constructs a
+    `*netservice.NetworkService` (`service_name: "ssh"`, IPv4 `127.0.0.1`,
     and `Port()`) targeting the running fake server for plugin tests.
 -   **`(*Server).Close() error`**: Stops the server by closing its underlying
     TCP listener, ignoring `nil` listeners and `net.ErrClosed` errors for

@@ -388,7 +388,7 @@ func TestServiceForServer(t *testing.T) {
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("ServiceForServer() error = %v, wantErr %v", err, tc.wantErr)
 			}
-			if !tc.wantErr && svc.GetNetworkEndpoint().GetPort().GetPortNumber() == 0 {
+			if !tc.wantErr && svc.Port() == 0 {
 				t.Errorf("ServiceForServer() returned port 0, want non-zero")
 			}
 		})

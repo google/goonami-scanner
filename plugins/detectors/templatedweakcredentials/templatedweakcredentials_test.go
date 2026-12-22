@@ -46,7 +46,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
 	ttpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const mockPluginTextproto = `
@@ -334,7 +333,7 @@ func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 		pluginProtoText     string
 		responseFunc        func(w http.ResponseWriter, r *http.Request)
 		bfCfg               *bfpb.BruteForceConfig
-		customServiceSetup  func(ts *httptest.Server) *nspb.NetworkService
+		customServiceSetup  func(ts *httptest.Server) *netservice.NetworkService
 		expectVulnerability bool
 		expectError         bool
 		wantBudgetExhausted int64
@@ -400,8 +399,8 @@ func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 			responseFunc: func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			},
-			customServiceSetup: func(ts *httptest.Server) *nspb.NetworkService {
-				return &nspb.NetworkService{}
+			customServiceSetup: func(ts *httptest.Server) *netservice.NetworkService {
+				return netservice.New(netservice.Options{})
 			},
 			expectError: true,
 		},
@@ -513,17 +512,16 @@ func TestTemplatedWeakCredentialsDetector(t *testing.T) {
 			ts := httptest.NewServer(http.HandlerFunc(tc.responseFunc))
 			defer ts.Close()
 
-			var servicePB *nspb.NetworkService
+			var service *netservice.NetworkService
 			if tc.customServiceSetup != nil {
-				servicePB = tc.customServiceSetup(ts)
+				service = tc.customServiceSetup(ts)
 			} else {
 				var err error
-				servicePB, err = faketemplated.ServiceForServer(ts)
+				service, err = faketemplated.ServiceForServer(ts)
 				if err != nil {
 					t.Fatalf("ServiceForServer() failed: %v", err)
 				}
 			}
-			service := netservice.FromProto(servicePB)
 
 			env := environment.New(cfg)
 			env.InitializeFor(ctx, service)
@@ -737,11 +735,10 @@ func runTestCase(t *testing.T, plugin *tpb.TemplatedPlugin, tc *ttpb.TemplatedPl
 	httpmock := faketemplated.NewHTTPServer(ctx, tc.GetMockHttpServer(), env)
 	defer httpmock.Close()
 
-	servicePB, err := faketemplated.ServiceForServer(httpmock)
+	service, err := faketemplated.ServiceForServer(httpmock)
 	if err != nil {
 		t.Fatalf("ServiceForServer() failed: %v", err)
 	}
-	service := netservice.FromProto(servicePB)
 	env.InitializeFor(ctx, service)
 
 	detector, err := newDetectorForTesting(ctx, cfg, plugin, env)

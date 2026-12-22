@@ -37,10 +37,10 @@ network dependencies.
     substring checks are present, it reads and restores `r.Body` so subsequent
     readers can still consume the payload.
 -   **`ServiceForServer`**: `ServiceForServer(server)` parses the `host:port`
-    address from `server.URL` and returns an HTTP `*nspb.NetworkService` with an
-    `IP_HOSTNAME_PORT` IPv4 endpoint supporting `GET`, `POST`, `PUT`, `DELETE`,
-    and `HEAD`. It returns an error if `server.URL` cannot be split into a host
-    and port.
+    address from `server.URL` and returns an HTTP `*netservice.NetworkService`
+    with an `IP_HOSTNAME_PORT` IPv4 endpoint supporting `GET`, `POST`, `PUT`,
+    `DELETE`, and `HEAD`. It returns an error if `server.URL` cannot be split
+    into a host and port.
 
 ## Usage
 

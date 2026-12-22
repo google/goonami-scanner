@@ -23,10 +23,9 @@ import (
 	"net"
 	"strconv"
 
+	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"golang.org/x/crypto/ssh"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -194,19 +193,15 @@ func (s *Server) Port() int {
 	return s.port
 }
 
-// NetworkService creates a NetworkService proto pointing to this fake SSH server.
-func (s *Server) NetworkService() *nspb.NetworkService {
-	return nspb.NetworkService_builder{
+// NetworkService creates a NetworkService pointing to this fake SSH server.
+func (s *Server) NetworkService() *netservice.NetworkService {
+	return netservice.New(netservice.Options{
 		ServiceName: "ssh",
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(s.port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(s.port),
+		}),
+	})
 }
