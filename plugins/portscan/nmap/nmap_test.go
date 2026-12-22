@@ -26,12 +26,10 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakenmap"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/testing/protocmp"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
-	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 )
 
 func TestNew(t *testing.T) {
@@ -46,290 +44,197 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func newExpectedPortScan(ep *netendpoint.Endpoint, services ...*netservice.NetworkService) *report.PortScan {
+	ps := report.NewPortScan(ep)
+	ps.AddService(services...)
+	return ps
+}
+
 func TestScan(t *testing.T) {
 	genericNmapErr := errors.New("nmap error")
 	testCases := []struct {
 		name     string
 		client   nmap.Client
 		testFile string
-		want     *rpb.PortScanningReport
+		want     *report.PortScan
 		wantErr  error
 	}{
 		{
 			name:     "when_endpoint_is_hostname_returns_hostname_endpoint",
 			testFile: "endpoint_is_hostname.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type:     npb.NetworkEndpoint_HOSTNAME,
-							Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:     netendpoint.EndpointTypeHostname,
+					Hostname: "localhost",
+				}),
+			),
 		},
 		{
 			name:     "when_endpoint_is_ip_hostname_returns_ip_hostname_endpoint",
 			testFile: "endpoint_is_ip_hostname.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type:     npb.NetworkEndpoint_IP_HOSTNAME,
-							Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIPHostname,
+					Hostname:      "localhost",
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+				}),
+			),
 		},
 		{
 			name:     "when_endpoint_is_ipv4_returns_ipv4_endpoint",
 			testFile: "endpoint_is_ipv4.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIP,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+				}),
+			),
 		},
 		{
 			name:     "when_endpoint_is_ipv6_returns_ipv6_endpoint",
 			testFile: "endpoint_is_ipv6.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "::1",
-								AddressFamily: npb.AddressFamily_IPV6,
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIP,
+					IPAddress:     "::1",
+					AddressFamily: netendpoint.AddressFamilyIPv6,
+				}),
+			),
 		},
 		{
 			name:     "when_localhost_http_with_cpe_returns_parsed_service",
 			testFile: "localhostHttpWithCpe.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-				NetworkServices: []*nspb.NetworkService{
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP_PORT,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 7001,
-							}.Build(),
-						}.Build(),
-						ServiceName:       "http",
-						TransportProtocol: npb.TransportProtocol_TCP,
-						Cpes:              []string{"cpe:/a:oracle:weblogic_server"},
-						Software: spb.Software_builder{
-							Name: "Oracle WebLogic admin httpd",
-						}.Build(),
-					}.Build(),
-				},
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIP,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:          netendpoint.EndpointTypeIPPort,
+						IPAddress:     "127.0.0.1",
+						AddressFamily: netendpoint.AddressFamilyIPv4,
+						Port:          7001,
+					}),
+					ServiceName:       "http",
+					TransportProtocol: netendpoint.TransportProtocolTCP,
+					CPEs:              []string{"cpe:/a:oracle:weblogic_server"},
+					SoftwareName:      "Oracle WebLogic admin httpd",
+				}),
+			),
 		},
 		{
 			name:     "when_localhost_https_with_ssl_versions_and_methods_returns_parsed_service",
 			testFile: "localhostHttpsWithSslVersionsAndMethods.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-				NetworkServices: []*nspb.NetworkService{
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP_PORT,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 443,
-							}.Build(),
-						}.Build(),
-						ServiceName:       "http",
-						TransportProtocol: npb.TransportProtocol_TCP,
-						Cpes:              []string{"cpe:/a:apache:http_server:2.4.56"},
-						Software: spb.Software_builder{
-							Name: "Apache httpd",
-						}.Build(),
-						VersionSet: spb.VersionSet_builder{
-							Versions: []*spb.Version{
-								spb.Version_builder{
-									Type:              spb.Version_NORMAL,
-									FullVersionString: "2.4.56",
-								}.Build(),
-							},
-						}.Build(),
-						SupportedHttpMethods: []string{"POST", "OPTIONS", "HEAD", "GET"},
-						SupportedSslVersions: []string{"TLSv1.0", "TLSv1.1", "TLSv1.2"},
-					}.Build(),
-				},
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIP,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:          netendpoint.EndpointTypeIPPort,
+						IPAddress:     "127.0.0.1",
+						AddressFamily: netendpoint.AddressFamilyIPv4,
+						Port:          443,
+					}),
+					ServiceName:          "http",
+					TransportProtocol:    netendpoint.TransportProtocolTCP,
+					CPEs:                 []string{"cpe:/a:apache:http_server:2.4.56"},
+					SoftwareName:         "Apache httpd",
+					Versions:             []string{"2.4.56"},
+					SupportedHTTPMethods: []string{"POST", "OPTIONS", "HEAD", "GET"},
+					SupportedSSLVersions: []string{"TLSv1.0", "TLSv1.1", "TLSv1.2"},
+				}),
+			),
 		},
 		{
 			name:     "when_service_is_hostname_port_udp_returns_udp_service",
 			testFile: "service_is_hostname_port_udp.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type:     npb.NetworkEndpoint_HOSTNAME,
-							Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-				NetworkServices: []*nspb.NetworkService{
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type:     npb.NetworkEndpoint_HOSTNAME_PORT,
-							Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 80,
-							}.Build(),
-						}.Build(),
-						ServiceName:       "http",
-						TransportProtocol: npb.TransportProtocol_UDP,
-					}.Build(),
-				},
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:     netendpoint.EndpointTypeHostname,
+					Hostname: "localhost",
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:     netendpoint.EndpointTypeHostnamePort,
+						Hostname: "localhost",
+						Port:     80,
+					}),
+					ServiceName:       "http",
+					TransportProtocol: netendpoint.TransportProtocolUDP,
+				}),
+			),
 		},
 		{
 			name:     "when_service_is_ip_hostname_port_returns_ip_hostname_port_service",
 			testFile: "service_is_ip_hostname_port.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type:     npb.NetworkEndpoint_IP_HOSTNAME,
-							Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-				NetworkServices: []*nspb.NetworkService{
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type:     npb.NetworkEndpoint_IP_HOSTNAME_PORT,
-							Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 80,
-							}.Build(),
-						}.Build(),
-						ServiceName:       "http",
-						TransportProtocol: npb.TransportProtocol_TCP,
-					}.Build(),
-				},
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIPHostname,
+					Hostname:      "localhost",
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:          netendpoint.EndpointTypeIPHostnamePort,
+						Hostname:      "localhost",
+						IPAddress:     "127.0.0.1",
+						AddressFamily: netendpoint.AddressFamilyIPv4,
+						Port:          80,
+					}),
+					ServiceName:       "http",
+					TransportProtocol: netendpoint.TransportProtocolTCP,
+				}),
+			),
 		},
 		{
 			name:     "when_service_is_ip_port_tcp_returns_tcp_services",
 			testFile: "service_is_ip_port_tcp.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-				NetworkServices: []*nspb.NetworkService{
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP_PORT,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 80,
-							}.Build(),
-						}.Build(),
-						ServiceName:       "http",
-						TransportProtocol: npb.TransportProtocol_TCP,
-					}.Build(),
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP_PORT,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 9381,
-							}.Build(),
-						}.Build(),
-						ServiceName:       "unknown",
-						TransportProtocol: npb.TransportProtocol_TCP,
-					}.Build(),
-				},
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIP,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:          netendpoint.EndpointTypeIPPort,
+						IPAddress:     "127.0.0.1",
+						AddressFamily: netendpoint.AddressFamilyIPv4,
+						Port:          80,
+					}),
+					ServiceName:       "http",
+					TransportProtocol: netendpoint.TransportProtocolTCP,
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:          netendpoint.EndpointTypeIPPort,
+						IPAddress:     "127.0.0.1",
+						AddressFamily: netendpoint.AddressFamilyIPv4,
+						Port:          9381,
+					}),
+					ServiceName:       "unknown",
+					TransportProtocol: netendpoint.TransportProtocolTCP,
+				}),
+			),
 		},
 		{
 			name:     "when_service_is_unknown_proto_it_is_skipped",
 			testFile: "service_is_unknown_proto.xml",
-			want: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP,
-							IpAddress: npb.IpAddress_builder{
-								Address:       "127.0.0.1",
-								AddressFamily: npb.AddressFamily_IPV4,
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-			}.Build(),
+			want: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIP,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+				}),
+			),
 			wantErr: nil,
 		},
 		{
@@ -388,7 +293,7 @@ func TestScan(t *testing.T) {
 				return
 			}
 
-			if diff := cmp.Diff(tc.want, got.ToProto(), protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want.ToProto(), got.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Scan() result mismatch (-want +got):\n%s", diff)
 			}
 		})

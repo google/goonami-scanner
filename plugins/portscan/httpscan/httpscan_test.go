@@ -31,14 +31,13 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	hcpb "github.com/google/goonami-scanner/plugins/portscan/httpscan/httpscan_portscan_config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 func TestNew(t *testing.T) {
@@ -180,28 +179,19 @@ func TestScan(t *testing.T) {
 			}
 
 			endpoint := netendpoint.FromString(addr)
-			var wantServices []*nspb.NetworkService
+			wantReport := report.NewPortScan(endpoint)
 			if tc.wantServices {
 				wantEp, err := netendpoint.WithPort(endpoint, uint32(port))
 				if err != nil {
 					t.Fatalf("WithPort() failed: %v", err)
 				}
-				wantServices = []*nspb.NetworkService{
-					nspb.NetworkService_builder{
-						NetworkEndpoint:      wantEp.Proto(),
-						SupportedHttpMethods: []string{"GET"},
-					}.Build(),
-				}
+				wantReport.AddService(netservice.New(netservice.Options{
+					Endpoint:             wantEp,
+					SupportedHTTPMethods: []string{"GET"},
+				}))
 			}
 
-			wantReport := rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{endpoint.Proto()},
-				}.Build(),
-				NetworkServices: wantServices,
-			}.Build()
-
-			if diff := cmp.Diff(wantReport, gotReport.ToProto(), protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(wantReport.ToProto(), gotReport.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Scan() returned unexpected report diff (-want +got):\n%s", diff)
 			}
 		})

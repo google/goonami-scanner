@@ -24,13 +24,13 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 func TestNew(t *testing.T) {
@@ -75,86 +75,64 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func newExpectedPortScan(ep *netendpoint.Endpoint, services ...*netservice.NetworkService) *report.PortScan {
+	ps := report.NewPortScan(ep)
+	ps.AddService(services...)
+	return ps
+}
+
 func TestScan(t *testing.T) {
 	tests := []struct {
 		name       string
 		target     string
 		ports      []uint32
-		wantReport *rpb.PortScanningReport
+		wantReport *report.PortScan
 	}{
 		{
 			name:   "when_target_is_ip_returns_ip_port_services",
 			target: "127.0.0.1",
 			ports:  []uint32{80, 443},
-			wantReport: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP,
-							IpAddress: npb.IpAddress_builder{
-								AddressFamily: npb.AddressFamily_IPV4,
-								Address:       "127.0.0.1",
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-				NetworkServices: []*nspb.NetworkService{
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP_PORT,
-							IpAddress: npb.IpAddress_builder{
-								AddressFamily: npb.AddressFamily_IPV4,
-								Address:       "127.0.0.1",
-							}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 80,
-							}.Build(),
-						}.Build(),
-					}.Build(),
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_IP_PORT,
-							IpAddress: npb.IpAddress_builder{
-								AddressFamily: npb.AddressFamily_IPV4,
-								Address:       "127.0.0.1",
-							}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 443,
-							}.Build(),
-						}.Build(),
-					}.Build(),
-				},
-			}.Build(),
+			wantReport: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIP,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:          netendpoint.EndpointTypeIPPort,
+						IPAddress:     "127.0.0.1",
+						AddressFamily: netendpoint.AddressFamilyIPv4,
+						Port:          80,
+					}),
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:          netendpoint.EndpointTypeIPPort,
+						IPAddress:     "127.0.0.1",
+						AddressFamily: netendpoint.AddressFamilyIPv4,
+						Port:          443,
+					}),
+				}),
+			),
 		},
 		{
 			name:   "when_target_is_hostname_returns_hostname_port_services",
 			target: "example.com",
 			ports:  []uint32{8080},
-			wantReport: rpb.PortScanningReport_builder{
-				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{
-						npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_HOSTNAME,
-							Hostname: npb.Hostname_builder{
-								Name: "example.com",
-							}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-				NetworkServices: []*nspb.NetworkService{
-					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type: npb.NetworkEndpoint_HOSTNAME_PORT,
-							Hostname: npb.Hostname_builder{
-								Name: "example.com",
-							}.Build(),
-							Port: npb.Port_builder{
-								PortNumber: 8080,
-							}.Build(),
-						}.Build(),
-					}.Build(),
-				},
-			}.Build(),
+			wantReport: newExpectedPortScan(
+				netendpoint.New(netendpoint.Options{
+					Type:     netendpoint.EndpointTypeHostname,
+					Hostname: "example.com",
+				}),
+				netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:     netendpoint.EndpointTypeHostnamePort,
+						Hostname: "example.com",
+						Port:     8080,
+					}),
+				}),
+			),
 		},
 	}
 
@@ -175,7 +153,7 @@ func TestScan(t *testing.T) {
 				t.Fatalf("Scan() returned unexpected error: %v", err)
 			}
 
-			if diff := cmp.Diff(tc.wantReport, gotReport.ToProto(), protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.wantReport.ToProto(), gotReport.ToProto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Scan() report diff (-want +got):\n%s", diff)
 			}
 		})
