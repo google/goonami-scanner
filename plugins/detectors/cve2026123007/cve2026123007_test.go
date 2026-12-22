@@ -40,6 +40,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
@@ -50,9 +51,6 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 var fixedTestTime = time.Date(2026, time.November, 19, 12, 0, 0, 0, time.UTC)
@@ -689,63 +687,69 @@ func newTestModule(t *testing.T, srv *fakeNginxServer) *Module {
 	return mod
 }
 
-func buildWebService(host, ip string, family npb.AddressFamily, port uint32, tlsEnabled bool, crawlURLs ...string) *netservice.NetworkService {
-	epBuilder := npb.NetworkEndpoint_builder{}
+func buildWebService(host, ip string, family netendpoint.AddressFamily, port uint32, tlsEnabled bool, crawlURLs ...string) *netservice.NetworkService {
+	epType := netendpoint.EndpointTypeIPPort
 	switch {
 	case host != "" && ip != "":
-		epBuilder.Type = npb.NetworkEndpoint_IP_HOSTNAME_PORT
+		epType = netendpoint.EndpointTypeIPHostnamePort
 	case host != "":
-		epBuilder.Type = npb.NetworkEndpoint_HOSTNAME_PORT
-	default:
-		epBuilder.Type = npb.NetworkEndpoint_IP_PORT
+		epType = netendpoint.EndpointTypeHostnamePort
 	}
-	if host != "" {
-		epBuilder.Hostname = npb.Hostname_builder{Name: host}.Build()
-	}
-	if ip != "" {
-		if family == npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED {
-			family = npb.AddressFamily_IPV4
-		}
-		epBuilder.IpAddress = npb.IpAddress_builder{Address: ip, AddressFamily: family}.Build()
-	}
-	if port > 0 {
-		epBuilder.Port = npb.Port_builder{PortNumber: port}.Build()
+	if ip != "" && family == netendpoint.AddressFamilyUnspecified {
+		family = netendpoint.AddressFamilyIPv4
 	}
 
 	var sslVersions []string
 	if tlsEnabled {
 		sslVersions = []string{"TLSv1.3"}
 	}
-	svcBuilder := nspb.NetworkService_builder{
-		NetworkEndpoint:      epBuilder.Build(),
-		TransportProtocol:    npb.TransportProtocol_TCP,
+	var results []*crawl.Result
+	for _, u := range crawlURLs {
+		results = append(results, crawl.New(crawl.Options{
+			URL:          u,
+			ResponseCode: 200,
+		}))
+	}
+	return netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          epType,
+			Hostname:      host,
+			IPAddress:     ip,
+			AddressFamily: family,
+			Port:          port,
+		}),
+		TransportProtocol:    netendpoint.TransportProtocolTCP,
 		ServiceName:          "unknown",
-		SupportedHttpMethods: []string{"GET"},
-		SupportedSslVersions: sslVersions,
-	}
-	if len(crawlURLs) > 0 {
-		var results []*wcpb.CrawlResult
-		for _, u := range crawlURLs {
-			results = append(results, wcpb.CrawlResult_builder{
-				CrawlTarget:  wcpb.CrawlTarget_builder{Url: u, HttpMethod: "GET"}.Build(),
-				ResponseCode: 200,
-			}.Build())
-		}
-		svcBuilder.ServiceContext = nspb.ServiceContext_builder{
-			WebServiceContext: nspb.WebServiceContext_builder{CrawlResults: results}.Build(),
-		}.Build()
-	}
-	return netservice.FromProto(svcBuilder.Build())
+		SupportedHTTPMethods: []string{"GET"},
+		SupportedSSLVersions: sslVersions,
+		CrawlResults:         results,
+	})
 }
 
 func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
-	udpPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true).Proto()
-	udpPB.SetTransportProtocol(npb.TransportProtocol_UDP)
-	udpSvc := netservice.FromProto(udpPB)
+	udpSvc := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          443,
+		}),
+		TransportProtocol:    netendpoint.TransportProtocolUDP,
+		ServiceName:          "unknown",
+		SupportedHTTPMethods: []string{"GET"},
+		SupportedSSLVersions: []string{"TLSv1.3"},
+	})
 
-	nonWebPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, false).Proto()
-	nonWebPB.SetSupportedHttpMethods(nil)
-	nonWebSvc := netservice.FromProto(nonWebPB)
+	nonWebSvc := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          8080,
+		}),
+		TransportProtocol: netendpoint.TransportProtocolTCP,
+		ServiceName:       "unknown",
+	})
 
 	testCases := []struct {
 		name    string
@@ -756,32 +760,38 @@ func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
 		{name: "when_transport_protocol_is_udp_skips_without_dialing", service: udpSvc},
 		{
 			name: "when_network_endpoint_is_absent_skips_without_dialing",
-			service: netservice.FromProto(nspb.NetworkService_builder{
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedHttpMethods: []string{"GET"},
-			}.Build()),
+			service: netservice.New(netservice.Options{
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedHTTPMethods: []string{"GET"},
+			}),
 		},
 		{
 			name: "when_endpoint_missing_address_returns_error",
-			service: netservice.FromProto(nspb.NetworkService_builder{
-				NetworkEndpoint:      npb.NetworkEndpoint_builder{Port: npb.Port_builder{PortNumber: 443}.Build()}.Build(),
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedHttpMethods: []string{"GET"},
-			}.Build()),
+			service: netservice.New(netservice.Options{
+				Endpoint:             netendpoint.New(netendpoint.Options{Port: 443}),
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedHTTPMethods: []string{"GET"},
+			}),
 			wantErr: netendpoint.ErrEndpointMissingAddress,
 		},
-		{name: "when_endpoint_missing_port_skips_without_dialing", service: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 0, false)},
+		{name: "when_endpoint_missing_port_skips_without_dialing", service: buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, 0, false)},
 		{
 			name: "when_endpoint_port_number_is_zero_skips_without_dialing",
-			service: func() *netservice.NetworkService {
-				pb := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 0, false).Proto()
-				pb.GetNetworkEndpoint().SetPort(npb.Port_builder{PortNumber: 0}.Build())
-				return netservice.FromProto(pb)
-			}(),
+			service: netservice.New(netservice.Options{
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIPPort,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+					HasPort:       true,
+				}),
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				ServiceName:          "unknown",
+				SupportedHTTPMethods: []string{"GET"},
+			}),
 		},
-		{name: "when_port_exceeds_65535_skips_without_dialing", service: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 70000, false)},
-		{name: "when_hostname_contains_control_bytes_skips_without_dialing", service: buildWebService("bad\r\nhost.example", "127.0.0.1", npb.AddressFamily_IPV4, 443, true)},
-		{name: "when_ip_address_contains_whitespace_skips_without_dialing", service: buildWebService("app.example", "127.0.0.1 bad", npb.AddressFamily_IPV4, 443, true)},
+		{name: "when_port_exceeds_65535_skips_without_dialing", service: buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, 70000, false)},
+		{name: "when_hostname_contains_control_bytes_skips_without_dialing", service: buildWebService("bad\r\nhost.example", "127.0.0.1", netendpoint.AddressFamilyIPv4, 443, true)},
+		{name: "when_ip_address_contains_whitespace_skips_without_dialing", service: buildWebService("app.example", "127.0.0.1 bad", netendpoint.AddressFamilyIPv4, 443, true)},
 	}
 
 	for _, tc := range testCases {
@@ -812,9 +822,18 @@ func TestDetect_RejectedInputsDoNotDial(t *testing.T) {
 }
 
 func TestDetect_EndpointTargeting(t *testing.T) {
-	unspecifiedPB := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true).Proto()
-	unspecifiedPB.SetTransportProtocol(npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED)
-	unspecifiedTCP := netservice.FromProto(unspecifiedPB)
+	unspecifiedTCP := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          8443,
+		}),
+		TransportProtocol:    netendpoint.TransportProtocolUnspecified,
+		ServiceName:          "unknown",
+		SupportedHTTPMethods: []string{"GET"},
+		SupportedSSLVersions: []string{"TLSv1.3"},
+	})
 
 	testCases := []struct {
 		name           string
@@ -833,7 +852,7 @@ func TestDetect_EndpointTargeting(t *testing.T) {
 		},
 		{
 			name:           "when_ip_hostname_endpoint_on_port_443_dials_ip_with_hostname_sni_and_authority",
-			service:        buildWebService("edge.example.com", "10.0.0.5", npb.AddressFamily_IPV4, 443, true),
+			service:        buildWebService("edge.example.com", "10.0.0.5", netendpoint.AddressFamilyIPv4, 443, true),
 			wantDialAddr:   "10.0.0.5:443",
 			wantSNI:        "edge.example.com",
 			wantAuthority:  "edge.example.com",
@@ -841,7 +860,7 @@ func TestDetect_EndpointTargeting(t *testing.T) {
 		},
 		{
 			name:           "when_ipv6_endpoint_on_port_80_formats_bracketed_authority",
-			service:        buildWebService("", "::1", npb.AddressFamily_IPV6, 80, false),
+			service:        buildWebService("", "::1", netendpoint.AddressFamilyIPv6, 80, false),
 			wantDialAddr:   "[::1]:80",
 			wantAuthority:  "[::1]",
 			wantDetailPart: "http://[::1]/",
@@ -1090,7 +1109,7 @@ func TestDetect_GreetingAndExclusions(t *testing.T) {
 			tc.configure(srv)
 			mod := newTestModule(t, srv)
 
-			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true)
+			svc := buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, 8443, true)
 			if err := mod.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
@@ -1398,7 +1417,7 @@ func TestDetect_PathDiscoveryAndHeaderLimits(t *testing.T) {
 			tc.configure(srv)
 			mod := newTestModule(t, srv)
 
-			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true, tc.crawlURLs...)
+			svc := buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, 8443, true, tc.crawlURLs...)
 			if err := mod.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
@@ -1675,7 +1694,7 @@ func TestDetect_FlowControlOracleAndRetry(t *testing.T) {
 			return 100
 		}
 
-		svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, true)
+		svc := buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, 8080, true)
 		if err := mod.Detect(t.Context(), svc); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
@@ -1697,7 +1716,7 @@ func TestDetect_FlowControlOracleAndRetry(t *testing.T) {
 			mod := newTestModule(t, srv)
 			mod.interBatchDelay = tc.interBatch
 
-			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8080, tc.tlsService)
+			svc := buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, 8080, tc.tlsService)
 			if err := mod.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
 			}
@@ -1937,7 +1956,7 @@ func TestDetect_ContextCancellationAndDialErrors(t *testing.T) {
 			}
 
 			start := time.Now()
-			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 8443, true, tc.crawlURLs...)
+			svc := buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, 8443, true, tc.crawlURLs...)
 			err := mod.Detect(ctx, svc)
 			elapsed := time.Since(start)
 			if tc.wantErr != nil {
@@ -2052,7 +2071,7 @@ func TestLoopbackDefaultDial_PerRequestTimeouts(t *testing.T) {
 			mod.interBatchDelay = 0
 			mod.preDrainDelay = 0
 
-			svc := buildWebService("localhost", "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS)
+			svc := buildWebService("localhost", "127.0.0.1", netendpoint.AddressFamilyIPv4, port, tc.serviceTLS)
 			err := mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
@@ -2193,7 +2212,7 @@ func TestLoopbackDefaultDial_NginxH2AndTLS(t *testing.T) {
 			mod.interBatchDelay = 2 * time.Millisecond
 			mod.preDrainDelay = 2 * time.Millisecond
 
-			svc := buildWebService(tc.host, "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS)
+			svc := buildWebService(tc.host, "127.0.0.1", netendpoint.AddressFamilyIPv4, port, tc.serviceTLS)
 			err := mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
@@ -2253,7 +2272,7 @@ func TestLoopbackDefaultDial_NonH2AndClosedPorts(t *testing.T) {
 			}
 
 			mod := newTestModule(t, nil)
-			svc := buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, port, tc.serviceTLS)
+			svc := buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, port, tc.serviceTLS)
 			err := mod.Detect(t.Context(), svc)
 			if err != nil {
 				t.Fatalf("Detect(%s) unexpected error: %v", tc.name, err)
@@ -2445,7 +2464,7 @@ func TestCrawledCandidatePaths(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := buildWebService("edge.example.com", "10.0.0.5", npb.AddressFamily_IPV4, 8443, true, tc.crawlURLs...)
+			svc := buildWebService("edge.example.com", "10.0.0.5", netendpoint.AddressFamilyIPv4, 8443, true, tc.crawlURLs...)
 			opts := goohttp.DefaultClientOptions()
 			if err := opts.LoadAuthorities(svc); err != nil {
 				t.Fatalf("LoadAuthorities() unexpected error: %v", err)
@@ -2472,21 +2491,21 @@ func TestBuildProbeTarget(t *testing.T) {
 		{
 			name:     "when_authorities_empty_returns_false",
 			mode:     transportH2TLS,
-			hostname: buildWebService("", "127.0.0.1", npb.AddressFamily_IPV4, 443, true).Hostname(),
+			hostname: buildWebService("", "127.0.0.1", netendpoint.AddressFamilyIPv4, 443, true).Hostname(),
 			port:     443,
 		},
 		{
 			name:        "when_primary_authority_missing_port_returns_false",
 			mode:        transportH2TLS,
 			authorities: []string{"edge.example.com"},
-			hostname:    buildWebService("edge.example.com", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).Hostname(),
+			hostname:    buildWebService("edge.example.com", "", netendpoint.AddressFamilyUnspecified, 443, true).Hostname(),
 			port:        443,
 		},
 		{
 			name:        "when_ip_only_endpoint_has_ipv6_zone_omits_sni",
 			mode:        transportH2TLS,
 			authorities: []string{"[fe80::1%eth0]:443"},
-			hostname:    buildWebService("", "fe80::1%eth0", npb.AddressFamily_IPV6, 443, true).Hostname(),
+			hostname:    buildWebService("", "fe80::1%eth0", netendpoint.AddressFamilyIPv6, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,
@@ -2501,7 +2520,7 @@ func TestBuildProbeTarget(t *testing.T) {
 			name:        "when_hostname_is_ip_literal_omits_sni",
 			mode:        transportH2TLS,
 			authorities: []string{"10.0.0.5:443"},
-			hostname:    buildWebService("10.0.0.5", "", npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED, 443, true).Hostname(),
+			hostname:    buildWebService("10.0.0.5", "", netendpoint.AddressFamilyUnspecified, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,
@@ -2516,7 +2535,7 @@ func TestBuildProbeTarget(t *testing.T) {
 			name:        "when_hostname_and_ip_on_port_443_sets_sni_and_dials_ip",
 			mode:        transportH2TLS,
 			authorities: []string{"edge.example.com:443", "10.0.0.5:443"},
-			hostname:    buildWebService("edge.example.com", "10.0.0.5", npb.AddressFamily_IPV4, 443, true).Hostname(),
+			hostname:    buildWebService("edge.example.com", "10.0.0.5", netendpoint.AddressFamilyIPv4, 443, true).Hostname(),
 			port:        443,
 			want: probeTarget{
 				mode:      transportH2TLS,

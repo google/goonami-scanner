@@ -36,9 +36,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -55,7 +52,7 @@ const (
 	sanitizedPhp8FlushWarning = "Warning:  PHP Request Startup: Failed to write session data (files). Please verify that the current setting of session.save_path is correct (/tmp) in Unknown on line 0"
 )
 
-func newTestWebService(t *testing.T, srv *httptest.Server) *nspb.NetworkService {
+func newTestWebService(t *testing.T, srv *httptest.Server) *netservice.NetworkService {
 	t.Helper()
 	host, portStr, err := net.SplitHostPort(srv.Listener.Addr().String())
 	if err != nil {
@@ -65,20 +62,16 @@ func newTestWebService(t *testing.T, srv *httptest.Server) *nspb.NetworkService 
 	if err != nil {
 		t.Fatalf("strconv.Atoi failed: %v", err)
 	}
-	return nspb.NetworkService_builder{
+	return netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       host,
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		SupportedHTTPMethods: []string{"GET", "POST"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     host,
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(port),
+		}),
+	})
 }
 
 func TestNew(t *testing.T) {
@@ -153,7 +146,7 @@ func TestAdvisories(t *testing.T) {
 func TestDetect(t *testing.T) {
 	tests := []struct {
 		name            string
-		setup           func(t *testing.T) (context.Context, *nspb.NetworkService, string)
+		setup           func(t *testing.T) (context.Context, *netservice.NetworkService, string)
 		wantFindings    bool
 		wantSessionName string
 		wantWarning     string
@@ -161,7 +154,7 @@ func TestDetect(t *testing.T) {
 	}{
 		{
 			name: "when_php8_unpatched_startup_flush_differential_confirmed_returns_verified_finding",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					bodyBytes, _ := io.ReadAll(r.Body)
 					body := string(bodyBytes)
@@ -184,7 +177,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_legacy_php7_plaintext_startup_flush_confirmed_returns_verified_finding",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				legacyWarnings := "\nWarning: Unknown: The session id is too long or contains illegal characters, valid characters are a-z, A-Z, 0-9 and '-,' in Unknown on line 0\n" +
 					"\nWarning: Unknown: Failed to write session data (files). Please verify that the current setting of session.save_path is correct (/var/lib/php/sessions) in Unknown on line 0\n"
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +198,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_redis_save_handler_emits_failed_read_and_startup_flush_warnings_returns_verified_finding",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				redisWarnings := "<br />\n" +
 					"<b>Warning</b>:  PHP Request Startup: Failed to read session data: redis (path: tcp://127.0.0.1:6379) in <b>Unknown</b> on line <b>0</b><br />\n" +
 					"<br />\n" +
@@ -228,7 +221,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_vulnerable_response_exceeds_max_body_bytes_truncates_and_returns_finding",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				oversizedBody := php8UnpatchedStartupWarningsHTML + strings.Repeat("A", maxResponseBodyBytes)
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					bodyBytes, _ := io.ReadAll(r.Body)
@@ -248,7 +241,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_static_page_returns_warning_text_without_upload_progress_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					_, _ = w.Write([]byte(php8UnpatchedStartupWarningsHTML))
 				}))
@@ -260,7 +253,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_patched_php8427_emits_only_invalid_sid_and_failed_read_warnings_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				patchedBody := "<b>Warning</b>:  PHP Request Startup: Session ID is too long or contains illegal characters. Only the A-Z, a-z, 0-9, &quot;-&quot;, and &quot;,&quot; characters are allowed in <b>Unknown</b> on line <b>0</b><br />\n" +
 					"<b>Warning</b>:  PHP Request Startup: Failed to read session data: files (path: /tmp) in <b>Unknown</b> on line <b>0</b><br />\nOK\n"
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +268,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_patched_distro_backport_discloses_old_php_version_and_set_cookie_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("X-Powered-By", "PHP/8.3.6")
 					w.Header().Set("Server", "Apache/2.4.58 (Ubuntu) PHP/8.3.6")
@@ -290,7 +283,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_userland_rshutdown_fails_session_write_close_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				rshutdownBody := "<b>Warning</b>:  PHP Request Startup: Session ID is too long or contains illegal characters in <b>Unknown</b> on line <b>0</b><br />\n" +
 					"<b>Warning</b>:  session_write_close(): Failed to write session data using user defined save handler. (session.save_path: , handler: BadHandler::write) in <b>Unknown</b> on line <b>0</b><br />\n"
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +297,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_multiple_custom_set_cookies_present_iterates_to_second_cookie_and_verifies",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					bodyBytes, _ := io.ReadAll(r.Body)
 					body := string(bodyBytes)
@@ -342,7 +335,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_three_crawled_custom_cookies_present_and_first_disconnects_caps_retries_at_two",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					_, _ = io.ReadAll(r.Body)
 					cookie := r.Header.Get("Cookie")
@@ -359,7 +352,7 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+				svc.AddCrawlResults([]*crawl.Result{
 					crawl.New(crawl.Options{
 						URL:          srv.URL + "/login.php",
 						ResponseCode: http.StatusNotFound,
@@ -376,7 +369,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_custom_session_name_recorded_in_crawl_headers_verifies_on_stateless_endpoint",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					bodyBytes, _ := io.ReadAll(r.Body)
 					body := string(bodyBytes)
@@ -389,7 +382,7 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+				svc.AddCrawlResults([]*crawl.Result{
 					crawl.New(crawl.Options{
 						URL:          srv.URL + "/account",
 						ResponseCode: http.StatusOK,
@@ -406,7 +399,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_endpoint_emits_non_session_cookie_and_crawl_has_quoted_url_encoded_session_cookie_verifies_crawl_cookie",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					bodyBytes, _ := io.ReadAll(r.Body)
 					body := string(bodyBytes)
@@ -424,7 +417,7 @@ func TestDetect(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
-				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+				svc.AddCrawlResults([]*crawl.Result{
 					crawl.New(crawl.Options{
 						URL:          srv.URL + "/account",
 						ResponseCode: http.StatusOK,
@@ -442,7 +435,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_crawled_php_url_contains_session_query_param_strips_query_param_and_verifies",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Query().Get("PHPSESSID") != "" {
 						// Simulates session.use_cookies=0 where a valid $_GET["PHPSESSID"]
@@ -462,7 +455,7 @@ func TestDetect(t *testing.T) {
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
 				crawledURL := srv.URL + "/custom/upload.php?PHPSESSID=0123456789abcdef0123456789abcdef&id=42#frag"
-				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+				svc.AddCrawlResults([]*crawl.Result{
 					crawl.New(crawl.Options{
 						URL:          srv.URL + "/legacy/removed.php",
 						ResponseCode: http.StatusNotFound,
@@ -480,7 +473,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_zero_php_urls_crawled_and_candidate_paths_redirect_verifies_extensionless_html_route",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path != "/users/login" {
 						w.Header().Set("Location", "/users/login")
@@ -497,7 +490,7 @@ func TestDetect(t *testing.T) {
 				t.Cleanup(srv.Close)
 				svc := newTestWebService(t, srv)
 				extensionlessURL := srv.URL + "/users/login"
-				netservice.FromProto(svc).AddCrawlResults([]*crawl.Result{
+				svc.AddCrawlResults([]*crawl.Result{
 					crawl.New(crawl.Options{
 						URL:          extensionlessURL,
 						ResponseCode: http.StatusOK,
@@ -514,31 +507,27 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_non_web_service_returns_no_findings",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
-				svc := nspb.NetworkService_builder{
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
+				svc := netservice.New(netservice.Options{
 					ServiceName: "ssh",
-					NetworkEndpoint: npb.NetworkEndpoint_builder{
-						Type: npb.NetworkEndpoint_IP_PORT,
-						IpAddress: npb.IpAddress_builder{
-							Address: "127.0.0.1",
-						}.Build(),
-						Port: npb.Port_builder{
-							PortNumber: 22,
-						}.Build(),
-					}.Build(),
-				}.Build()
+					Endpoint: netendpoint.New(netendpoint.Options{
+						Type:      netendpoint.EndpointTypeIPPort,
+						IPAddress: "127.0.0.1",
+						Port:      22,
+					}),
+				})
 				return t.Context(), svc, ""
 			},
 			wantFindings: false,
 		},
 		{
 			name: "when_invalid_network_endpoint_returns_error",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
-				svc := nspb.NetworkService_builder{
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
+				svc := netservice.New(netservice.Options{
 					ServiceName:          "http",
-					SupportedHttpMethods: []string{"GET"},
-					NetworkEndpoint:      npb.NetworkEndpoint_builder{}.Build(),
-				}.Build()
+					SupportedHTTPMethods: []string{"GET"},
+					Endpoint:             netendpoint.New(netendpoint.Options{}),
+				})
 				return t.Context(), svc, ""
 			},
 			wantFindings: false,
@@ -546,12 +535,12 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_context_canceled_before_start_returns_error",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
-				svc := nspb.NetworkService_builder{
+				svc := netservice.New(netservice.Options{
 					ServiceName: "http",
-				}.Build()
+				})
 				return ctx, svc, ""
 			},
 			wantFindings: false,
@@ -559,7 +548,7 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_context_canceled_during_control_request_returns_error",
-			setup: func(t *testing.T) (context.Context, *nspb.NetworkService, string) {
+			setup: func(t *testing.T) (context.Context, *netservice.NetworkService, string) {
 				ctx, cancel := context.WithCancel(t.Context())
 				var reqs atomic.Int32
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -587,13 +576,12 @@ func TestDetect(t *testing.T) {
 			}
 			mod := m.(*Module)
 
-			wrapped := netservice.FromProto(svc)
-			err = mod.Detect(ctx, wrapped)
+			err = mod.Detect(ctx, svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
 			}
 
-			findings := wrapped.Vulnerabilities()
+			findings := svc.Vulnerabilities()
 			if tc.wantFindings {
 				if len(findings) != 1 {
 					t.Fatalf("len(Vulnerabilities()) = %d, want 1", len(findings))

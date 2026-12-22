@@ -41,8 +41,6 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestNew(t *testing.T) {
@@ -149,7 +147,7 @@ func TestDetect(t *testing.T) {
 	testCases := []struct {
 		name           string
 		serviceName    string
-		transport      npb.TransportProtocol
+		transport      netendpoint.TransportProtocol
 		sslVersions    []string
 		serverTLS      bool
 		step1Resp      []byte
@@ -160,7 +158,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:           "when_vulnerable_hive4_metastore_returns_verified_finding",
 			serviceName:    "unknown",
-			transport:      npb.TransportProtocol_TCP,
+			transport:      netendpoint.TransportProtocolTCP,
 			step1Resp:      hive4ControlReply,
 			step2Resp:      vulnerableTreeMapReply,
 			wantStep2Probe: hive4NestedTreeMapExpr,
@@ -169,7 +167,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:           "when_vulnerable_hive23_metastore_returns_verified_finding",
 			serviceName:    "hive-metastore",
-			transport:      npb.TransportProtocol_TCP,
+			transport:      netendpoint.TransportProtocolTCP,
 			step1Resp:      hive23ControlReply,
 			step2Resp:      vulnerableTreeMapReply,
 			wantStep2Probe: hive23NestedTreeMapExpr,
@@ -178,7 +176,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:           "when_non_standard_service_name_and_unspecified_transport_on_ephemeral_port_returns_verified_finding",
 			serviceName:    "ssh",
-			transport:      npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
+			transport:      netendpoint.TransportProtocolUnspecified,
 			step1Resp:      hive4ControlReply,
 			step2Resp:      vulnerableTreeMapReply,
 			wantStep2Probe: hive4NestedTreeMapExpr,
@@ -187,7 +185,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:           "when_tcpwrapped_service_on_non_standard_port_returns_verified_finding",
 			serviceName:    "tcpwrapped",
-			transport:      npb.TransportProtocol_TCP,
+			transport:      netendpoint.TransportProtocolTCP,
 			step1Resp:      hive23ControlReply,
 			step2Resp:      vulnerableTreeMapReply,
 			wantStep2Probe: hive23NestedTreeMapExpr,
@@ -196,7 +194,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:           "when_vulnerable_tls_hive4_metastore_on_non_standard_port_returns_verified_finding",
 			serviceName:    "tcpwrapped",
-			transport:      npb.TransportProtocol_TCP,
+			transport:      netendpoint.TransportProtocolTCP,
 			sslVersions:    []string{"TLSv1.3"},
 			serverTLS:      true,
 			step1Resp:      hive4ControlReply,
@@ -207,7 +205,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:           "when_vulnerable_tls_hive23_metastore_with_empty_service_name_returns_verified_finding",
 			serviceName:    "",
-			transport:      npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
+			transport:      netendpoint.TransportProtocolUnspecified,
 			sslVersions:    []string{"TLSv1.2"},
 			serverTLS:      true,
 			step1Resp:      hive23ControlReply,
@@ -218,7 +216,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:         "when_patched_hive_metastore_rejects_nested_treemap_returns_no_findings",
 			serviceName:  "hive-metastore",
-			transport:    npb.TransportProtocol_TCP,
+			transport:    netendpoint.TransportProtocolTCP,
 			step1Resp:    hive4ControlReply,
 			step2Resp:    patchedTreeMapReply,
 			wantFindings: false,
@@ -226,7 +224,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:         "when_patched_tls_hive_metastore_enforces_expr_node_desc_returns_no_findings",
 			serviceName:  "custom-thrift",
-			transport:    npb.TransportProtocol_TCP,
+			transport:    netendpoint.TransportProtocolTCP,
 			sslVersions:  []string{"TLSv1.3"},
 			serverTLS:    true,
 			step1Resp:    hive4ControlReply,
@@ -236,7 +234,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:        "when_tls_service_connects_to_plaintext_banner_server_returns_no_findings",
 			serviceName: "ssh",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			sslVersions: []string{"TLSv1.3"},
 			serverTLS:   false,
 			step1Resp:   []byte("SSH-2.0-OpenSSH_9.6\r\n"),
@@ -244,7 +242,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:        "when_plaintext_service_connects_to_tls_server_returns_no_findings",
 			serviceName: "unknown",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			sslVersions: nil,
 			serverTLS:   true,
 			step1Resp:   hive4ControlReply,
@@ -253,7 +251,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:        "when_second_probe_returns_unexpected_exception_returns_no_findings",
 			serviceName: "thrift",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			step1Resp:   hive4ControlReply,
 			step2Resp: buildMetaExceptionReplyBytes(
 				vulnSeqID,
@@ -267,7 +265,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:        "when_control_probe_returns_cast_exception_honeypot_returns_no_findings",
 			serviceName: "unknown",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			step1Resp: buildMetaExceptionReplyBytes(
 				controlSeqID,
 				thriftMethodName,
@@ -280,14 +278,14 @@ func TestDetect(t *testing.T) {
 		{
 			name:         "when_non_thrift_banner_returns_no_findings",
 			serviceName:  "unknown",
-			transport:    npb.TransportProtocol_TCP,
+			transport:    netendpoint.TransportProtocolTCP,
 			step1Resp:    []byte("HTTP/1.1 400 Bad Request\r\n\r\n"),
 			wantFindings: false,
 		},
 		{
 			name:        "when_thrift_method_name_mismatch_returns_no_findings",
 			serviceName: "unknown",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			step1Resp: buildMetaExceptionReplyBytes(
 				controlSeqID,
 				"other_22_byte_method__",
@@ -300,7 +298,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:        "when_thrift_seqid_mismatch_returns_no_findings",
 			serviceName: "unknown",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			step1Resp: buildMetaExceptionReplyBytes(
 				99,
 				thriftMethodName,
@@ -313,7 +311,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:        "when_thrift_outer_field_not_struct_returns_no_findings",
 			serviceName: "unknown",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			step1Resp: buildMetaExceptionReplyBytes(
 				controlSeqID,
 				thriftMethodName,
@@ -326,7 +324,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:        "when_thrift_inner_field_not_string_returns_no_findings",
 			serviceName: "unknown",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			step1Resp: buildMetaExceptionReplyBytes(
 				controlSeqID,
 				thriftMethodName,
@@ -339,7 +337,7 @@ func TestDetect(t *testing.T) {
 		{
 			name:         "when_second_probe_connection_closes_early_returns_no_findings",
 			serviceName:  "unknown",
-			transport:    npb.TransportProtocol_TCP,
+			transport:    netendpoint.TransportProtocolTCP,
 			step1Resp:    hive4ControlReply,
 			step2Resp:    nil,
 			wantFindings: false,
@@ -472,7 +470,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 	testCases := []struct {
 		name           string
 		serviceName    string
-		transport      npb.TransportProtocol
+		transport      netendpoint.TransportProtocol
 		useTLS         bool
 		closeAfterCall int32
 		replies        [][]byte
@@ -482,7 +480,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 		{
 			name:        "when_plaintext_hive23_requires_existing_table_discovers_table_and_returns_finding",
 			serviceName: "hive-metastore",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			useTLS:      false,
 			replies: [][]byte{
 				noSuchObjectReply,
@@ -497,7 +495,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 		{
 			name:        "when_tls_hive23_with_empty_db_list_falls_back_to_default_db_and_returns_finding",
 			serviceName: "ssh",
-			transport:   npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
+			transport:   netendpoint.TransportProtocolUnspecified,
 			useTLS:      true,
 			replies: [][]byte{
 				noSuchObjectReply,
@@ -512,7 +510,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 		{
 			name:        "when_tls_hive23_discovers_no_tables_returns_no_findings",
 			serviceName: "tcpwrapped",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			useTLS:      true,
 			replies: [][]byte{
 				noSuchObjectReply,
@@ -525,7 +523,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 		{
 			name:        "when_get_all_databases_returns_invalid_reply_returns_no_findings",
 			serviceName: "unknown",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			useTLS:      false,
 			replies: [][]byte{
 				noSuchObjectReply,
@@ -537,7 +535,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 		{
 			name:           "when_listener_closes_before_get_all_databases_dial_returns_no_findings",
 			serviceName:    "unknown",
-			transport:      npb.TransportProtocol_TCP,
+			transport:      netendpoint.TransportProtocolTCP,
 			useTLS:         true,
 			closeAfterCall: 1,
 			replies: [][]byte{
@@ -549,7 +547,7 @@ func TestDetectHive23TableDiscoveryFallback(t *testing.T) {
 		{
 			name:        "when_retry_control_probe_after_table_discovery_closes_early_returns_no_findings",
 			serviceName: "unknown",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			useTLS:      true,
 			replies: [][]byte{
 				noSuchObjectReply,
@@ -658,7 +656,7 @@ func TestDetectServiceFiltering(t *testing.T) {
 	testCases := []struct {
 		name        string
 		serviceName string
-		transport   npb.TransportProtocol
+		transport   netendpoint.TransportProtocol
 		httpMethods []string
 		reply       []byte
 		wantAccepts int32
@@ -666,33 +664,33 @@ func TestDetectServiceFiltering(t *testing.T) {
 		{
 			name:        "when_web_service_skips_without_dialing_and_returns_no_findings",
 			serviceName: "http",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			httpMethods: []string{"GET"},
 			wantAccepts: 0,
 		},
 		{
 			name:        "when_udp_service_skips_without_dialing_and_returns_no_findings",
 			serviceName: "thrift",
-			transport:   npb.TransportProtocol_UDP,
+			transport:   netendpoint.TransportProtocolUDP,
 			wantAccepts: 0,
 		},
 		{
 			name:        "when_sctp_service_skips_without_dialing_and_returns_no_findings",
 			serviceName: "thrift",
-			transport:   npb.TransportProtocol_SCTP,
+			transport:   netendpoint.TransportProtocolSCTP,
 			wantAccepts: 0,
 		},
 		{
 			name:        "when_ssh_service_speaks_ssh_banner_probes_and_returns_no_findings",
 			serviceName: "ssh",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			reply:       []byte("SSH-2.0-OpenSSH_9.6\r\n"),
 			wantAccepts: 1,
 		},
 		{
 			name:        "when_tcpwrapped_service_closes_immediately_probes_and_returns_no_findings",
 			serviceName: "tcpwrapped",
-			transport:   npb.TransportProtocol_TCP,
+			transport:   netendpoint.TransportProtocolTCP,
 			wantAccepts: 1,
 		},
 	}
@@ -745,17 +743,17 @@ func TestDetectInvalidInputErrors(t *testing.T) {
 		},
 		{
 			name: "when_invalid_network_endpoint_returns_error",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
-				ServiceName:     "thrift",
-				NetworkEndpoint: npb.NetworkEndpoint_builder{}.Build(),
-			}.Build()),
+			svc: netservice.New(netservice.Options{
+				ServiceName: "thrift",
+				Endpoint:    netendpoint.New(netendpoint.Options{}),
+			}),
 			wantErr: netendpoint.ErrEndpointMissingAddress,
 		},
 		{
 			name: "when_context_canceled_before_start_returns_error",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName: "thrift",
-			}.Build()),
+			}),
 			cancelCtx: true,
 			wantErr:   context.Canceled,
 		},
@@ -859,7 +857,7 @@ func TestDetectContextCancellation(t *testing.T) {
 			var accepts atomic.Int32
 			svc := startFakeThriftServerWithOptions(t, fakeServerOptions{
 				serviceName: "unknown",
-				transport:   npb.TransportProtocol_TCP,
+				transport:   netendpoint.TransportProtocolTCP,
 				sslVersions: tc.sslVersions,
 				onAccept:    func() { accepts.Add(1) },
 			}, func(conn net.Conn, callNum int32) {
@@ -1011,7 +1009,7 @@ func TestDetectPerRequestTimeoutsReturnNil(t *testing.T) {
 
 			svc := startFakeThriftServerWithOptions(t, fakeServerOptions{
 				serviceName: "hive-metastore",
-				transport:   npb.TransportProtocol_TCP,
+				transport:   netendpoint.TransportProtocolTCP,
 				sslVersions: tc.sslVersions,
 				tlsConfig:   tlsConfig,
 			}, func(conn net.Conn, callNum int32) {
@@ -1244,7 +1242,7 @@ func buildMetaExceptionReplyBytes(seqID uint32, method string, outerType byte, o
 
 type fakeServerOptions struct {
 	serviceName string
-	transport   npb.TransportProtocol
+	transport   netendpoint.TransportProtocol
 	httpMethods []string
 	sslVersions []string
 	tlsConfig   *tls.Config
@@ -1292,22 +1290,18 @@ func startFakeThriftServerWithOptions(t *testing.T, opts fakeServerOptions, hand
 	}()
 
 	port := listener.Addr().(*net.TCPAddr).Port
-	return netservice.FromProto(nspb.NetworkService_builder{
+	return netservice.New(netservice.Options{
 		ServiceName:          opts.serviceName,
 		TransportProtocol:    opts.transport,
-		SupportedHttpMethods: opts.httpMethods,
-		SupportedSslVersions: opts.sslVersions,
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build())
+		SupportedHTTPMethods: opts.httpMethods,
+		SupportedSSLVersions: opts.sslVersions,
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(port),
+		}),
+	})
 }
 
 func generateSelfSignedCert(t *testing.T) tls.Certificate {

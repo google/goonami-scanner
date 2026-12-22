@@ -32,37 +32,28 @@ import (
 	"github.com/google/goonami-scanner/core/net/crawl"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func createNetworkService(host string, port int, tls bool) *netservice.NetworkService {
-	endpointBuilder := npb.NetworkEndpoint_builder{
-		Type: npb.NetworkEndpoint_IP_PORT,
-		IpAddress: npb.IpAddress_builder{
-			Address: host,
-		}.Build(),
-		Port: npb.Port_builder{
-			PortNumber: uint32(port),
-		}.Build(),
-	}
-
-	svcBuilder := nspb.NetworkService_builder{
-		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST"},
-		NetworkEndpoint:      endpointBuilder.Build(),
-	}
-
+	var sslVersions []string
 	if tls {
-		svcBuilder.SupportedSslVersions = []string{"TLSv1_3"}
+		sslVersions = []string{"TLSv1_3"}
 	}
-
-	return netservice.FromProto(svcBuilder.Build())
+	return netservice.New(netservice.Options{
+		ServiceName:          "http",
+		SupportedHTTPMethods: []string{"GET", "POST"},
+		SupportedSSLVersions: sslVersions,
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: host,
+			Port:      uint32(port),
+		}),
+	})
 }
 
 func createTestConfig() *config.Config {
@@ -191,7 +182,7 @@ func TestAdd(t *testing.T) {
 				return Load(t.Context(), "")
 			},
 			setupSvc: func(t *testing.T) (*netservice.NetworkService, string, func()) {
-				return netservice.FromProto(nspb.NetworkService_builder{}.Build()), "/uri", func() {}
+				return netservice.New(netservice.Options{}), "/uri", func() {}
 			},
 			wantErr: false,
 		},
@@ -201,7 +192,7 @@ func TestAdd(t *testing.T) {
 				return Load(t.Context(), dir)
 			},
 			setupSvc: func(t *testing.T) (*netservice.NetworkService, string, func()) {
-				return netservice.FromProto(nspb.NetworkService_builder{}.Build()), "/uri", func() {}
+				return netservice.New(netservice.Options{}), "/uri", func() {}
 			},
 			wantErr: true,
 		},
@@ -350,7 +341,7 @@ func TestFindForService(t *testing.T) {
 				return Load(t.Context(), ""), "anyhash"
 			},
 			setupSvc: func(t *testing.T, expectedHash string) (*netservice.NetworkService, func()) {
-				return netservice.FromProto(nspb.NetworkService_builder{}.Build()), func() {}
+				return netservice.New(netservice.Options{}), func() {}
 			},
 			wantStrategy: nil,
 			wantFound:    false,

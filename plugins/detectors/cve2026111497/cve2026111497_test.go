@@ -32,13 +32,12 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func useCompactProbeForTest(t *testing.T) {
@@ -87,20 +86,15 @@ func newWebServiceForTest(t *testing.T, ts *httptest.Server) *netservice.Network
 	if err != nil {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", portStr, err)
 	}
-	return netservice.FromProto(nspb.NetworkService_builder{
+	return netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       host,
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build())
+		SupportedHTTPMethods: []string{"GET", "POST"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress:     host,
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(port),
+		}),
+	})
 }
 
 func TestRegistrationAndAdvisories(t *testing.T) {
@@ -153,27 +147,22 @@ func TestDetect_NonWebServiceAndInvalidInputs(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	sshService := netservice.FromProto(nspb.NetworkService_builder{
+	sshService := netservice.New(netservice.Options{
 		ServiceName: "ssh",
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: 22,
-			}.Build(),
-		}.Build(),
-	}.Build())
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          22,
+		}),
+	})
 	if err := det.Detect(ctx, sshService); err != nil || len(sshService.Vulnerabilities()) != 0 {
 		t.Errorf("Detect(ssh) = (%d findings, %v), want (0, nil)", len(sshService.Vulnerabilities()), err)
 	}
 
-	missingEndpointWebService := netservice.FromProto(nspb.NetworkService_builder{
+	missingEndpointWebService := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"POST"},
-	}.Build())
+		SupportedHTTPMethods: []string{"POST"},
+	})
 	if err := det.Detect(ctx, missingEndpointWebService); err != nil || len(missingEndpointWebService.Vulnerabilities()) != 0 {
 		t.Errorf("Detect(missingEndpoint) = (%d findings, %v), want (0, nil)", len(missingEndpointWebService.Vulnerabilities()), err)
 	}
@@ -182,20 +171,15 @@ func TestDetect_NonWebServiceAndInvalidInputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New(nil) error = %v", err)
 	}
-	validEndpointWebService := netservice.FromProto(nspb.NetworkService_builder{
+	validEndpointWebService := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"POST"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: 80,
-			}.Build(),
-		}.Build(),
-	}.Build())
+		SupportedHTTPMethods: []string{"POST"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          80,
+		}),
+	})
 	if err := nilCfgDet.Detect(ctx, validEndpointWebService); err == nil {
 		t.Errorf("Detect() with nil config succeeded, want error")
 	}

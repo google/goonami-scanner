@@ -43,8 +43,6 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -637,30 +635,18 @@ func newWebServiceForServer(t *testing.T, srv *httptest.Server, serviceName stri
 	if err != nil {
 		t.Fatalf("strconv.Atoi(%q) unexpected error: %v", portStr, err)
 	}
-	builder := nspb.NetworkService_builder{
+	return netservice.New(netservice.Options{
 		ServiceName:          serviceName,
-		TransportProtocol:    npb.TransportProtocol_TCP,
-		SupportedHttpMethods: httpMethods,
-		SupportedSslVersions: sslVersions,
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       host,
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}
-	if appRoot != "" {
-		builder.ServiceContext = nspb.ServiceContext_builder{
-			WebServiceContext: nspb.WebServiceContext_builder{
-				ApplicationRoot: appRoot,
-			}.Build(),
-		}.Build()
-	}
-	return netservice.FromProto(builder.Build())
+		TransportProtocol:    netendpoint.TransportProtocolTCP,
+		SupportedHTTPMethods: httpMethods,
+		SupportedSSLVersions: sslVersions,
+		ApplicationRoot:      appRoot,
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress:     host,
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(port),
+		}),
+	})
 }
 
 func wantVerifiedVulnerability(baseURL, projectPath, authMode string) *finding.Vulnerability {
@@ -1769,11 +1755,11 @@ func TestDetect_NegativesEdgeCasesAndTokenVariants(t *testing.T) {
 }
 
 func TestDetect_EndpointAndClientErrors(t *testing.T) {
-	missingAddrSvc := netservice.FromProto(nspb.NetworkService_builder{
+	missingAddrSvc := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET"},
-		NetworkEndpoint:      &npb.NetworkEndpoint{},
-	}.Build())
+		SupportedHTTPMethods: []string{"GET"},
+		Endpoint:             netendpoint.New(netendpoint.Options{}),
+	})
 
 	tests := []struct {
 		name        string

@@ -34,12 +34,10 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -102,7 +100,7 @@ func TestDetect(t *testing.T) {
 		name        string
 		handler     http.HandlerFunc
 		appRoot     string
-		overrideURL func(*nspb.NetworkService)
+		overrideURL func(*netservice.NetworkService)
 		nonWeb      bool
 		badEndpoint bool
 		wantFinding bool
@@ -510,10 +508,15 @@ func TestDetect(t *testing.T) {
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			},
-			overrideURL: func(s *nspb.NetworkService) {
-				s.GetNetworkEndpoint().SetHostname(
-					npb.Hostname_builder{Name: "evil.example.com@127.0.0.1"}.Build(),
-				)
+			overrideURL: func(s *netservice.NetworkService) {
+				ep := s.Endpoint()
+				s.SetEndpoint(netendpoint.New(netendpoint.Options{
+					Type:          ep.Type(),
+					IPAddress:     ep.IPAddress(),
+					AddressFamily: ep.AddressFamily(),
+					Hostname:      "evil.example.com@127.0.0.1",
+					Port:          ep.Port(),
+				}))
 			},
 			wantFinding: false,
 		},
@@ -533,37 +536,28 @@ func TestDetect(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var service *netservice.NetworkService
 			if tc.nonWeb {
-				service = netservice.FromProto(nspb.NetworkService_builder{
-					NetworkEndpoint: npb.NetworkEndpoint_builder{
-						IpAddress: npb.IpAddress_builder{
-							AddressFamily: npb.AddressFamily_IPV4,
-							Address:       "127.0.0.1",
-						}.Build(),
-						Port: npb.Port_builder{PortNumber: 22}.Build(),
-					}.Build(),
+				service = netservice.New(netservice.Options{
+					Endpoint: netendpoint.New(netendpoint.Options{
+						AddressFamily: netendpoint.AddressFamilyIPv4,
+						IPAddress:     "127.0.0.1",
+						Port:          22,
+					}),
 					ServiceName: "ssh",
-				}.Build())
+				})
 			} else if tc.badEndpoint {
-				service = netservice.FromProto(nspb.NetworkService_builder{
-					SupportedHttpMethods: []string{"GET"},
-				}.Build())
+				service = netservice.New(netservice.Options{
+					SupportedHTTPMethods: []string{"GET"},
+				})
 			} else {
 				srv := httptest.NewServer(tc.handler)
 				defer srv.Close()
-				pb := serviceFromServer(t, srv).Proto()
+				service = serviceFromServer(t, srv)
 				if tc.appRoot != "" {
-					pb.SetServiceContext(
-						nspb.ServiceContext_builder{
-							WebServiceContext: nspb.WebServiceContext_builder{
-								ApplicationRoot: tc.appRoot,
-							}.Build(),
-						}.Build(),
-					)
+					service.SetWebIdentity("", nil, tc.appRoot)
 				}
 				if tc.overrideURL != nil {
-					tc.overrideURL(pb)
+					tc.overrideURL(service)
 				}
-				service = netservice.FromProto(pb)
 			}
 
 			mod, err := New(t.Context(), config.Default())
@@ -1194,18 +1188,14 @@ func serviceFromServer(t *testing.T, srv *httptest.Server) *netservice.NetworkSe
 	if err != nil {
 		t.Fatalf("Atoi(%q) failed: %v", portStr, err)
 	}
-	return netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				AddressFamily: npb.AddressFamily_IPV4,
-				Address:       host,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
+	return netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			IPAddress:     host,
+			Port:          uint32(port),
+		}),
 		ServiceName:          "unknown",
-		SupportedHttpMethods: []string{"GET", "POST"},
-	}.Build())
+		SupportedHTTPMethods: []string{"GET", "POST"},
+	})
 }

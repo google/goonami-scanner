@@ -39,8 +39,6 @@ import (
 
 	bruteforceconfigpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	configpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	networkpb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	networkservicepb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func smallStore(users, passes []string) *credentialstore.CredentialStore {
@@ -155,7 +153,7 @@ func parseCleartextAuth(pkt []byte) (user, pass string, ok bool) {
 	return user, pass, true
 }
 
-func startFakeMySQLService(t *testing.T, handler func(conn net.Conn)) *networkservicepb.NetworkService {
+func startFakeMySQLService(t *testing.T, handler func(conn net.Conn)) *netservice.NetworkService {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -181,23 +179,18 @@ func startFakeMySQLService(t *testing.T, handler func(conn net.Conn)) *networkse
 	})
 
 	port := uint32(ln.Addr().(*net.TCPAddr).Port)
-	return networkservicepb.NetworkService_builder{
+	return netservice.New(netservice.Options{
 		ServiceName:       "mysql",
-		TransportProtocol: networkpb.TransportProtocol_TCP,
-		NetworkEndpoint: networkpb.NetworkEndpoint_builder{
-			Type: networkpb.NetworkEndpoint_IP_PORT,
-			IpAddress: networkpb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: networkpb.AddressFamily_IPV4,
-			}.Build(),
-			Port: networkpb.Port_builder{
-				PortNumber: port,
-			}.Build(),
-		}.Build(),
-	}.Build()
+		TransportProtocol: netendpoint.TransportProtocolTCP,
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          port,
+		}),
+	})
 }
 
-func startFakePasswordMySQLServer(t *testing.T, validCreds map[string]string, acceptAll bool) *networkservicepb.NetworkService {
+func startFakePasswordMySQLServer(t *testing.T, validCreds map[string]string, acceptAll bool) *netservice.NetworkService {
 	t.Helper()
 	return startFakeMySQLService(t, func(conn net.Conn) {
 		if err := writeFakePacket(conn, 0, buildClearPasswordGreeting()); err != nil {
@@ -228,7 +221,7 @@ func startFakePasswordMySQLServer(t *testing.T, validCreds map[string]string, ac
 	})
 }
 
-func startCancelingMySQLServer(t *testing.T, cancel context.CancelFunc) *networkservicepb.NetworkService {
+func startCancelingMySQLServer(t *testing.T, cancel context.CancelFunc) *netservice.NetworkService {
 	t.Helper()
 	return startFakeMySQLService(t, func(conn net.Conn) {
 		cancel()
@@ -406,11 +399,10 @@ func TestDetect_WeakCredentialsFound(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			wrapped := netservice.FromProto(svc)
-			if err := detector.Detect(ctx, wrapped); err != nil {
+			if err := detector.Detect(ctx, svc); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			findings := wrapped.Vulnerabilities()
+			findings := svc.Vulnerabilities()
 			if len(findings) != 1 {
 				t.Fatalf("len(Detect(%v) findings) = %d, want 1", svc, len(findings))
 			}
@@ -419,7 +411,7 @@ func TestDetect_WeakCredentialsFound(t *testing.T) {
 				t.Errorf("finding.Type = %v, want %v", got, finding.VulnTypeVerified)
 			}
 
-			gotCreds := extractFoundCredentials(wrapped)
+			gotCreds := extractFoundCredentials(svc)
 			if diff := cmp.Diff(tc.wantCreds, gotCreds); diff != "" {
 				t.Errorf("Detect(%v) credentials diff (-want +got):\n%s", svc, diff)
 			}
@@ -431,35 +423,37 @@ func TestDetect_NoWeakCredentials(t *testing.T) {
 	tests := []struct {
 		name        string
 		validCreds  map[string]string
-		protocol    networkpb.TransportProtocol
+		protocol    netendpoint.TransportProtocol
 		httpMethods []string
 	}{
 		{
 			name:       "when_password_is_strong_returns_no_findings",
 			validCreds: map[string]string{"root": "Str0ng_UnGu3ssable_P@ssw0rd!"},
-			protocol:   networkpb.TransportProtocol_TCP,
+			protocol:   netendpoint.TransportProtocolTCP,
 		},
 		{
 			name:        "when_service_is_web_service_skips_without_findings",
 			validCreds:  map[string]string{"root": "123456"},
-			protocol:    networkpb.TransportProtocol_TCP,
+			protocol:    netendpoint.TransportProtocolTCP,
 			httpMethods: []string{"GET"},
 		},
 		{
 			name:       "when_transport_protocol_is_udp_skips_without_findings",
 			validCreds: map[string]string{"root": "123456"},
-			protocol:   networkpb.TransportProtocol_UDP,
+			protocol:   netendpoint.TransportProtocolUDP,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			svc := startFakePasswordMySQLServer(t, tc.validCreds, false)
-			svc.SetTransportProtocol(tc.protocol)
-			if len(tc.httpMethods) > 0 {
-				svc.SetSupportedHttpMethods(tc.httpMethods)
-			}
+			baseSvc := startFakePasswordMySQLServer(t, tc.validCreds, false)
+			svc := netservice.New(netservice.Options{
+				Endpoint:             baseSvc.Endpoint(),
+				ServiceName:          baseSvc.ServiceName(),
+				TransportProtocol:    tc.protocol,
+				SupportedHTTPMethods: tc.httpMethods,
+			})
 
 			detector, err := NewWithOptions(ctx, fastBruteForceConfig(true), &bruteforce.Options{
 				CredentialStore: smallStore([]string{"root"}, []string{"123456"}),
@@ -468,12 +462,11 @@ func TestDetect_NoWeakCredentials(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			wrapped := netservice.FromProto(svc)
-			if err := detector.Detect(ctx, wrapped); err != nil {
+			if err := detector.Detect(ctx, svc); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", svc, err)
 			}
-			if len(wrapped.Vulnerabilities()) != 0 {
-				t.Errorf("Detect(%v) recorded %d findings, want 0", svc, len(wrapped.Vulnerabilities()))
+			if len(svc.Vulnerabilities()) != 0 {
+				t.Errorf("Detect(%v) recorded %d findings, want 0", svc, len(svc.Vulnerabilities()))
 			}
 		})
 	}
@@ -488,7 +481,7 @@ func TestDetect_HostBlockedAndNonMySQLService(t *testing.T) {
 
 	tests := []struct {
 		name string
-		svc  *networkservicepb.NetworkService
+		svc  *netservice.NetworkService
 	}{
 		{
 			name: "when_host_not_privileged_mysql_server_skips_brute_forcing",
@@ -510,12 +503,11 @@ func TestDetect_HostBlockedAndNonMySQLService(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			wrapped := netservice.FromProto(tc.svc)
-			if err := detector.Detect(ctx, wrapped); err != nil {
+			if err := detector.Detect(ctx, tc.svc); err != nil {
 				t.Fatalf("Detect(%v) unexpected error: %v", tc.svc, err)
 			}
-			if len(wrapped.Vulnerabilities()) != 0 {
-				t.Errorf("len(Detect(%v) findings) = %d, want 0", tc.svc, len(wrapped.Vulnerabilities()))
+			if len(tc.svc.Vulnerabilities()) != 0 {
+				t.Errorf("len(Detect(%v) findings) = %d, want 0", tc.svc, len(tc.svc.Vulnerabilities()))
 			}
 		})
 	}
@@ -549,12 +541,11 @@ func TestDetect_NonAuthErrorStopsBruteForcingEarly(t *testing.T) {
 		t.Fatalf("NewWithOptions() unexpected error: %v", err)
 	}
 
-	wrapped := netservice.FromProto(stopsEarlySvc)
-	if err := detector.Detect(ctx, wrapped); err != nil {
+	if err := detector.Detect(ctx, stopsEarlySvc); err != nil {
 		t.Fatalf("Detect(%v) unexpected error: %v", stopsEarlySvc, err)
 	}
-	if len(wrapped.Vulnerabilities()) != 0 {
-		t.Errorf("len(Detect(%v) findings) = %d, want 0", stopsEarlySvc, len(wrapped.Vulnerabilities()))
+	if len(stopsEarlySvc.Vulnerabilities()) != 0 {
+		t.Errorf("len(Detect(%v) findings) = %d, want 0", stopsEarlySvc, len(stopsEarlySvc.Vulnerabilities()))
 	}
 	if got := connCount.Load(); got != 2 {
 		t.Errorf("stopsEarlySvc connection count = %d, want 2", got)
@@ -567,7 +558,7 @@ func TestHandler_Fingerprint_ContextCanceledBeforeCall(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if _, err := h.Fingerprint(ctx, netservice.FromProto(svc)); !errors.Is(err, context.Canceled) {
+	if _, err := h.Fingerprint(ctx, svc); !errors.Is(err, context.Canceled) {
 		t.Errorf("Fingerprint(%v) error = %v, want %v", svc, err, context.Canceled)
 	}
 }
@@ -576,7 +567,7 @@ func TestHandler_Fingerprint_EndpointMissingAddress(t *testing.T) {
 	h := &Handler{client: mysqlclient.New(fastBruteForceConfig(true))}
 	svc := invalidEndpointService()
 
-	if _, err := h.Fingerprint(t.Context(), netservice.FromProto(svc)); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
+	if _, err := h.Fingerprint(t.Context(), svc); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) {
 		t.Errorf("Fingerprint(%v) error = %v, want %v", svc, err, netendpoint.ErrEndpointMissingAddress)
 	}
 }
@@ -587,7 +578,7 @@ func TestHandler_Fingerprint_ContextCanceledDuringConnect(t *testing.T) {
 	defer cancel()
 	svc := startCancelingMySQLServer(t, cancel)
 
-	if _, err := h.Fingerprint(ctx, netservice.FromProto(svc)); !errors.Is(err, context.Canceled) {
+	if _, err := h.Fingerprint(ctx, svc); !errors.Is(err, context.Canceled) {
 		t.Errorf("Fingerprint(%v) error = %v, want %v", svc, err, context.Canceled)
 	}
 }
@@ -599,7 +590,7 @@ func TestHandler_TestCredential_ContextCanceledBeforeCall(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if _, err := h.TestCredential(ctx, netservice.FromProto(svc), cred); !errors.Is(err, context.Canceled) {
+	if _, err := h.TestCredential(ctx, svc, cred); !errors.Is(err, context.Canceled) {
 		t.Errorf("TestCredential(%v, %v) error = %v, want %v", svc, cred, err, context.Canceled)
 	}
 }
@@ -611,7 +602,7 @@ func TestHandler_TestCredential_ContextCanceledDuringConnect(t *testing.T) {
 	defer cancel()
 	svc := startCancelingMySQLServer(t, cancel)
 
-	if _, err := h.TestCredential(ctx, netservice.FromProto(svc), cred); !errors.Is(err, context.Canceled) {
+	if _, err := h.TestCredential(ctx, svc, cred); !errors.Is(err, context.Canceled) {
 		t.Errorf("TestCredential(%v, %v) error = %v, want %v", svc, cred, err, context.Canceled)
 	}
 }
@@ -624,7 +615,7 @@ func TestHandler_TestCredential_Errors(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		svc     *networkservicepb.NetworkService
+		svc     *netservice.NetworkService
 		wantErr error
 	}{
 		{
@@ -641,21 +632,20 @@ func TestHandler_TestCredential_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := h.TestCredential(t.Context(), netservice.FromProto(tc.svc), cred); !errors.Is(err, tc.wantErr) {
+			if _, err := h.TestCredential(t.Context(), tc.svc, cred); !errors.Is(err, tc.wantErr) {
 				t.Errorf("TestCredential(%v, %v) error = %v, want %v", tc.svc, cred, err, tc.wantErr)
 			}
 		})
 	}
 }
 
-func invalidEndpointService() *networkservicepb.NetworkService {
-	return networkservicepb.NetworkService_builder{
-		ServiceName:     "mysql",
-		NetworkEndpoint: &networkpb.NetworkEndpoint{},
-	}.Build()
+func invalidEndpointService() *netservice.NetworkService {
+	return netservice.New(netservice.Options{
+		ServiceName: "mysql",
+	})
 }
 
-func closedPortService(t *testing.T) *networkservicepb.NetworkService {
+func closedPortService(t *testing.T) *netservice.NetworkService {
 	t.Helper()
 	closedLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -664,17 +654,12 @@ func closedPortService(t *testing.T) *networkservicepb.NetworkService {
 	closedPort := uint32(closedLn.Addr().(*net.TCPAddr).Port)
 	_ = closedLn.Close()
 
-	return networkservicepb.NetworkService_builder{
+	return netservice.New(netservice.Options{
 		ServiceName: "mysql",
-		NetworkEndpoint: networkpb.NetworkEndpoint_builder{
-			Type: networkpb.NetworkEndpoint_IP_PORT,
-			IpAddress: networkpb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: networkpb.AddressFamily_IPV4,
-			}.Build(),
-			Port: networkpb.Port_builder{
-				PortNumber: closedPort,
-			}.Build(),
-		}.Build(),
-	}.Build()
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          closedPort,
+		}),
+	})
 }

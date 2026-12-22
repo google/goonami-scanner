@@ -37,8 +37,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -52,7 +50,7 @@ func testConfig() *config.Config {
 	}.Build())
 }
 
-func makePostgresService(t *testing.T, addr string, protocol npb.TransportProtocol) *nspb.NetworkService {
+func makePostgresService(t *testing.T, addr string, protocol netendpoint.TransportProtocol) *netservice.NetworkService {
 	t.Helper()
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -66,11 +64,11 @@ func makePostgresService(t *testing.T, addr string, protocol npb.TransportProtoc
 	if err != nil {
 		t.Fatalf("netendpoint.WithPort() failed: %v", err)
 	}
-	return nspb.NetworkService_builder{
-		NetworkEndpoint:   ep.Proto(),
+	return netservice.New(netservice.Options{
+		Endpoint:          ep,
 		ServiceName:       "postgresql",
 		TransportProtocol: protocol,
-	}.Build()
+	})
 }
 
 func TestDefaultCredentials(t *testing.T) {
@@ -118,7 +116,7 @@ func TestHandlerMetadata(t *testing.T) {
 func TestFingerprint(t *testing.T) {
 	tests := []struct {
 		name        string
-		protocol    npb.TransportProtocol
+		protocol    netendpoint.TransportProtocol
 		isWeb       bool
 		badEndpoint bool
 		cancelCtx   bool
@@ -128,7 +126,7 @@ func TestFingerprint(t *testing.T) {
 	}{
 		{
 			name:       "when_context_canceled_returns_error",
-			protocol:   npb.TransportProtocol_TCP,
+			protocol:   netendpoint.TransportProtocolTCP,
 			cancelCtx:  true,
 			serverFunc: func(conn net.Conn) { _ = conn.Close() },
 			wantMatch:  false,
@@ -136,7 +134,7 @@ func TestFingerprint(t *testing.T) {
 		},
 		{
 			name:       "when_service_is_web_service_returns_false",
-			protocol:   npb.TransportProtocol_TCP,
+			protocol:   netendpoint.TransportProtocolTCP,
 			isWeb:      true,
 			serverFunc: func(conn net.Conn) { _ = conn.Close() },
 			wantMatch:  false,
@@ -144,14 +142,14 @@ func TestFingerprint(t *testing.T) {
 		},
 		{
 			name:       "when_protocol_is_udp_returns_false",
-			protocol:   npb.TransportProtocol_UDP,
+			protocol:   netendpoint.TransportProtocolUDP,
 			serverFunc: func(conn net.Conn) { _ = conn.Close() },
 			wantMatch:  false,
 			wantErr:    false,
 		},
 		{
 			name:        "when_endpoint_is_invalid_returns_error",
-			protocol:    npb.TransportProtocol_TCP,
+			protocol:    netendpoint.TransportProtocolTCP,
 			badEndpoint: true,
 			serverFunc:  func(conn net.Conn) { _ = conn.Close() },
 			wantMatch:   false,
@@ -159,7 +157,7 @@ func TestFingerprint(t *testing.T) {
 		},
 		{
 			name:     "when_server_returns_auth_ok_returns_true",
-			protocol: npb.TransportProtocol_TCP,
+			protocol: netendpoint.TransportProtocolTCP,
 			serverFunc: func(conn net.Conn) {
 				defer conn.Close()
 				_, isSSL, err := readStartupOrSSL(conn)
@@ -179,7 +177,7 @@ func TestFingerprint(t *testing.T) {
 		},
 		{
 			name:     "when_server_rejects_probe_password_with_28p01_returns_true",
-			protocol: npb.TransportProtocol_TCP,
+			protocol: netendpoint.TransportProtocolTCP,
 			serverFunc: func(conn net.Conn) {
 				defer conn.Close()
 				_, isSSL, err := readStartupOrSSL(conn)
@@ -202,7 +200,7 @@ func TestFingerprint(t *testing.T) {
 		},
 		{
 			name:     "when_server_requests_unsupported_auth_method_returns_false",
-			protocol: npb.TransportProtocol_TCP,
+			protocol: netendpoint.TransportProtocolTCP,
 			serverFunc: func(conn net.Conn) {
 				defer conn.Close()
 				_, isSSL, err := readStartupOrSSL(conn)
@@ -220,7 +218,7 @@ func TestFingerprint(t *testing.T) {
 		},
 		{
 			name:     "when_server_sends_non_postgres_banner_returns_false",
-			protocol: npb.TransportProtocol_TCP,
+			protocol: netendpoint.TransportProtocolTCP,
 			serverFunc: func(conn net.Conn) {
 				defer conn.Close()
 				_, _ = conn.Write([]byte("SSH-2.0-OpenSSH_9.0\r\n"))
@@ -235,10 +233,10 @@ func TestFingerprint(t *testing.T) {
 			addr := startFakePostgresServer(t, tc.serverFunc)
 			svc := makePostgresService(t, addr, tc.protocol)
 			if tc.isWeb {
-				svc.SetSupportedHttpMethods([]string{"GET"})
+				svc.AddSupportedHTTPMethod("GET")
 			}
 			if tc.badEndpoint {
-				svc.ClearNetworkEndpoint()
+				svc.SetEndpoint(nil)
 			}
 
 			ctx := context.Background()
@@ -249,7 +247,7 @@ func TestFingerprint(t *testing.T) {
 			}
 
 			h := NewHandler(testConfig())
-			got, err := h.Fingerprint(ctx, netservice.FromProto(svc))
+			got, err := h.Fingerprint(ctx, svc)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("Fingerprint() error = %v, wantErr %v", err, tc.wantErr)
 			}
@@ -354,9 +352,9 @@ func TestTestCredential(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := startFakePostgresServer(t, tc.serverFunc)
-			svc := makePostgresService(t, addr, npb.TransportProtocol_TCP)
+			svc := makePostgresService(t, addr, netendpoint.TransportProtocolTCP)
 			if tc.badEndpoint {
-				svc.ClearNetworkEndpoint()
+				svc.SetEndpoint(nil)
 			}
 
 			ctx := context.Background()
@@ -370,7 +368,7 @@ func TestTestCredential(t *testing.T) {
 			worker := h.NewWorker()
 			defer worker.Close()
 
-			gotOK, err := worker.TestCredential(ctx, netservice.FromProto(svc), tc.cred)
+			gotOK, err := worker.TestCredential(ctx, svc, tc.cred)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("TestCredential() error = %v, want errors.Is(_, %v)", err, tc.wantErr)
@@ -451,7 +449,7 @@ func TestDetector_Detect(t *testing.T) {
 				t.Fatalf("NewWithOptions() unexpected error: %v", err)
 			}
 
-			svc := netservice.FromProto(makePostgresService(t, addr, npb.TransportProtocol_TCP))
+			svc := makePostgresService(t, addr, netendpoint.TransportProtocolTCP)
 			if err := det.Detect(ctx, svc); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -503,7 +501,7 @@ func TestDetector_Detect(t *testing.T) {
 			t.Fatalf("NewWithOptions() unexpected error: %v", err)
 		}
 
-		svc := netservice.FromProto(makePostgresService(t, addr, npb.TransportProtocol_TCP))
+		svc := makePostgresService(t, addr, netendpoint.TransportProtocolTCP)
 		if err := det.Detect(ctx, svc); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}

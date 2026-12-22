@@ -53,13 +53,12 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 var fixedTestNow = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -106,28 +105,17 @@ func newWebServiceForTest(t *testing.T, ts *httptest.Server, appRoot string) *ne
 	if err != nil {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", portStr, err)
 	}
-	builder := nspb.NetworkService_builder{
+	return netservice.New(netservice.Options{
 		ServiceName:          "custom-port-service",
-		SupportedHttpMethods: []string{"GET"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       host,
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}
-	if appRoot != "" {
-		builder.ServiceContext = nspb.ServiceContext_builder{
-			WebServiceContext: nspb.WebServiceContext_builder{
-				ApplicationRoot: appRoot,
-			}.Build(),
-		}.Build()
-	}
-	return netservice.FromProto(builder.Build())
+		SupportedHTTPMethods: []string{"GET"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     host,
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          uint32(port),
+		}),
+		ApplicationRoot: appRoot,
+	})
 }
 
 func TestRegistrationAndAdvisories(t *testing.T) {
@@ -172,67 +160,62 @@ func TestDetect_ServiceEligibilityAndContextErrors(t *testing.T) {
 
 	testCases := []struct {
 		name    string
-		service *nspb.NetworkService
+		service *netservice.NetworkService
 	}{
 		{
 			name: "when_non_web_service_returns_nil",
-			service: nspb.NetworkService_builder{
+			service: netservice.New(netservice.Options{
 				ServiceName: "amqp",
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type: npb.NetworkEndpoint_IP_PORT,
-					IpAddress: npb.IpAddress_builder{
-						Address:       "127.0.0.1",
-						AddressFamily: npb.AddressFamily_IPV4,
-					}.Build(),
-					Port: npb.Port_builder{PortNumber: 5672}.Build(),
-				}.Build(),
-			}.Build(),
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIPPort,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+					Port:          5672,
+				}),
+			}),
 		},
 		{
 			name: "when_missing_endpoint_returns_nil",
-			service: nspb.NetworkService_builder{
+			service: netservice.New(netservice.Options{
 				ServiceName:          "http",
-				SupportedHttpMethods: []string{"GET"},
-			}.Build(),
+				SupportedHTTPMethods: []string{"GET"},
+			}),
 		},
 		{
 			name: "when_endpoint_missing_ip_returns_nil",
-			service: nspb.NetworkService_builder{
+			service: netservice.New(netservice.Options{
 				ServiceName:          "http",
-				SupportedHttpMethods: []string{"GET"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type: npb.NetworkEndpoint_IP,
-				}.Build(),
-			}.Build(),
+				SupportedHTTPMethods: []string{"GET"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type: netendpoint.EndpointTypeIP,
+				}),
+			}),
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := netservice.FromProto(tc.service)
-			err := det.Detect(ctx, svc)
-			if err != nil || len(svc.Vulnerabilities()) != 0 {
-				t.Errorf("Detect() = (%d findings, %v), want (0, nil)", len(svc.Vulnerabilities()), err)
+			err := det.Detect(ctx, tc.service)
+			if err != nil || len(tc.service.Vulnerabilities()) != 0 {
+				t.Errorf("Detect() = (%d findings, %v), want (0, nil)", len(tc.service.Vulnerabilities()), err)
 			}
 		})
 	}
 
-	validWebSvc := nspb.NetworkService_builder{
+	validWebSvc := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-			Port: npb.Port_builder{PortNumber: 15672}.Build(),
-		}.Build(),
-	}.Build()
+		SupportedHTTPMethods: []string{"GET"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          15672,
+		}),
+	})
 
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := det.Detect(canceledCtx, netservice.FromProto(validWebSvc)); !errors.Is(err, context.Canceled) {
+	if err := det.Detect(canceledCtx, validWebSvc); !errors.Is(err, context.Canceled) {
 		t.Errorf("Detect(canceledCtx) error = %v, want context.Canceled", err)
 	}
 
@@ -240,7 +223,7 @@ func TestDetect_ServiceEligibilityAndContextErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New(nil) error = %v", err)
 	}
-	if err := badDet.Detect(ctx, netservice.FromProto(validWebSvc)); err == nil {
+	if err := badDet.Detect(ctx, validWebSvc); err == nil {
 		t.Error("Detect() with nil config = nil error, want non-nil error")
 	}
 }
@@ -856,23 +839,16 @@ func TestDetect_RedirectsDisabledAndUntrustedApplicationRootsRejected(t *testing
 	}
 
 	// Portless NetworkEndpoint_IP service: host-only AllowedAuthorities must still reject non-80/443 cross-port ApplicationRoot.
-	portlessHTTP := nspb.NetworkService_builder{
+	portlessHTTPSvc := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP,
-			IpAddress: npb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-		}.Build(),
-		ServiceContext: nspb.ServiceContext_builder{
-			WebServiceContext: nspb.WebServiceContext_builder{
-				ApplicationRoot: offTarget.URL + "/mgmt",
-			}.Build(),
-		}.Build(),
-	}.Build()
-	portlessHTTPSvc := netservice.FromProto(portlessHTTP)
+		SupportedHTTPMethods: []string{"GET"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIP,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+		}),
+		ApplicationRoot: offTarget.URL + "/mgmt",
+	})
 	portlessOpts := goohttp.DefaultClientOptions()
 	if err := portlessOpts.LoadAuthorities(portlessHTTPSvc); err != nil {
 		t.Fatalf("LoadAuthorities(portlessHTTP) error = %v", err)
@@ -882,24 +858,17 @@ func TestDetect_RedirectsDisabledAndUntrustedApplicationRootsRejected(t *testing
 		t.Errorf("candidateRootURLs(portless cross-port) = (%v, %v), want [http://127.0.0.1/]", roots, err)
 	}
 
-	portlessHTTPS := nspb.NetworkService_builder{
+	portlessHTTPSSvc := netservice.New(netservice.Options{
 		ServiceName:          "https",
-		SupportedHttpMethods: []string{"GET"},
-		SupportedSslVersions: []string{"TLSv1.3"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP,
-			IpAddress: npb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: npb.AddressFamily_IPV4,
-			}.Build(),
-		}.Build(),
-		ServiceContext: nspb.ServiceContext_builder{
-			WebServiceContext: nspb.WebServiceContext_builder{
-				ApplicationRoot: "https://127.0.0.1/mgmt",
-			}.Build(),
-		}.Build(),
-	}.Build()
-	portlessHTTPSSvc := netservice.FromProto(portlessHTTPS)
+		SupportedHTTPMethods: []string{"GET"},
+		SupportedSSLVersions: []string{"TLSv1.3"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIP,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+		}),
+		ApplicationRoot: "https://127.0.0.1/mgmt",
+	})
 	httpsOpts := goohttp.DefaultClientOptions()
 	_ = httpsOpts.LoadAuthorities(portlessHTTPSSvc)
 	httpsRoots, err := candidateRootURLs(portlessHTTPSSvc, httpsOpts)

@@ -44,8 +44,6 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestAllDetectorsRegistration(t *testing.T) {
@@ -185,7 +183,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 		behavior           fakeDaskBehavior
 		useWS              bool
 		useTLS             bool
-		transport          npb.TransportProtocol
+		transport          netendpoint.TransportProtocol
 		serviceName        string
 		httpMethods        []string
 		sslVersions        []string
@@ -201,7 +199,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				daemonID:       "Scheduler-tcp-1",
 				resultEncoding: "pickled_map",
 			},
-			transport:         npb.TransportProtocol_TCP,
+			transport:         netendpoint.TransportProtocolTCP,
 			serviceName:       "unknown",
 			fixedOperands:     &[2]int32{12345678, 23456789},
 			wantExactEvidence: true,
@@ -214,7 +212,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				blockRunFunction: true,
 				resultEncoding:   "direct_int",
 			},
-			transport:          npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
+			transport:          netendpoint.TransportProtocolUnspecified,
 			wantEvidenceSubstr: []string{"Scheduler (Scheduler-bcast-1)", "via broadcast(run) RPC handler"},
 		},
 		{
@@ -224,7 +222,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				daemonID:       "Worker-cuda-0",
 				resultEncoding: "serialized_subframe",
 			},
-			transport:          npb.TransportProtocol_TCP,
+			transport:          netendpoint.TransportProtocolTCP,
 			serviceName:        "custom-worker-svc",
 			wantEvidenceSubstr: []string{"Worker (Worker-cuda-0)", "via run RPC handler"},
 		},
@@ -236,7 +234,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				resultEncoding: "raw_pickle",
 			},
 			useTLS:             true,
-			transport:          npb.TransportProtocol_TCP,
+			transport:          netendpoint.TransportProtocolTCP,
 			serviceName:        "unknown",
 			sslVersions:        []string{"TLSv1.3"},
 			wantEvidenceSubstr: []string{"Scheduler (Scheduler-tls-versions)", "via run_function RPC handler"},
@@ -249,7 +247,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				resultEncoding: "pickled_map",
 			},
 			useWS:              true,
-			transport:          npb.TransportProtocol_TCP,
+			transport:          netendpoint.TransportProtocolTCP,
 			serviceName:        "custom-non-matching",
 			httpMethods:        []string{"GET"},
 			wantWSPath:         "/",
@@ -265,7 +263,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 			},
 			useWS:              true,
 			useTLS:             true,
-			transport:          npb.TransportProtocol_TCP,
+			transport:          netendpoint.TransportProtocolTCP,
 			serviceName:        "unknown",
 			httpMethods:        []string{"GET"},
 			sslVersions:        []string{"TLSv1.3"},
@@ -278,7 +276,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				daemonID:       "k8s-gpu-pod-0",
 				resultEncoding: "pickled_offset_msgpack_subframe",
 			},
-			transport:          npb.TransportProtocol_TCP,
+			transport:          netendpoint.TransportProtocolTCP,
 			serviceName:        "unknown",
 			wantEvidenceSubstr: []string{"CUDAWorker (k8s-gpu-pod-0)", "via run RPC handler"},
 		},
@@ -289,7 +287,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				daemonID:       "nanny-node-1",
 				resultEncoding: "direct_int",
 			},
-			transport:          npb.TransportProtocol_TCP,
+			transport:          netendpoint.TransportProtocolTCP,
 			serviceName:        "unknown",
 			wantEvidenceSubstr: []string{"Nanny (nanny-node-1)", "via run RPC handler"},
 		},
@@ -302,7 +300,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 				blockWorkerBroadcastOnly: true,
 				resultEncoding:           "pickled_map",
 			},
-			transport:          npb.TransportProtocol_TCP,
+			transport:          netendpoint.TransportProtocolTCP,
 			serviceName:        "unknown",
 			wantEvidenceSubstr: []string{"Scheduler (k8s-sched-0)", "via broadcast(nanny_run) RPC handler"},
 		},
@@ -316,9 +314,7 @@ func TestDetect_VulnerableEndpoints(t *testing.T) {
 			} else {
 				srv = startFakeTCPCommServer(t, tc.useTLS, tc.behavior)
 			}
-			pb := newService("127.0.0.1", srv.port, tc.serviceName, tc.httpMethods, tc.sslVersions).Proto()
-			pb.SetTransportProtocol(tc.transport)
-			svc := netservice.FromProto(pb)
+			svc := newServiceWithTransport("127.0.0.1", srv.port, tc.transport, tc.serviceName, tc.httpMethods, tc.sslVersions)
 
 			detector, err := New(t.Context(), config.Default())
 			if err != nil {
@@ -386,7 +382,7 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 	tests := []struct {
 		name      string
 		behavior  fakeDaskBehavior
-		transport npb.TransportProtocol
+		transport netendpoint.TransportProtocol
 		wantConns int32
 	}{
 		{
@@ -397,7 +393,7 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 				blockRunFunction: true,
 				blockBroadcast:   true,
 			},
-			transport: npb.TransportProtocol_TCP,
+			transport: netendpoint.TransportProtocolTCP,
 			wantConns: 1,
 		},
 		{
@@ -407,7 +403,7 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 				daemonID:       "Worker-hardened",
 				blockWorkerRun: true,
 			},
-			transport: npb.TransportProtocol_TCP,
+			transport: netendpoint.TransportProtocolTCP,
 			wantConns: 1,
 		},
 		{
@@ -418,7 +414,7 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 				resultEncoding: "direct_int",
 				wrongDelta:     1,
 			},
-			transport: npb.TransportProtocol_TCP,
+			transport: netendpoint.TransportProtocolTCP,
 			wantConns: 1,
 		},
 		{
@@ -428,7 +424,7 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 				daemonID:       "Scheduler-udp-ignored",
 				resultEncoding: "direct_int",
 			},
-			transport: npb.TransportProtocol_UDP,
+			transport: netendpoint.TransportProtocolUDP,
 			wantConns: 0,
 		},
 	}
@@ -436,9 +432,7 @@ func TestDetect_HardenedOrNonVulnerableDaskServers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := startFakeTCPCommServer(t, false, tc.behavior)
-			pb := newService("127.0.0.1", srv.port, "unknown", nil, nil).Proto()
-			pb.SetTransportProtocol(tc.transport)
-			svc := netservice.FromProto(pb)
+			svc := newServiceWithTransport("127.0.0.1", srv.port, tc.transport, "unknown", nil, nil)
 
 			detector, err := New(t.Context(), config.Default())
 			if err != nil {
@@ -569,10 +563,9 @@ func TestDetect_ErrorsAndTimeouts(t *testing.T) {
 	}{
 		{
 			name: "when_endpoint_missing_address_returns_error",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
-				ServiceName:     "unknown",
-				NetworkEndpoint: &npb.NetworkEndpoint{},
-			}.Build()),
+			svc: netservice.New(netservice.Options{
+				ServiceName: "unknown",
+			}),
 			wantErr: netendpoint.ErrEndpointMissingAddress,
 		},
 		{
@@ -1874,18 +1867,22 @@ func serverPort(t *testing.T, addr string) int {
 }
 
 func newService(host string, port int, serviceName string, httpMethods []string, sslVersions []string) *netservice.NetworkService {
+	return newServiceWithTransport(host, port, netendpoint.TransportProtocolTCP, serviceName, httpMethods, sslVersions)
+}
+
+func newServiceWithTransport(host string, port int, transport netendpoint.TransportProtocol, serviceName string, httpMethods []string, sslVersions []string) *netservice.NetworkService {
 	ep := netendpoint.FromString(host)
 	if port > 0 {
 		withPort, _ := netendpoint.WithPort(ep, uint32(port))
 		ep = withPort
 	}
-	return netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint:      ep.Proto(),
-		TransportProtocol:    npb.TransportProtocol_TCP,
+	return netservice.New(netservice.Options{
+		Endpoint:             ep,
+		TransportProtocol:    transport,
 		ServiceName:          serviceName,
-		SupportedHttpMethods: httpMethods,
-		SupportedSslVersions: sslVersions,
-	}.Build())
+		SupportedHTTPMethods: httpMethods,
+		SupportedSSLVersions: sslVersions,
+	})
 }
 
 func appendUint64LE(dst []byte, vals ...uint64) []byte {

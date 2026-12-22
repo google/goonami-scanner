@@ -36,6 +36,7 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakellmagent"
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/plugins/detectors/adkweakcreds/cache"
@@ -47,8 +48,6 @@ import (
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	lccpb "github.com/google/goonami-scanner/common/clients/llm/llm_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 type mockServerHTTP struct{}
@@ -139,19 +138,14 @@ func TestDetect(t *testing.T) {
 		t.Fatalf("Failed to parse port number: %v", err)
 	}
 
-	service := nspb.NetworkService_builder{
+	service := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address: host,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		SupportedHTTPMethods: []string{"GET", "POST"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: host,
+			Port:      uint32(port),
+		}),
+	})
 
 	errBuilder := errors.New("builder error")
 
@@ -161,7 +155,7 @@ func TestDetect(t *testing.T) {
 		wantErr                       error
 		wantFindings                  bool
 		expectedValidCredentialsCount int
-		customService                 *nspb.NetworkService
+		customService                 *netservice.NetworkService
 	}{
 		{
 			name:         "when_no_auth_returns_no_findings",
@@ -207,18 +201,13 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_non_web_service_returns_no_findings",
-			customService: nspb.NetworkService_builder{
+			customService: netservice.New(netservice.Options{
 				ServiceName: "ssh",
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type: npb.NetworkEndpoint_IP_PORT,
-					IpAddress: npb.IpAddress_builder{
-						Address: "1.2.3.4",
-					}.Build(),
-					Port: npb.Port_builder{
-						PortNumber: 22,
-					}.Build(),
-				}.Build(),
-			}.Build(),
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "1.2.3.4",
+					Port:      22,
+				}),
+			}),
 			wantErr:      nil,
 			wantFindings: false,
 		},
@@ -230,13 +219,13 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name: "when_build_web_root_fails_returns_no_findings",
-			customService: nspb.NetworkService_builder{
+			customService: netservice.New(netservice.Options{
 				ServiceName: "http",
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type: npb.NetworkEndpoint_IP_PORT,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type: netendpoint.EndpointTypeIPPort,
 					// IP address is missing, which should trigger a failure in BuildWebRoot
-				}.Build(),
-			}.Build(),
+				}),
+			}),
 			testdataFile: "valid_creds.json",
 			wantErr:      nil,
 			wantFindings: false,
@@ -320,7 +309,7 @@ func TestDetect(t *testing.T) {
 				svc = tc.customService
 			}
 
-			wrapped := netservice.FromProto(svc)
+			wrapped := svc.Clone()
 			err = module.Detect(ctx, wrapped)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)
@@ -364,19 +353,14 @@ func TestDetect_AgentError(t *testing.T) {
 			}.Build(),
 		}.Build(),
 	}.Build())
-	service := nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address: "127.0.0.1",
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: 80,
-			}.Build(),
-		}.Build(),
+	wrapped := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: "127.0.0.1",
+			Port:      80,
+		}),
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST"},
-	}.Build()
+		SupportedHTTPMethods: []string{"GET", "POST"},
+	})
 
 	m, _ := New(ctx, cfg)
 	module := m.(*Module)
@@ -384,7 +368,6 @@ func TestDetect_AgentError(t *testing.T) {
 		return fakellmagent.NewWithError(errors.New("agent error")), nil
 	}
 
-	wrapped := netservice.FromProto(service)
 	err := module.Detect(ctx, wrapped)
 	if !errors.Is(err, llm.ErrMaxAttemptsReached) {
 		t.Errorf("Detect() returned error %v, want %v", err, llm.ErrMaxAttemptsReached)
@@ -401,19 +384,14 @@ func TestDetect_CacheHit(t *testing.T) {
 	host, portStr, _ := net.SplitHostPort(ts.Listener.Addr().String())
 	port, _ := strconv.Atoi(portStr)
 
-	service := nspb.NetworkService_builder{
+	wrapped := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address: host,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		SupportedHTTPMethods: []string{"GET", "POST"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: host,
+			Port:      uint32(port),
+		}),
+	})
 
 	workDir := t.TempDir()
 
@@ -458,7 +436,7 @@ func TestDetect_CacheHit(t *testing.T) {
 }`
 
 	idx := cache.Load(t.Context(), cacheDir)
-	if err := idx.Add(t.Context(), cfg, netservice.FromProto(service), "/login", []byte(strategyJSON)); err != nil {
+	if err := idx.Add(t.Context(), cfg, wrapped, "/login", []byte(strategyJSON)); err != nil {
 		t.Fatalf("failed to populate cache: %v", err)
 	}
 
@@ -472,7 +450,6 @@ func TestDetect_CacheHit(t *testing.T) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	wrapped := netservice.FromProto(service)
 	err = module.Detect(t.Context(), wrapped)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
@@ -490,19 +467,14 @@ func TestDetect_CacheMiss_ThenWritesBack(t *testing.T) {
 	host, portStr, _ := net.SplitHostPort(ts.Listener.Addr().String())
 	port, _ := strconv.Atoi(portStr)
 
-	service := nspb.NetworkService_builder{
+	wrapped := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address: host,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		SupportedHTTPMethods: []string{"GET", "POST"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: host,
+			Port:      uint32(port),
+		}),
+	})
 
 	workDir := t.TempDir()
 
@@ -536,7 +508,6 @@ func TestDetect_CacheMiss_ThenWritesBack(t *testing.T) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	wrapped := netservice.FromProto(service)
 	err = module.Detect(t.Context(), wrapped)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
@@ -551,7 +522,7 @@ func TestDetect_CacheMiss_ThenWritesBack(t *testing.T) {
 		t.Error("expected cache index to be written, but it's empty")
 	}
 
-	cachedStrategy, ok := loadedIdx.FindForService(t.Context(), cfg, netservice.FromProto(service))
+	cachedStrategy, ok := loadedIdx.FindForService(t.Context(), cfg, wrapped)
 	if !ok {
 		t.Error("expected cached strategy to be retrievable")
 	}
@@ -567,19 +538,14 @@ func TestDetect_NoCachePath_SkipsCache(t *testing.T) {
 	host, portStr, _ := net.SplitHostPort(ts.Listener.Addr().String())
 	port, _ := strconv.Atoi(portStr)
 
-	service := nspb.NetworkService_builder{
+	wrapped := netservice.New(netservice.Options{
 		ServiceName:          "http",
-		SupportedHttpMethods: []string{"GET", "POST"},
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address: host,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		SupportedHTTPMethods: []string{"GET", "POST"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: host,
+			Port:      uint32(port),
+		}),
+	})
 
 	cfg := config.FromProto(cpb.Config_builder{
 		Clients: cpb.ClientsConfig_builder{
@@ -605,7 +571,6 @@ func TestDetect_NoCachePath_SkipsCache(t *testing.T) {
 		return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 	}
 
-	wrapped := netservice.FromProto(service)
 	err = module.Detect(t.Context(), wrapped)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
@@ -623,43 +588,44 @@ func TestDetect_NoCachePath_SkipsCache(t *testing.T) {
 func TestDetect_PromptEnrichment(t *testing.T) {
 	tests := []struct {
 		name       string
-		service    *nspb.NetworkService
+		service    *netservice.NetworkService
 		wantPrompt string
 	}{
 		{
 			name: "when_service_has_hostname_and_port_prompt_contains_web_root",
-			service: nspb.NetworkService_builder{
+			service: netservice.New(netservice.Options{
 				ServiceName: "http",
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Hostname: npb.Hostname_builder{Name: "jenkins.example"}.Build(),
-					Port:     npb.Port_builder{PortNumber: 8080}.Build(),
-				}.Build(),
-				SupportedHttpMethods: []string{"GET"},
-			}.Build(),
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Hostname: "jenkins.example",
+					Port:     8080,
+				}),
+				SupportedHTTPMethods: []string{"GET"},
+			}),
 			wantPrompt: "Identify whether the web service at http://jenkins.example:8080 supports authentication and determine the credential testing strategy",
 		},
 		{
 			name: "when_service_has_tls_and_port_prompt_contains_https_web_root",
-			service: nspb.NetworkService_builder{
+			service: netservice.New(netservice.Options{
 				ServiceName: "http",
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-					Port:     npb.Port_builder{PortNumber: 443}.Build(),
-				}.Build(),
-				SupportedSslVersions: []string{"TLSv1.3"},
-				SupportedHttpMethods: []string{"GET"},
-			}.Build(),
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Hostname: "example.com",
+					Port:     443,
+				}),
+				SupportedSSLVersions: []string{"TLSv1.3"},
+				SupportedHTTPMethods: []string{"GET"},
+			}),
 			wantPrompt: "Identify whether the web service at https://example.com:443 supports authentication and determine the credential testing strategy",
 		},
 		{
 			name: "when_service_has_no_endpoint_host_prompt_is_generic",
-			service: nspb.NetworkService_builder{
+			service: netservice.New(netservice.Options{
 				ServiceName: "http",
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Port: npb.Port_builder{PortNumber: 9090}.Build(),
-				}.Build(),
-				SupportedHttpMethods: []string{"GET"},
-			}.Build(),
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Port:    9090,
+					HasPort: true,
+				}),
+				SupportedHTTPMethods: []string{"GET"},
+			}),
 			wantPrompt: "Identify whether the web service supports authentication and determine the credential testing strategy",
 		},
 	}
@@ -684,7 +650,7 @@ func TestDetect_PromptEnrichment(t *testing.T) {
 				}), nil
 			}
 
-			_ = module.Detect(ctx, netservice.FromProto(tc.service))
+			_ = module.Detect(ctx, tc.service)
 			if capturedPrompt != tc.wantPrompt {
 				t.Errorf("prompt = %q, want %q", capturedPrompt, tc.wantPrompt)
 			}
@@ -782,19 +748,14 @@ func TestAssertStrategyQuality(t *testing.T) {
 			host, portStr, _ := net.SplitHostPort(ts.Listener.Addr().String())
 			port, _ := strconv.Atoi(portStr)
 
-			service := nspb.NetworkService_builder{
+			service := netservice.New(netservice.Options{
 				ServiceName:          "http",
-				SupportedHttpMethods: []string{"GET", "POST"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type: npb.NetworkEndpoint_IP_PORT,
-					IpAddress: npb.IpAddress_builder{
-						Address: host,
-					}.Build(),
-					Port: npb.Port_builder{
-						PortNumber: uint32(port),
-					}.Build(),
-				}.Build(),
-			}.Build()
+				SupportedHTTPMethods: []string{"GET", "POST"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: host,
+					Port:      uint32(port),
+				}),
+			})
 
 			cfg := config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
@@ -806,7 +767,7 @@ func TestAssertStrategyQuality(t *testing.T) {
 			m, _ := New(ctx, cfg)
 			mod := m.(*Module)
 
-			err := mod.assertStrategyQuality(ctx, netservice.FromProto(service), tc.strategy)
+			err := mod.assertStrategyQuality(ctx, service, tc.strategy)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("assertStrategyQuality() error = %v, want %v", err, tc.wantErr)
 			}
@@ -991,24 +952,22 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 				t.Fatalf("strconv.Atoi(%q) unexpected error: %v", portStr, err)
 			}
 
-			webService := nspb.NetworkService_builder{
+			webService := netservice.New(netservice.Options{
 				ServiceName:          "http",
-				SupportedHttpMethods: []string{"GET", "POST"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type:      npb.NetworkEndpoint_IP_PORT,
-					IpAddress: npb.IpAddress_builder{Address: host}.Build(),
-					Port:      npb.Port_builder{PortNumber: uint32(port)}.Build(),
-				}.Build(),
-			}.Build()
+				SupportedHTTPMethods: []string{"GET", "POST"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: host,
+					Port:      uint32(port),
+				}),
+			})
 
-			nonWebService := nspb.NetworkService_builder{
+			nonWebService := netservice.New(netservice.Options{
 				ServiceName: "ssh",
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type:      npb.NetworkEndpoint_IP_PORT,
-					IpAddress: npb.IpAddress_builder{Address: host}.Build(),
-					Port:      npb.Port_builder{PortNumber: 22}.Build(),
-				}.Build(),
-			}.Build()
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: host,
+					Port:      22,
+				}),
+			})
 
 			cfg := config.FromProto(cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
@@ -1049,7 +1008,7 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 				return fakellmagent.NewWithSimpleAnswer(`{"authenticated": true}`), nil
 			}
 
-			wrappedWeb := netservice.FromProto(webService)
+			wrappedWeb := webService.Clone()
 			err = mod.Detect(t.Context(), wrappedWeb)
 			if !errors.Is(err, config.ErrBruteForceTimeout) {
 				t.Fatalf("Detect(webService) error = %v, want errors.Is(_, config.ErrBruteForceTimeout) = true", err)
@@ -1084,7 +1043,7 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 			// Once exhausted, another web service fails immediately without calling the discovery agent,
 			// while a non-web service still returns nil.
 			callsBeforeSecond := agentCalls
-			secondWeb := netservice.FromProto(webService)
+			secondWeb := webService.Clone()
 			err = mod.Detect(t.Context(), secondWeb)
 			if !errors.Is(err, config.ErrBruteForceTimeout) || !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("second Detect(webService) error = %v, want ErrBruteForceTimeout + DeadlineExceeded", err)
@@ -1096,7 +1055,7 @@ func TestDetect_BruteForceTimeout(t *testing.T) {
 				t.Errorf("agentCalls after budget exhaustion = %d, want %d (no discovery call)", agentCalls, callsBeforeSecond)
 			}
 
-			nonWebWrapped := netservice.FromProto(nonWebService)
+			nonWebWrapped := nonWebService
 			err = mod.Detect(t.Context(), nonWebWrapped)
 			if err != nil || len(nonWebWrapped.Vulnerabilities()) != 0 {
 				t.Errorf("Detect(nonWebService) = (%d findings, %v), want (0, nil)", len(nonWebWrapped.Vulnerabilities()), err)

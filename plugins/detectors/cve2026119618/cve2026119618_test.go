@@ -36,6 +36,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/crawl"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
@@ -45,9 +46,6 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 func TestNew(t *testing.T) {
@@ -502,7 +500,7 @@ func TestDetectPositive(t *testing.T) {
 	testCases := []struct {
 		name            string
 		serviceName     string
-		transport       npb.TransportProtocol
+		transport       netendpoint.TransportProtocol
 		httpMethods     []string
 		useTLS          bool
 		stream5Mode     string
@@ -513,7 +511,7 @@ func TestDetectPositive(t *testing.T) {
 		{
 			name:            "when_vulnerable_apache_h2c_trace_enable_on_returns_verified_finding",
 			serviceName:     "http",
-			transport:       npb.TransportProtocol_TCP,
+			transport:       netendpoint.TransportProtocolTCP,
 			httpMethods:     []string{"GET"},
 			useTLS:          false,
 			stream5Mode:     "413_rst",
@@ -524,7 +522,7 @@ func TestDetectPositive(t *testing.T) {
 		{
 			name:            "when_vulnerable_apache_h2_tls_trace_enable_extended_returns_verified_finding",
 			serviceName:     "http",
-			transport:       npb.TransportProtocol_TCP,
+			transport:       netendpoint.TransportProtocolTCP,
 			httpMethods:     []string{"GET"},
 			useTLS:          true,
 			stream5Mode:     "200_extended",
@@ -535,7 +533,7 @@ func TestDetectPositive(t *testing.T) {
 		{
 			name:            "when_arbitrary_service_name_without_http_methods_over_h2c_on_non_standard_port_returns_verified_finding",
 			serviceName:     "ssh",
-			transport:       npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
+			transport:       netendpoint.TransportProtocolUnspecified,
 			httpMethods:     nil,
 			useTLS:          false,
 			stream5Mode:     "413_rst",
@@ -546,7 +544,7 @@ func TestDetectPositive(t *testing.T) {
 		{
 			name:            "when_tcpwrapped_service_without_http_methods_over_h2_tls_on_non_standard_port_returns_verified_finding",
 			serviceName:     "tcpwrapped",
-			transport:       npb.TransportProtocol_TCP,
+			transport:       netendpoint.TransportProtocolTCP,
 			httpMethods:     nil,
 			useTLS:          true,
 			stream5Mode:     "413_rst",
@@ -601,23 +599,20 @@ func TestDetectPositive(t *testing.T) {
 			if tc.useTLS {
 				sslVersions = []string{"TLSv1.3"}
 			}
-			svc := nspb.NetworkService_builder{
+			wrapped := netservice.New(netservice.Options{
 				ServiceName:          tc.serviceName,
 				TransportProtocol:    tc.transport,
-				SupportedHttpMethods: tc.httpMethods,
-				SupportedSslVersions: sslVersions,
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type: npb.NetworkEndpoint_IP_PORT,
-					IpAddress: npb.IpAddress_builder{
-						Address:       "127.0.0.1",
-						AddressFamily: npb.AddressFamily_IPV4,
-					}.Build(),
-					Port: npb.Port_builder{PortNumber: port}.Build(),
-				}.Build(),
-			}.Build()
+				SupportedHTTPMethods: tc.httpMethods,
+				SupportedSSLVersions: sslVersions,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIPPort,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+					Port:          port,
+				}),
+			})
 
 			m := newTestModule(defaultDial)
-			wrapped := netservice.FromProto(svc)
 			if err := m.Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -773,36 +768,25 @@ func TestDetectNegativeConfounders(t *testing.T) {
 				return clientConn, nil
 			}
 
-			svc := nspb.NetworkService_builder{
+			wrapped := netservice.New(netservice.Options{
 				ServiceName:          "http",
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedHttpMethods: []string{"GET"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Type: npb.NetworkEndpoint_IP_PORT,
-					IpAddress: npb.IpAddress_builder{
-						Address:       "127.0.0.1",
-						AddressFamily: npb.AddressFamily_IPV4,
-					}.Build(),
-					Port: npb.Port_builder{PortNumber: 8080}.Build(),
-				}.Build(),
-			}.Build()
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedHTTPMethods: []string{"GET"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIPPort,
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+					Port:          8080,
+				}),
+			})
 			if tc.withCrawledPaths {
-				svc.SetServiceContext(nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						CrawlResults: []*wcpb.CrawlResult{
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://127.0.0.1:8080/fallback1"}.Build(),
-							}.Build(),
-							wcpb.CrawlResult_builder{
-								CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://127.0.0.1:8080/fallback2"}.Build(),
-							}.Build(),
-						},
-					}.Build(),
-				}.Build())
+				wrapped.AddCrawlResults([]*crawl.Result{
+					crawl.New(crawl.Options{URL: "http://127.0.0.1:8080/fallback1"}),
+					crawl.New(crawl.Options{URL: "http://127.0.0.1:8080/fallback2"}),
+				})
 			}
 
 			m := newTestModule(dial)
-			wrapped := netservice.FromProto(svc)
 			if err := m.Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -913,17 +897,15 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 			return clientConn, nil
 		}
 
-		svc := nspb.NetworkService_builder{
+		wrapped := netservice.New(netservice.Options{
 			ServiceName:          "http",
-			TransportProtocol:    npb.TransportProtocol_TCP,
-			SupportedHttpMethods: []string{"GET"},
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-				Port:      npb.Port_builder{PortNumber: 8080}.Build(),
-			}.Build(),
-		}.Build()
-
-		wrapped := netservice.FromProto(svc)
+			TransportProtocol:    netendpoint.TransportProtocolTCP,
+			SupportedHTTPMethods: []string{"GET"},
+			Endpoint: netendpoint.New(netendpoint.Options{
+				IPAddress: "127.0.0.1",
+				Port:      8080,
+			}),
+		})
 		if err := newTestModule(dial).Detect(t.Context(), wrapped); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
@@ -1034,17 +1016,15 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 			return clientConn, nil
 		}
 
-		svc := nspb.NetworkService_builder{
+		wrapped := netservice.New(netservice.Options{
 			ServiceName:          "http",
-			TransportProtocol:    npb.TransportProtocol_TCP,
-			SupportedHttpMethods: []string{"GET"},
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-				Port:      npb.Port_builder{PortNumber: 8080}.Build(),
-			}.Build(),
-		}.Build()
-
-		wrapped := netservice.FromProto(svc)
+			TransportProtocol:    netendpoint.TransportProtocolTCP,
+			SupportedHTTPMethods: []string{"GET"},
+			Endpoint: netendpoint.New(netendpoint.Options{
+				IPAddress: "127.0.0.1",
+				Port:      8080,
+			}),
+		})
 		if err := newTestModule(dial).Detect(t.Context(), wrapped); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
@@ -1128,17 +1108,15 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 				return clientConn, nil
 			}
 
-			svc := nspb.NetworkService_builder{
+			wrapped := netservice.New(netservice.Options{
 				ServiceName:          "http",
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedHttpMethods: []string{"GET"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 8080}.Build(),
-				}.Build(),
-			}.Build()
-
-			wrapped := netservice.FromProto(svc)
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedHTTPMethods: []string{"GET"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      8080,
+				}),
+			})
 			if err := newTestModule(dial).Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -1345,19 +1323,18 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 				return clientConn, nil
 			}
 
-			svc := nspb.NetworkService_builder{
+			wrapped := netservice.New(netservice.Options{
 				ServiceName:          "http",
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedHttpMethods: []string{"GET"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 8080}.Build(),
-				}.Build(),
-			}.Build()
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedHTTPMethods: []string{"GET"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      8080,
+				}),
+			})
 
 			m := newTestModule(dial)
 			m.timeout = 1500 * time.Millisecond
-			wrapped := netservice.FromProto(svc)
 			if err := m.Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -1451,18 +1428,16 @@ func TestDetectWireFramingAndAdversarialPeers(t *testing.T) {
 			uint32(ln.Addr().(*net.TCPAddr).Port),
 			uint32(emptyALPNLn.Addr().(*net.TCPAddr).Port),
 		} {
-			svc := nspb.NetworkService_builder{
+			wrapped := netservice.New(netservice.Options{
 				ServiceName:          "https",
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedHttpMethods: []string{"GET"},
-				SupportedSslVersions: []string{"TLSv1.3"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: port}.Build(),
-				}.Build(),
-			}.Build()
-
-			wrapped := netservice.FromProto(svc)
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedHTTPMethods: []string{"GET"},
+				SupportedSSLVersions: []string{"TLSv1.3"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      port,
+				}),
+			})
 			if err := newTestModule(defaultDial).Detect(t.Context(), wrapped); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}
@@ -1499,98 +1474,98 @@ func TestServiceEligibilityAndTransportParity(t *testing.T) {
 	}{
 		{
 			name: "when_udp_service_skips_without_dialing",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName:       "http",
-				TransportProtocol: npb.TransportProtocol_UDP,
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 80}.Build(),
-				}.Build(),
-			}.Build()),
+				TransportProtocol: netendpoint.TransportProtocolUDP,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      80,
+				}),
+			}),
 		},
 		{
 			name: "when_sctp_service_skips_without_dialing",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName:       "http",
-				TransportProtocol: npb.TransportProtocol_SCTP,
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 443}.Build(),
-				}.Build(),
-			}.Build()),
+				TransportProtocol: netendpoint.TransportProtocolSCTP,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      443,
+				}),
+			}),
 		},
 		{
 			name: "when_portless_non_web_tcp_service_skips_without_synthesizing_fallback_port",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName:       "unknown",
-				TransportProtocol: npb.TransportProtocol_TCP,
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-				}.Build(),
-			}.Build()),
+				TransportProtocol: netendpoint.TransportProtocolTCP,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+				}),
+			}),
 		},
 		{
 			name: "when_portless_non_web_tls_service_skips_without_synthesizing_fallback_port",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName:          "unknown",
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedSslVersions: []string{"TLSv1.3"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-				}.Build(),
-			}.Build()),
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedSSLVersions: []string{"TLSv1.3"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+				}),
+			}),
 		},
 		{
 			name: "when_tcp_service_without_tls_on_non_standard_port_dials_h2c",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName:       "ssh",
-				TransportProtocol: npb.TransportProtocol_TCP,
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 19080}.Build(),
-				}.Build(),
-			}.Build()),
+				TransportProtocol: netendpoint.TransportProtocolTCP,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      19080,
+				}),
+			}),
 			wantDialModes: []transportMode{transportH2C},
 			wantDialAddr:  "127.0.0.1:19080",
 		},
 		{
 			name: "when_tcp_service_with_tls_on_non_standard_port_dials_h2_tls",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName:          "custom-rpc",
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedSslVersions: []string{"TLSv1.3"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 19443}.Build(),
-				}.Build(),
-			}.Build()),
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedSSLVersions: []string{"TLSv1.3"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      19443,
+				}),
+			}),
 			wantDialModes: []transportMode{transportH2TLS},
 			wantDialAddr:  "127.0.0.1:19443",
 		},
 		{
 			name: "when_unspecified_transport_without_tls_on_non_standard_port_dials_h2c",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName:       "tcpwrapped",
-				TransportProtocol: npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 31337}.Build(),
-				}.Build(),
-			}.Build()),
+				TransportProtocol: netendpoint.TransportProtocolUnspecified,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      31337,
+				}),
+			}),
 			wantDialModes: []transportMode{transportH2C},
 			wantDialAddr:  "127.0.0.1:31337",
 		},
 		{
 			name: "when_unspecified_transport_with_tls_and_empty_service_name_dials_h2_tls",
-			svc: netservice.FromProto(nspb.NetworkService_builder{
+			svc: netservice.New(netservice.Options{
 				ServiceName:          "",
-				TransportProtocol:    npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED,
-				SupportedSslVersions: []string{"TLSv1.2"},
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 8443}.Build(),
-				}.Build(),
-			}.Build()),
+				TransportProtocol:    netendpoint.TransportProtocolUnspecified,
+				SupportedSSLVersions: []string{"TLSv1.2"},
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      8443,
+				}),
+			}),
 			wantDialModes: []transportMode{transportH2TLS},
 			wantDialAddr:  "127.0.0.1:8443",
 		},
@@ -1791,56 +1766,34 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 			return clientConn, nil
 		}
 
-		svc := nspb.NetworkService_builder{
+		wrapped := netservice.New(netservice.Options{
 			ServiceName:          "http",
-			TransportProtocol:    npb.TransportProtocol_TCP,
-			SupportedHttpMethods: []string{"GET"},
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				Hostname:  npb.Hostname_builder{Name: "apache.example.test"}.Build(),
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-				Port:      npb.Port_builder{PortNumber: 8080}.Build(),
-			}.Build(),
-			ServiceContext: nspb.ServiceContext_builder{
-				WebServiceContext: nspb.WebServiceContext_builder{
-					CrawlResults: []*wcpb.CrawlResult{
-						// Off-origin host -> MUST be skipped!
-						wcpb.CrawlResult_builder{
-							CrawlTarget: wcpb.CrawlTarget_builder{Url: "https://cdn.external.example/evil"}.Build(),
-						}.Build(),
-						// Protocol-relative off-origin -> MUST be skipped!
-						wcpb.CrawlResult_builder{
-							CrawlTarget: wcpb.CrawlTarget_builder{Url: "//evil.example/phish"}.Build(),
-						}.Build(),
-						// Cross-port -> MUST be skipped!
-						wcpb.CrawlResult_builder{
-							CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://apache.example.test:9999/wrongport"}.Build(),
-						}.Build(),
-						// Non-HTTP scheme -> MUST be skipped!
-						wcpb.CrawlResult_builder{
-							CrawlTarget: wcpb.CrawlTarget_builder{Url: "javascript:alert(1)"}.Build(),
-						}.Build(),
-						// Control byte in path -> MUST be rejected!
-						wcpb.CrawlResult_builder{
-							CrawlTarget: wcpb.CrawlTarget_builder{Url: "/bad\x00path"}.Build(),
-						}.Build(),
-						// Same-origin #1 (returns 403)
-						wcpb.CrawlResult_builder{
-							CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://apache.example.test:8080/first#frag"}.Build(),
-						}.Build(),
-						// Same-origin #2 via endpoint IP with fragment (vulnerable 200!)
-						wcpb.CrawlResult_builder{
-							CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://127.0.0.1:8080/second?mode=1#section"}.Build(),
-						}.Build(),
-						// Same-origin #3 beyond maxCrawledFallbacks = 2
-						wcpb.CrawlResult_builder{
-							CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://apache.example.test:8080/third"}.Build(),
-						}.Build(),
-					},
-				}.Build(),
-			}.Build(),
-		}.Build()
-
-		wrapped := netservice.FromProto(svc)
+			TransportProtocol:    netendpoint.TransportProtocolTCP,
+			SupportedHTTPMethods: []string{"GET"},
+			Endpoint: netendpoint.New(netendpoint.Options{
+				Hostname:  "apache.example.test",
+				IPAddress: "127.0.0.1",
+				Port:      8080,
+			}),
+			CrawlResults: []*crawl.Result{
+				// Off-origin host -> MUST be skipped!
+				crawl.New(crawl.Options{URL: "https://cdn.external.example/evil"}),
+				// Protocol-relative off-origin -> MUST be skipped!
+				crawl.New(crawl.Options{URL: "//evil.example/phish"}),
+				// Cross-port -> MUST be skipped!
+				crawl.New(crawl.Options{URL: "http://apache.example.test:9999/wrongport"}),
+				// Non-HTTP scheme -> MUST be skipped!
+				crawl.New(crawl.Options{URL: "javascript:alert(1)"}),
+				// Control byte in path -> MUST be rejected!
+				crawl.New(crawl.Options{URL: "/bad\x00path"}),
+				// Same-origin #1 (returns 403)
+				crawl.New(crawl.Options{URL: "http://apache.example.test:8080/first#frag"}),
+				// Same-origin #2 via endpoint IP with fragment (vulnerable 200!)
+				crawl.New(crawl.Options{URL: "http://127.0.0.1:8080/second?mode=1#section"}),
+				// Same-origin #3 beyond maxCrawledFallbacks = 2
+				crawl.New(crawl.Options{URL: "http://apache.example.test:8080/third"}),
+			},
+		})
 		if err := newTestModule(dial).Detect(t.Context(), wrapped); err != nil {
 			t.Fatalf("Detect() unexpected error: %v", err)
 		}
@@ -1915,12 +1868,12 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 	t.Run("when_context_canceled_before_detect_returns_context_canceled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		svc := nspb.NetworkService_builder{
+		svc := netservice.New(netservice.Options{
 			ServiceName:          "http",
-			TransportProtocol:    npb.TransportProtocol_TCP,
-			SupportedHttpMethods: []string{"GET"},
-		}.Build()
-		if err := newTestModule(defaultDial).Detect(ctx, netservice.FromProto(svc)); !errors.Is(err, context.Canceled) {
+			TransportProtocol:    netendpoint.TransportProtocolTCP,
+			SupportedHTTPMethods: []string{"GET"},
+		})
+		if err := newTestModule(defaultDial).Detect(ctx, svc); !errors.Is(err, context.Canceled) {
 			t.Errorf("Detect() err = %v, want context.Canceled", err)
 		}
 	})
@@ -1938,26 +1891,24 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			t.Errorf("Detect(nil) err = %v, want nil", err)
 		}
 
-		emptyEpSvc := nspb.NetworkService_builder{
+		wrappedEmpty := netservice.New(netservice.Options{
 			ServiceName:          "http",
-			TransportProtocol:    npb.TransportProtocol_TCP,
-			SupportedHttpMethods: []string{"GET"},
-			NetworkEndpoint:      &npb.NetworkEndpoint{},
-		}.Build()
-		wrappedEmpty := netservice.FromProto(emptyEpSvc)
+			TransportProtocol:    netendpoint.TransportProtocolTCP,
+			SupportedHTTPMethods: []string{"GET"},
+			Endpoint:             netendpoint.New(netendpoint.Options{}),
+		})
 		if err := newTestModule(defaultDial).Detect(t.Context(), wrappedEmpty); !errors.Is(err, netendpoint.ErrEndpointMissingAddress) || len(wrappedEmpty.Vulnerabilities()) != 0 {
 			t.Errorf("Detect(empty endpoint) = (%d findings, %v), want (0, %v)", len(wrappedEmpty.Vulnerabilities()), err, netendpoint.ErrEndpointMissingAddress)
 		}
 
-		dotOnlyHostSvc := nspb.NetworkService_builder{
+		wrappedDotOnly := netservice.New(netservice.Options{
 			ServiceName:       "http",
-			TransportProtocol: npb.TransportProtocol_TCP,
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				Hostname: npb.Hostname_builder{Name: "..."}.Build(),
-				Port:     npb.Port_builder{PortNumber: 8080}.Build(),
-			}.Build(),
-		}.Build()
-		wrappedDotOnly := netservice.FromProto(dotOnlyHostSvc)
+			TransportProtocol: netendpoint.TransportProtocolTCP,
+			Endpoint: netendpoint.New(netendpoint.Options{
+				Hostname: "...",
+				Port:     8080,
+			}),
+		})
 		if err := newTestModule(defaultDial).Detect(t.Context(), wrappedDotOnly); err != nil || len(wrappedDotOnly.Vulnerabilities()) != 0 {
 			t.Errorf("Detect(dot-only hostname) = (%d findings, %v), want (0, nil)", len(wrappedDotOnly.Vulnerabilities()), err)
 		}
@@ -1970,16 +1921,16 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			cancel()
 			return nil, context.Canceled
 		}
-		validHTTPSSvc := nspb.NetworkService_builder{
+		validHTTPSSvc := netservice.New(netservice.Options{
 			ServiceName:          "https",
-			TransportProtocol:    npb.TransportProtocol_TCP,
-			SupportedHttpMethods: []string{"GET"},
-			SupportedSslVersions: []string{"TLSv1.3"},
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-			}.Build(),
-		}.Build()
-		if cErr := newTestModule(dialCancel).Detect(cancelCtx, netservice.FromProto(validHTTPSSvc)); !errors.Is(cErr, context.Canceled) {
+			TransportProtocol:    netendpoint.TransportProtocolTCP,
+			SupportedHTTPMethods: []string{"GET"},
+			SupportedSSLVersions: []string{"TLSv1.3"},
+			Endpoint: netendpoint.New(netendpoint.Options{
+				IPAddress: "127.0.0.1",
+			}),
+		})
+		if cErr := newTestModule(dialCancel).Detect(cancelCtx, validHTTPSSvc); !errors.Is(cErr, context.Canceled) {
 			t.Errorf("Detect(mid-probe cancel) err = %v, want context.Canceled", cErr)
 		}
 		if cancelDialCalls.Load() != 1 {
@@ -1996,7 +1947,7 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
-		if dErr := newTestModule(dialDeadline).Detect(expCtx, netservice.FromProto(validHTTPSSvc)); !errors.Is(dErr, context.DeadlineExceeded) {
+		if dErr := newTestModule(dialDeadline).Detect(expCtx, validHTTPSSvc); !errors.Is(dErr, context.DeadlineExceeded) {
 			t.Errorf("Detect(mid-probe deadline) err = %v, want context.DeadlineExceeded", dErr)
 		}
 		if deadlineDialCalls.Load() != 1 {
@@ -2010,24 +1961,23 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 		dialPerReqTimeout := func(_ context.Context, _ transportMode, _, _ string, _ time.Duration) (net.Conn, error) {
 			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}
 		}
-		perReqSvc := netservice.FromProto(validHTTPSSvc)
-		if pErr := newTestModule(dialPerReqTimeout).Detect(t.Context(), perReqSvc); pErr != nil || len(perReqSvc.Vulnerabilities()) != 0 {
-			t.Errorf("Detect(per-request dial timeout) = (%d findings, %v), want (0, nil)", len(perReqSvc.Vulnerabilities()), pErr)
+		if pErr := newTestModule(dialPerReqTimeout).Detect(t.Context(), validHTTPSSvc); pErr != nil || len(validHTTPSSvc.Vulnerabilities()) != 0 {
+			t.Errorf("Detect(per-request dial timeout) = (%d findings, %v), want (0, nil)", len(validHTTPSSvc.Vulnerabilities()), pErr)
 		}
 
-		portlessHTTPSvc := nspb.NetworkService_builder{
+		portlessHTTPSvc := netservice.New(netservice.Options{
 			ServiceName:          "http",
-			TransportProtocol:    npb.TransportProtocol_TCP,
-			SupportedHttpMethods: []string{"GET"},
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-			}.Build(),
-		}.Build()
+			TransportProtocol:    netendpoint.TransportProtocolTCP,
+			SupportedHTTPMethods: []string{"GET"},
+			Endpoint: netendpoint.New(netendpoint.Options{
+				IPAddress: "127.0.0.1",
+			}),
+		})
 		dialHTTPPortCheck := func(_ context.Context, _ transportMode, dialAddr, _ string, _ time.Duration) (net.Conn, error) {
 			observedHTTPAddr = dialAddr
 			return nil, context.Canceled
 		}
-		_ = newTestModule(dialHTTPPortCheck).Detect(t.Context(), netservice.FromProto(portlessHTTPSvc))
+		_ = newTestModule(dialHTTPPortCheck).Detect(t.Context(), portlessHTTPSvc)
 		if observedHTTPAddr != "127.0.0.1:80" {
 			t.Errorf("observedHTTPAddr = %q, want 127.0.0.1:80 for portless http service", observedHTTPAddr)
 		}
@@ -2061,21 +2011,16 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 			}()
 			return cc, nil
 		}
-		multiPathSvc := nspb.NetworkService_builder{
+		multiPathWrapped := netservice.New(netservice.Options{
 			ServiceName:          "http",
-			TransportProtocol:    npb.TransportProtocol_TCP,
-			SupportedHttpMethods: []string{"GET"},
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-				Port:      npb.Port_builder{PortNumber: 8080}.Build(),
-			}.Build(),
-			ServiceContext: nspb.ServiceContext_builder{
-				WebServiceContext: nspb.WebServiceContext_builder{
-					ApplicationRoot: "/app",
-				}.Build(),
-			}.Build(),
-		}.Build()
-		multiPathWrapped := netservice.FromProto(multiPathSvc)
+			TransportProtocol:    netendpoint.TransportProtocolTCP,
+			SupportedHTTPMethods: []string{"GET"},
+			Endpoint: netendpoint.New(netendpoint.Options{
+				IPAddress: "127.0.0.1",
+				Port:      8080,
+			}),
+			ApplicationRoot: "/app",
+		})
 		if sErr := newTestModule(dialStream1Reset).Detect(t.Context(), multiPathWrapped); sErr != nil || len(multiPathWrapped.Vulnerabilities()) != 0 {
 			t.Errorf("Detect(Stream 1 reset) = (%d findings, %v), want (0, nil)", len(multiPathWrapped.Vulnerabilities()), sErr)
 		}
@@ -2085,56 +2030,48 @@ func TestParseTraceEchoAndContextErrors(t *testing.T) {
 	})
 
 	t.Run("when_extract_candidate_paths_evaluates_relative_https_ipv6_and_invalid_urls", func(t *testing.T) {
-		svc := nspb.NetworkService_builder{
+		svc := netservice.New(netservice.Options{
 			ServiceName:          "https",
-			SupportedSslVersions: []string{"TLSv1.3"},
-			ServiceContext: nspb.ServiceContext_builder{
-				WebServiceContext: nspb.WebServiceContext_builder{
-					ApplicationRoot: "root#frag",
-					CrawlResults: []*wcpb.CrawlResult{
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: ""}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://[::1]:badport/x"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "ftp://[2001:db8::1]:443/x"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "https://evil.example.test/off-origin"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "https://[2001:db8::99]/wrong-ip"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "https://[2001:db8::1]:0/x"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "#onlyfrag"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "relative/path#frag"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "relative/path#dup"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "https://[2001:db8::1]/root"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "https://[2001:0db8:0:0:0:0:0:1]/canonical"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "https://[2001:db8::1]/exceeds-max-crawled"}.Build()}.Build(),
-					},
-				}.Build(),
-			}.Build(),
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "2001:db8::1"}.Build(),
-			}.Build(),
-		}.Build()
+			SupportedSSLVersions: []string{"TLSv1.3"},
+			ApplicationRoot:      "root#frag",
+			CrawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: ""}),
+				crawl.New(crawl.Options{URL: "http://[::1]:badport/x"}),
+				crawl.New(crawl.Options{URL: "ftp://[2001:db8::1]:443/x"}),
+				crawl.New(crawl.Options{URL: "https://evil.example.test/off-origin"}),
+				crawl.New(crawl.Options{URL: "https://[2001:db8::99]/wrong-ip"}),
+				crawl.New(crawl.Options{URL: "https://[2001:db8::1]:0/x"}),
+				crawl.New(crawl.Options{URL: "#onlyfrag"}),
+				crawl.New(crawl.Options{URL: "relative/path#frag"}),
+				crawl.New(crawl.Options{URL: "relative/path#dup"}),
+				crawl.New(crawl.Options{URL: "https://[2001:db8::1]/root"}),
+				crawl.New(crawl.Options{URL: "https://[2001:0db8:0:0:0:0:0:1]/canonical"}),
+				crawl.New(crawl.Options{URL: "https://[2001:db8::1]/exceeds-max-crawled"}),
+			},
+			Endpoint: netendpoint.New(netendpoint.Options{
+				IPAddress: "2001:db8::1",
+			}),
+		})
 
-		gotPaths := extractCandidatePaths(netservice.FromProto(svc), 2)
+		gotPaths := extractCandidatePaths(svc, 2)
 		wantPaths := []string{"/", "/root", "/relative/path", "/canonical"}
 		if diff := cmp.Diff(wantPaths, gotPaths); diff != "" {
 			t.Errorf("extractCandidatePaths() diff (-want +got):\n%s", diff)
 		}
 
 		// Also verify default port 80 resolution for scheme == "http" vs "https" on an http service.
-		httpPort80Svc := nspb.NetworkService_builder{
+		httpPort80Svc := netservice.New(netservice.Options{
 			ServiceName: "http",
-			ServiceContext: nspb.ServiceContext_builder{
-				WebServiceContext: nspb.WebServiceContext_builder{
-					CrawlResults: []*wcpb.CrawlResult{
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "https://apache.example.test/https-default-443-mismatch"}.Build()}.Build(),
-						wcpb.CrawlResult_builder{CrawlTarget: wcpb.CrawlTarget_builder{Url: "http://apache.example.test/http-default-80-match"}.Build()}.Build(),
-					},
-				}.Build(),
-			}.Build(),
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				Hostname: npb.Hostname_builder{Name: "apache.example.test"}.Build(),
-				Port:     npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
-		}.Build()
-		gotHTTPPaths := extractCandidatePaths(netservice.FromProto(httpPort80Svc), 2)
+			CrawlResults: []*crawl.Result{
+				crawl.New(crawl.Options{URL: "https://apache.example.test/https-default-443-mismatch"}),
+				crawl.New(crawl.Options{URL: "http://apache.example.test/http-default-80-match"}),
+			},
+			Endpoint: netendpoint.New(netendpoint.Options{
+				Hostname: "apache.example.test",
+				Port:     80,
+			}),
+		})
+		gotHTTPPaths := extractCandidatePaths(httpPort80Svc, 2)
 		wantHTTPPaths := []string{"/", "/http-default-80-match"}
 		if diff := cmp.Diff(wantHTTPPaths, gotHTTPPaths); diff != "" {
 			t.Errorf("extractCandidatePaths(http:80) diff (-want +got):\n%s", diff)
@@ -2967,20 +2904,19 @@ func TestDetectTimeoutsAndCallerContext(t *testing.T) {
 			}
 
 			port := uint32(ln.Addr().(*net.TCPAddr).Port)
-			svc := nspb.NetworkService_builder{
+			wrapped := netservice.New(netservice.Options{
 				ServiceName:          "https",
-				TransportProtocol:    npb.TransportProtocol_TCP,
-				SupportedHttpMethods: []string{"GET"},
-				SupportedSslVersions: tc.sslVersions,
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: port}.Build(),
-				}.Build(),
-			}.Build()
+				TransportProtocol:    netendpoint.TransportProtocolTCP,
+				SupportedHTTPMethods: []string{"GET"},
+				SupportedSSLVersions: tc.sslVersions,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress: "127.0.0.1",
+					Port:      port,
+				}),
+			})
 
 			m := newTestModule(dialFn)
 			m.timeout = tc.reqTimeout
-			wrapped := netservice.FromProto(svc)
 			err = m.Detect(ctx, wrapped)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Detect() error = %v, want %v", err, tc.wantErr)

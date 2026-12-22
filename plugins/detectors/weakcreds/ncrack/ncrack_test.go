@@ -32,23 +32,19 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 )
 
-func makeTestService(t *testing.T, serviceName string, port uint32, protocol npb.TransportProtocol) *nspb.NetworkService {
+func makeTestService(t *testing.T, serviceName string, port uint32, protocol netendpoint.TransportProtocol) *netservice.NetworkService {
 	t.Helper()
 	ep, err := netendpoint.WithPort(netendpoint.FromString("127.0.0.1"), port)
 	if err != nil {
 		t.Fatalf("netendpoint.WithPort() failed: %v", err)
 	}
-	return nspb.NetworkService_builder{
-		NetworkEndpoint:   ep.Proto(),
+	return netservice.New(netservice.Options{
+		Endpoint:          ep,
 		ServiceName:       serviceName,
 		TransportProtocol: protocol,
-	}.Build()
+	})
 }
 
 func TestSupportedServicesAndLookup(t *testing.T) {
@@ -415,7 +411,7 @@ func TestFingerprint(t *testing.T) {
 		serviceName      string
 		excludedServices []string
 		cancelCtx        bool
-		modifyService    func(svc *nspb.NetworkService)
+		modifyOptions    func(opts *netservice.Options)
 		wantMatch        bool
 		wantErr          bool
 	}{
@@ -429,8 +425,8 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_protocol_is_udp_returns_false",
 			serviceName: "ftp",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetTransportProtocol(npb.TransportProtocol_UDP)
+			modifyOptions: func(opts *netservice.Options) {
+				opts.TransportProtocol = netendpoint.TransportProtocolUDP
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -446,8 +442,8 @@ func TestFingerprint(t *testing.T) {
 			name:             "when_target_module_is_excluded_for_netbios_ssn_returns_false",
 			serviceName:      "netbios-ssn",
 			excludedServices: []string{"smb"},
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("netbios-ssn")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "netbios-ssn"
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -456,8 +452,8 @@ func TestFingerprint(t *testing.T) {
 			name:             "when_service_name_is_excluded_for_netbios_ssn_returns_false",
 			serviceName:      "netbios-ssn",
 			excludedServices: []string{"netbios-ssn"},
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("netbios-ssn")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "netbios-ssn"
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -466,8 +462,8 @@ func TestFingerprint(t *testing.T) {
 			name:             "when_target_module_is_excluded_for_mongod_returns_false",
 			serviceName:      "mongod",
 			excludedServices: []string{"mongodb"},
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("mongod")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "mongod"
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -481,8 +477,8 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_endpoint_is_invalid_returns_error",
 			serviceName: "ftp",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.ClearNetworkEndpoint()
+			modifyOptions: func(opts *netservice.Options) {
+				opts.Endpoint = nil
 			},
 			wantMatch: false,
 			wantErr:   true,
@@ -496,8 +492,8 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_service_matches_netbios_ssn_returns_true",
 			serviceName: "netbios-ssn",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("netbios-ssn")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "netbios-ssn"
 			},
 			wantMatch: true,
 			wantErr:   false,
@@ -505,8 +501,8 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_netbios_ssn_detector_sees_smb_service_name_returns_false",
 			serviceName: "netbios-ssn",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("smb")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "smb"
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -514,8 +510,8 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_mongod_detector_sees_mongod_returns_true",
 			serviceName: "mongod",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("mongod")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "mongod"
 			},
 			wantMatch: true,
 			wantErr:   false,
@@ -523,8 +519,8 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_mongod_detector_sees_mongodb_returns_false",
 			serviceName: "mongod",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("mongodb")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "mongodb"
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -532,8 +528,8 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_mongodb_detector_sees_mongodb_returns_true",
 			serviceName: "mongodb",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("mongodb")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "mongodb"
 			},
 			wantMatch: true,
 			wantErr:   false,
@@ -541,8 +537,8 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_mongodb_detector_sees_mongod_returns_false",
 			serviceName: "mongodb",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("mongod")
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "mongod"
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -550,9 +546,9 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_service_matches_by_software_name_returns_true",
 			serviceName: "redis",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("")
-				svc.SetSoftware(spb.Software_builder{Name: "Redis"}.Build())
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = ""
+				opts.SoftwareName = "Redis"
 			},
 			wantMatch: true,
 			wantErr:   false,
@@ -560,14 +556,10 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_web_service_matches_winrm_in_web_service_context_returns_true",
 			serviceName: "winrm",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("http")
-				svc.SetSupportedHttpMethods([]string{"POST"})
-				svc.SetServiceContext(nspb.ServiceContext_builder{
-					WebServiceContext: nspb.WebServiceContext_builder{
-						Software: spb.Software_builder{Name: "WinRM"}.Build(),
-					}.Build(),
-				}.Build())
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "http"
+				opts.SupportedHTTPMethods = []string{"POST"}
+				opts.WebSoftwareName = "WinRM"
 			},
 			wantMatch: true,
 			wantErr:   false,
@@ -575,9 +567,9 @@ func TestFingerprint(t *testing.T) {
 		{
 			name:        "when_web_service_is_generic_http_for_non_web_detector_returns_false",
 			serviceName: "ftp",
-			modifyService: func(svc *nspb.NetworkService) {
-				svc.SetServiceName("http")
-				svc.SetSupportedHttpMethods([]string{"GET"})
+			modifyOptions: func(opts *netservice.Options) {
+				opts.ServiceName = "http"
+				opts.SupportedHTTPMethods = []string{"GET"}
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -592,10 +584,19 @@ func TestFingerprint(t *testing.T) {
 				t.Fatalf("NewHandlerWithClient(%q) unexpected error: %v", tc.serviceName, err)
 			}
 
-			svc := makeTestService(t, "ftp", 21, npb.TransportProtocol_TCP)
-			if tc.modifyService != nil {
-				tc.modifyService(svc)
+			ep, err := netendpoint.WithPort(netendpoint.FromString("127.0.0.1"), 21)
+			if err != nil {
+				t.Fatalf("netendpoint.WithPort() failed: %v", err)
 			}
+			opts := netservice.Options{
+				Endpoint:          ep,
+				ServiceName:       "ftp",
+				TransportProtocol: netendpoint.TransportProtocolTCP,
+			}
+			if tc.modifyOptions != nil {
+				tc.modifyOptions(&opts)
+			}
+			svc := netservice.New(opts)
 
 			ctx := t.Context()
 			if tc.cancelCtx {
@@ -604,7 +605,7 @@ func TestFingerprint(t *testing.T) {
 				cancel()
 			}
 
-			got, err := h.Fingerprint(ctx, netservice.FromProto(svc))
+			got, err := h.Fingerprint(ctx, svc)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("Fingerprint() error = %v, wantErr %v", err, tc.wantErr)
 			}
@@ -715,12 +716,12 @@ func TestTestCredential(t *testing.T) {
 			worker := h.NewWorker()
 			defer worker.Close()
 
-			svc := makeTestService(t, "ftp", 21, npb.TransportProtocol_TCP)
+			svc := makeTestService(t, "ftp", 21, netendpoint.TransportProtocolTCP)
 			if tc.badEndpoint {
-				svc.ClearNetworkEndpoint()
+				svc.SetEndpoint(nil)
 			}
 			if tc.withTLS {
-				svc.SetSupportedSslVersions([]string{"TLSv1.3"})
+				svc.AddSupportedSSLVersion("TLSv1.3")
 			}
 
 			ctx := t.Context()
@@ -730,7 +731,7 @@ func TestTestCredential(t *testing.T) {
 				cancel()
 			}
 
-			gotOK, err := worker.TestCredential(ctx, netservice.FromProto(svc), tc.cred)
+			gotOK, err := worker.TestCredential(ctx, svc, tc.cred)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("TestCredential() error = %v, want errors.Is(_, %v)", err, tc.wantErr)
@@ -877,7 +878,7 @@ func TestDetectorDetect(t *testing.T) {
 				t.Fatalf("NewWithHandler() unexpected error: %v", err)
 			}
 
-			svc := netservice.FromProto(makeTestService(t, tc.serviceName, 6379, npb.TransportProtocol_TCP))
+			svc := makeTestService(t, tc.serviceName, 6379, netendpoint.TransportProtocolTCP)
 			if err := det.Detect(t.Context(), svc); err != nil {
 				t.Fatalf("Detect() unexpected error: %v", err)
 			}

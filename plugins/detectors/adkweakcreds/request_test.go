@@ -27,12 +27,11 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestRequest_Validate(t *testing.T) {
@@ -346,18 +345,13 @@ func TestRequest_BuildHTTPRequest(t *testing.T) {
 	host := "127.0.0.1"
 	port := 8080
 
-	service := nspb.NetworkService_builder{
+	service := netservice.New(netservice.Options{
 		ServiceName: "http",
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address: host,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: host,
+			Port:      uint32(port),
+		}),
+	})
 
 	req := &request{
 		Method:          "GET",
@@ -376,7 +370,7 @@ func TestRequest_BuildHTTPRequest(t *testing.T) {
 		"csrftoken": "token123",
 	}
 
-	httpReq, err := req.buildHTTPRequest(t.Context(), netservice.FromProto(service), substitutions)
+	httpReq, err := req.buildHTTPRequest(t.Context(), service, substitutions)
 	if err != nil {
 		t.Fatalf("buildHTTPRequest() failed: %v", err)
 	}
@@ -402,18 +396,13 @@ func TestRequest_BuildHTTPRequest_WithBody(t *testing.T) {
 	host := "127.0.0.1"
 	port := 8080
 
-	service := nspb.NetworkService_builder{
+	service := netservice.New(netservice.Options{
 		ServiceName: "http",
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type: npb.NetworkEndpoint_IP_PORT,
-			IpAddress: npb.IpAddress_builder{
-				Address: host,
-			}.Build(),
-			Port: npb.Port_builder{
-				PortNumber: uint32(port),
-			}.Build(),
-		}.Build(),
-	}.Build()
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: host,
+			Port:      uint32(port),
+		}),
+	})
 
 	req := &request{
 		Method: "POST",
@@ -426,7 +415,7 @@ func TestRequest_BuildHTTPRequest_WithBody(t *testing.T) {
 		"password": "secretpassword",
 	}
 
-	httpReq, err := req.buildHTTPRequest(t.Context(), netservice.FromProto(service), substitutions)
+	httpReq, err := req.buildHTTPRequest(t.Context(), service, substitutions)
 	if err != nil {
 		t.Fatalf("buildHTTPRequest() failed: %v", err)
 	}
@@ -448,16 +437,12 @@ func TestRequest_BuildHTTPRequest_WithBody(t *testing.T) {
 }
 
 func TestBuildHTTPRequest_FormURLEncodesBody(t *testing.T) {
-	service := nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Port: npb.Port_builder{
-				PortNumber: 80,
-			}.Build(),
-			IpAddress: npb.IpAddress_builder{
-				Address: "127.0.0.1",
-			}.Build(),
-		}.Build(),
-	}.Build()
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: "127.0.0.1",
+			Port:      80,
+		}),
+	})
 
 	req := &request{
 		Method: "POST",
@@ -474,7 +459,7 @@ func TestBuildHTTPRequest_FormURLEncodesBody(t *testing.T) {
 		"password":  "p@ss&word+1",
 	}
 
-	httpReq, err := req.buildHTTPRequest(t.Context(), netservice.FromProto(service), substitutions)
+	httpReq, err := req.buildHTTPRequest(t.Context(), service, substitutions)
 	if err != nil {
 		t.Fatalf("buildHTTPRequest() failed: %v", err)
 	}
@@ -492,16 +477,12 @@ func TestBuildHTTPRequest_FormURLEncodesBody(t *testing.T) {
 }
 
 func TestBuildHTTPRequest_JSONPreservesRawBody(t *testing.T) {
-	service := nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Port: npb.Port_builder{
-				PortNumber: 80,
-			}.Build(),
-			IpAddress: npb.IpAddress_builder{
-				Address: "127.0.0.1",
-			}.Build(),
-		}.Build(),
-	}.Build()
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: "127.0.0.1",
+			Port:      80,
+		}),
+	})
 
 	req := &request{
 		Method: "POST",
@@ -517,7 +498,7 @@ func TestBuildHTTPRequest_JSONPreservesRawBody(t *testing.T) {
 		"password": "p@ss&word+1",
 	}
 
-	httpReq, err := req.buildHTTPRequest(t.Context(), netservice.FromProto(service), substitutions)
+	httpReq, err := req.buildHTTPRequest(t.Context(), service, substitutions)
 	if err != nil {
 		t.Fatalf("buildHTTPRequest() failed: %v", err)
 	}
