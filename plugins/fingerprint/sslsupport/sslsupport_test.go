@@ -35,8 +35,6 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	nepb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 type dispatchFn func(conn net.Conn)
@@ -83,15 +81,13 @@ func TestFingerprint_Connection(t *testing.T) {
 			}
 			port := uint32(parsePort)
 
-			service := nspb.NetworkService_builder{
-				NetworkEndpoint: nepb.NetworkEndpoint_builder{
-					IpAddress: nepb.IpAddress_builder{
-						Address:       "127.0.0.1",
-						AddressFamily: nepb.AddressFamily_IPV4,
-					}.Build(),
-					Port: nepb.Port_builder{PortNumber: port}.Build(),
-				}.Build(),
-			}.Build()
+			service := netservice.New(netservice.Options{
+				Endpoint: netendpoint.New(netendpoint.Options{
+					IPAddress:     "127.0.0.1",
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+					Port:          port,
+				}),
+			})
 
 			cfgpb := cpb.Config_builder{
 				Globalcfg: cpb.GlobalConfig_builder{
@@ -112,7 +108,7 @@ func TestFingerprint_Connection(t *testing.T) {
 			defer cancel()
 
 			start := time.Now()
-			gotServices, err := mod.Fingerprint(ctx, netservice.FromProto(service))
+			gotServices, err := mod.Fingerprint(ctx, service)
 			if elapsed := time.Since(start); elapsed > 3*time.Second {
 				t.Errorf("Fingerprint() took %v, want less than 3s (per-request timeout not enforced)", elapsed)
 			}
@@ -125,7 +121,7 @@ func TestFingerprint_Connection(t *testing.T) {
 				t.Fatalf("Fingerprint() returned an unexpected number of services: %v, want 1", len(gotServices))
 			}
 
-			got := gotServices[0].Proto().GetSupportedSslVersions()
+			got := gotServices[0].SupportedSSLVersions()
 			if diff := cmp.Diff(tt.wantSSLVersions, got); diff != "" {
 				t.Errorf("Fingerprint() returned diff (-want +got):\n%s", diff)
 			}
@@ -134,34 +130,32 @@ func TestFingerprint_Connection(t *testing.T) {
 }
 
 func TestFingerprint_Validation(t *testing.T) {
-	service := nspb.NetworkService_builder{
-		SupportedSslVersions: []string{"TLS12"},
-		NetworkEndpoint: nepb.NetworkEndpoint_builder{
-			IpAddress: nepb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: nepb.AddressFamily_IPV4,
-			}.Build(),
-			Port: nepb.Port_builder{PortNumber: 8080}.Build(),
-		}.Build(),
-	}.Build()
+	service := netservice.New(netservice.Options{
+		SupportedSSLVersions: []string{"TLS12"},
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          8080,
+		}),
+	})
 	tests := []struct {
 		name    string
-		service *nspb.NetworkService
-		want    *nspb.NetworkService
+		service *netservice.NetworkService
+		want    *netservice.NetworkService
 		wantErr error
 	}{
 		{
 			name:    "when_fingerprint_is_already_done_returns_no_changes",
-			service: proto.Clone(service).(*nspb.NetworkService),
-			want:    proto.Clone(service).(*nspb.NetworkService),
+			service: service.Clone(),
+			want:    service.Clone(),
 		},
 		{
 			name: "when_network_endpoint_is_invalid_returns_error",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: nepb.NetworkEndpoint_builder{
-					Type: nepb.NetworkEndpoint_TYPE_UNSPECIFIED,
-				}.Build(),
-			}.Build(),
+			service: netservice.New(netservice.Options{
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type: netendpoint.EndpointTypeUnspecified,
+				}),
+			}),
 			wantErr: netendpoint.ErrEndpointMissingAddress,
 		},
 	}
@@ -174,7 +168,7 @@ func TestFingerprint_Validation(t *testing.T) {
 				t.Fatalf("New failed: %v", err)
 			}
 
-			gotServices, err := mod.Fingerprint(t.Context(), netservice.FromProto(tt.service))
+			gotServices, err := mod.Fingerprint(t.Context(), tt.service)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("Fingerprint() error = %v, want %v", err, tt.wantErr)
 				return
@@ -188,8 +182,7 @@ func TestFingerprint_Validation(t *testing.T) {
 				t.Fatalf("Fingerprint() returned an unexpected number of services: %v, want 1", len(gotServices))
 			}
 
-			got := gotServices[0].Proto()
-			if diff := cmp.Diff(tt.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tt.want.Proto(), gotServices[0].Proto(), protocmp.Transform()); diff != "" {
 				t.Errorf("Fingerprint() returned diff (-want +got):\n%s", diff)
 			}
 		})
@@ -203,18 +196,16 @@ func TestFingerprint_ContextCancelled(t *testing.T) {
 	cfg := config.FromProto(&cpb.Config{})
 	mod, _ := New(t.Context(), cfg)
 
-	service := nspb.NetworkService_builder{
-		NetworkEndpoint: nepb.NetworkEndpoint_builder{
-			Type: nepb.NetworkEndpoint_IP_PORT,
-			IpAddress: nepb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: nepb.AddressFamily_IPV4,
-			}.Build(),
-			Port: nepb.Port_builder{PortNumber: 443}.Build(),
-		}.Build(),
-	}.Build()
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          443,
+		}),
+	})
 
-	_, err := mod.Fingerprint(ctx, netservice.FromProto(service))
+	_, err := mod.Fingerprint(ctx, service)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Fingerprint() error = %v, want %v", err, context.Canceled)
 	}

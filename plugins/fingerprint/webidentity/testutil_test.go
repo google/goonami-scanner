@@ -21,12 +21,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/crawl"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/engine"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
@@ -35,10 +38,6 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	fpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/fingerprint_go_proto"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
-	wcpb "github.com/google/tsunami-security-scanner/proto/go/web_crawl_go_proto"
 )
 
 func newHostAwareTestServer(hostPages, ipPages map[string]string) *httptest.Server {
@@ -79,54 +78,47 @@ func serverInfo(t *testing.T, server *httptest.Server) (string, uint32, *netserv
 	}
 
 	port := uint32(p)
-	service := netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint:      buildTestEndpoint(npb.NetworkEndpoint_IP_PORT, hostname, port),
-		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	service := netservice.New(netservice.Options{
+		Endpoint:             buildTestEndpoint(netendpoint.EndpointTypeIPPort, hostname, port),
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	return hostname, port, service
 }
 
-func buildTestEndpoint(epType npb.NetworkEndpoint_Type, ip string, port uint32) *npb.NetworkEndpoint {
-	b := npb.NetworkEndpoint_builder{
+func buildTestEndpoint(epType netendpoint.EndpointType, ip string, port uint32) *netendpoint.Endpoint {
+	opts := netendpoint.Options{
 		Type: epType,
-		Port: npb.Port_builder{PortNumber: port}.Build(),
+		Port: port,
 	}
-	if epType == npb.NetworkEndpoint_HOSTNAME_PORT || epType == npb.NetworkEndpoint_IP_HOSTNAME_PORT {
-		b.Hostname = npb.Hostname_builder{Name: "localhost"}.Build()
+	if epType == netendpoint.EndpointTypeHostnamePort || epType == netendpoint.EndpointTypeIPHostnamePort {
+		opts.Hostname = "localhost"
 	}
-	if epType == npb.NetworkEndpoint_IP_PORT || epType == npb.NetworkEndpoint_IP_HOSTNAME_PORT {
-		b.IpAddress = npb.IpAddress_builder{AddressFamily: npb.AddressFamily_IPV4, Address: ip}.Build()
+	if epType == netendpoint.EndpointTypeIPPort || epType == netendpoint.EndpointTypeIPHostnamePort {
+		opts.AddressFamily = netendpoint.AddressFamilyIPv4
+		opts.IPAddress = ip
 	}
-	return b.Build()
+	return netendpoint.New(opts)
 }
 
-func buildTestService(epType npb.NetworkEndpoint_Type, appRoot, software string, crawls ...*wcpb.CrawlResult) *nspb.NetworkService {
-	wsc := nspb.WebServiceContext_builder{
-		ApplicationRoot: appRoot,
-		CrawlResults:    crawls,
-	}
-	if software != "" {
-		wsc.Software = spb.Software_builder{Name: software}.Build()
-		wsc.VersionSet = &spb.VersionSet{}
-	}
-	return nspb.NetworkService_builder{
-		NetworkEndpoint:      npb.NetworkEndpoint_builder{Type: epType}.Build(),
-		SupportedHttpMethods: []string{"GET"},
-		ServiceContext: nspb.ServiceContext_builder{
-			WebServiceContext: wsc.Build(),
-		}.Build(),
-	}.Build()
+func buildTestService(epType netendpoint.EndpointType, appRoot, software string, crawls ...*crawl.Result) *netservice.NetworkService {
+	return netservice.New(netservice.Options{
+		Endpoint:             netendpoint.New(netendpoint.Options{Type: epType}),
+		SupportedHTTPMethods: []string{"GET"},
+		ApplicationRoot:      appRoot,
+		WebSoftwareName:      software,
+		CrawlResults:         crawls,
+	})
 }
 
-func buildTestCrawl(rawURL string, depth int32, hexHash string) *wcpb.CrawlResult {
-	return wcpb.CrawlResult_builder{
-		CrawlTarget:      wcpb.CrawlTarget_builder{Url: rawURL}.Build(),
-		CrawlDepth:       depth,
-		ResponseCode:     http.StatusOK,
-		Content:          []byte(hexHash),
-		CrawlContentType: wcpb.CrawlContentType_CONTENT_TYPE_HASH,
-	}.Build()
+func buildTestCrawl(rawURL string, depth int32, hexHash string) *crawl.Result {
+	return crawl.New(crawl.Options{
+		URL:          rawURL,
+		Depth:        depth,
+		ResponseCode: http.StatusOK,
+		Content:      []byte(hexHash),
+		ContentType:  crawl.ContentTypeHash,
+	})
 }
 
 func pageHash(t *testing.T, page string) string {
@@ -182,19 +174,121 @@ func newTestModuleWithFingerprints(t *testing.T, fps []*fpb.WebFingerprint, modC
 	return mod
 }
 
-func replaceURIPlaceholders(contexts []*nspb.ServiceContext, uri string) []*nspb.ServiceContext {
-	var out []*nspb.ServiceContext
-	for _, sc := range contexts {
-		cloned := proto.CloneOf(sc)
-		wsc := cloned.GetWebServiceContext()
-		if wsc.GetApplicationRoot() != "" {
-			wsc.SetApplicationRoot(strings.ReplaceAll(wsc.GetApplicationRoot(), "{uri}", uri))
+type crawlSnapshot struct {
+	URL             string
+	Depth           int32
+	ResponseCode    int32
+	Content         []byte
+	HTTPContentType string
+	Headers         []crawl.HTTPHeader
+	ContentType     crawl.ContentType
+}
+
+type webContextSnapshot struct {
+	ApplicationRoot string
+	HasWebSoftware  bool
+	WebSoftware     string
+	WebVersions     []string
+	CrawlResults    []crawlSnapshot
+}
+
+type serviceSnapshot struct {
+	EndpointType         netendpoint.EndpointType
+	HasIPAddress         bool
+	IPAddress            string
+	AddressFamily        netendpoint.AddressFamily
+	HasHostname          bool
+	Hostname             string
+	HasPort              bool
+	Port                 uint32
+	SupportedHTTPMethods []string
+	WebContext           webContextSnapshot
+}
+
+func snapshotCrawlResults(results []*crawl.Result, replaceURL func(string) string) []crawlSnapshot {
+	if len(results) == 0 {
+		return nil
+	}
+	snaps := make([]crawlSnapshot, 0, len(results))
+	for _, r := range results {
+		u := r.URL()
+		if replaceURL != nil {
+			u = replaceURL(u)
 		}
-		for _, crawlResult := range wsc.GetCrawlResults() {
-			newURL := strings.ReplaceAll(crawlResult.GetCrawlTarget().GetUrl(), "{uri}", uri)
-			crawlResult.GetCrawlTarget().SetUrl(newURL)
+		snaps = append(snaps, crawlSnapshot{
+			URL:             u,
+			Depth:           r.Depth(),
+			ResponseCode:    r.ResponseCode(),
+			Content:         r.Content(),
+			HTTPContentType: r.HTTPContentType(),
+			Headers:         r.Headers(),
+			ContentType:     r.ContentType(),
+		})
+	}
+	slices.SortFunc(snaps, func(a, b crawlSnapshot) int {
+		if a.URL != b.URL {
+			return strings.Compare(a.URL, b.URL)
 		}
-		out = append(out, cloned)
+		return int(a.Depth - b.Depth)
+	})
+	return snaps
+}
+
+func snapshotWebContext(svc *netservice.NetworkService, replaceFn func(string) string) webContextSnapshot {
+	appRoot := svc.ApplicationRoot()
+	if replaceFn != nil && appRoot != "" {
+		appRoot = replaceFn(appRoot)
+	}
+	versions := svc.WebVersions()
+	slices.Sort(versions)
+	return webContextSnapshot{
+		ApplicationRoot: appRoot,
+		HasWebSoftware:  svc.HasWebSoftware(),
+		WebSoftware:     svc.WebSoftwareName(),
+		WebVersions:     versions,
+		CrawlResults:    snapshotCrawlResults(svc.CrawlResults(), replaceFn),
+	}
+}
+
+func snapshotWebContexts(services []*netservice.NetworkService, replaceFn func(string) string) []webContextSnapshot {
+	out := make([]webContextSnapshot, 0, len(services))
+	for _, svc := range services {
+		out = append(out, snapshotWebContext(svc, replaceFn))
+	}
+	slices.SortFunc(out, func(a, b webContextSnapshot) int {
+		return strings.Compare(a.ApplicationRoot, b.ApplicationRoot)
+	})
+	return out
+}
+
+func snapshotServices(services []*netservice.NetworkService, ip string, port uint32, resolveEP bool, replaceFn func(string) string) []serviceSnapshot {
+	out := make([]serviceSnapshot, 0, len(services))
+	for _, svc := range services {
+		ep := svc.Endpoint()
+		if resolveEP {
+			ep = buildTestEndpoint(ep.Type(), ip, port)
+		}
+		out = append(out, serviceSnapshot{
+			EndpointType:         ep.Type(),
+			HasIPAddress:         ep.HasIPAddress(),
+			IPAddress:            ep.IPAddress(),
+			AddressFamily:        ep.AddressFamily(),
+			HasHostname:          ep.HasHostname(),
+			Hostname:             ep.Hostname(),
+			HasPort:              ep.HasPort(),
+			Port:                 ep.Port(),
+			SupportedHTTPMethods: svc.SupportedHTTPMethods(),
+			WebContext:           snapshotWebContext(svc, replaceFn),
+		})
 	}
 	return out
+}
+
+func sortServiceSnapshots(snaps []serviceSnapshot) {
+	slices.SortFunc(snaps, func(a, b serviceSnapshot) int {
+		if a.WebContext.ApplicationRoot != b.WebContext.ApplicationRoot {
+			return strings.Compare(a.WebContext.ApplicationRoot, b.WebContext.ApplicationRoot)
+		}
+		return int(a.EndpointType - b.EndpointType)
+	})
 }

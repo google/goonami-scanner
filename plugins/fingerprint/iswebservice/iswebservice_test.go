@@ -33,11 +33,8 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/testing/protocmp"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	nepb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestFingerprint(t *testing.T) {
@@ -55,36 +52,35 @@ func TestFingerprint(t *testing.T) {
 	defer tcpServer.Close()
 
 	tests := []struct {
-		name        string
-		server      net.Listener
-		service     *nspb.NetworkService_builder
-		wantMethods []string
+		name             string
+		server           net.Listener
+		serviceName      string
+		supportedMethods []string
+		wantMethods      []string
 	}{
 		{
 			name:        "when_service_is_web_server_returns_supported_methods",
 			server:      okServer.Listener,
-			service:     &nspb.NetworkService_builder{ServiceName: "http"},
+			serviceName: "http",
 			wantMethods: []string{"GET"},
 		},
 		{
-			name:   "when_service_is_web_server_with_existing_methods_returns_all_supported_methods",
-			server: okServer.Listener,
-			service: &nspb.NetworkService_builder{
-				ServiceName:          "http",
-				SupportedHttpMethods: []string{"POST"},
-			},
-			wantMethods: []string{"POST", "GET"},
+			name:             "when_service_is_web_server_with_existing_methods_returns_all_supported_methods",
+			server:           okServer.Listener,
+			serviceName:      "http",
+			supportedMethods: []string{"POST"},
+			wantMethods:      []string{"POST", "GET"},
 		},
 		{
 			name:        "when_service_not_http_returns_no_methods",
 			server:      tcpServer,
-			service:     &nspb.NetworkService_builder{ServiceName: "ssh"},
+			serviceName: "ssh",
 			wantMethods: nil,
 		},
 		{
 			name:        "when_request_times_out_returns_no_methods",
 			server:      sleepServer.Listener,
-			service:     &nspb.NetworkService_builder{ServiceName: "http"},
+			serviceName: "http",
 			wantMethods: nil,
 		},
 	}
@@ -115,21 +111,18 @@ func TestFingerprint(t *testing.T) {
 				t.Fatalf("failed parsing port %q: %v", p, err)
 			}
 
-			endpoint := nepb.NetworkEndpoint_builder{
-				Type: nepb.NetworkEndpoint_IP_PORT,
-				IpAddress: nepb.IpAddress_builder{
-					Address:       addr,
-					AddressFamily: nepb.AddressFamily_IPV4,
-				}.Build(),
-				Port: nepb.Port_builder{
-					PortNumber: uint32(port),
-				}.Build(),
-			}.Build()
+			service := netservice.New(netservice.Options{
+				ServiceName:          tc.serviceName,
+				SupportedHTTPMethods: tc.supportedMethods,
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type:          netendpoint.EndpointTypeIPPort,
+					IPAddress:     addr,
+					AddressFamily: netendpoint.AddressFamilyIPv4,
+					Port:          uint32(port),
+				}),
+			})
 
-			tc.service.NetworkEndpoint = endpoint
-			service := tc.service.Build()
-
-			gotServices, err := m.Fingerprint(t.Context(), netservice.FromProto(service))
+			gotServices, err := m.Fingerprint(t.Context(), service)
 			if err != nil {
 				t.Fatalf("Fingerprint(%v) returned an unexpected error: %v", service, err)
 			}
@@ -138,9 +131,8 @@ func TestFingerprint(t *testing.T) {
 				t.Fatalf("Fingerprint(%v) returned an unexpected number of services: %v, want 1", service, len(gotServices))
 			}
 
-			got := gotServices[0].Proto()
-			if diff := cmp.Diff(tc.wantMethods, got.GetSupportedHttpMethods(), protocmp.Transform()); diff != "" {
-				t.Errorf("Fingerprint(%v) returned an unexpected diff (-want +got):\n%s", tc.service, diff)
+			if diff := cmp.Diff(tc.wantMethods, gotServices[0].SupportedHTTPMethods()); diff != "" {
+				t.Errorf("Fingerprint(%v) returned an unexpected diff (-want +got):\n%s", tc.name, diff)
 			}
 		})
 	}
@@ -149,16 +141,16 @@ func TestFingerprint(t *testing.T) {
 func TestFingerprint_ErrorCases(t *testing.T) {
 	tests := []struct {
 		name    string
-		service *nspb.NetworkService
+		service *netservice.NetworkService
 		wantErr error
 	}{
 		{
 			name: "when_network_endpoint_is_invalid_returns_error",
-			service: nspb.NetworkService_builder{
-				NetworkEndpoint: nepb.NetworkEndpoint_builder{
-					Type: nepb.NetworkEndpoint_TYPE_UNSPECIFIED,
-				}.Build(),
-			}.Build(),
+			service: netservice.New(netservice.Options{
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Type: netendpoint.EndpointTypeUnspecified,
+				}),
+			}),
 			wantErr: netendpoint.ErrEndpointMissingAddress,
 		},
 	}
@@ -168,7 +160,7 @@ func TestFingerprint_ErrorCases(t *testing.T) {
 			cfg := config.FromProto(&cpb.Config{})
 			m, _ := New(t.Context(), cfg)
 
-			_, err := m.Fingerprint(t.Context(), netservice.FromProto(tc.service))
+			_, err := m.Fingerprint(t.Context(), tc.service)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Fingerprint() error = %v, want %v", err, tc.wantErr)
 			}
@@ -183,18 +175,16 @@ func TestFingerprint_ContextCancelled(t *testing.T) {
 	cfg := config.FromProto(&cpb.Config{})
 	m, _ := New(t.Context(), cfg)
 
-	service := nspb.NetworkService_builder{
-		NetworkEndpoint: nepb.NetworkEndpoint_builder{
-			Type: nepb.NetworkEndpoint_IP_PORT,
-			IpAddress: nepb.IpAddress_builder{
-				Address:       "127.0.0.1",
-				AddressFamily: nepb.AddressFamily_IPV4,
-			}.Build(),
-			Port: nepb.Port_builder{PortNumber: 80}.Build(),
-		}.Build(),
-	}.Build()
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Type:          netendpoint.EndpointTypeIPPort,
+			IPAddress:     "127.0.0.1",
+			AddressFamily: netendpoint.AddressFamilyIPv4,
+			Port:          80,
+		}),
+	})
 
-	_, err := m.Fingerprint(ctx, netservice.FromProto(service))
+	_, err := m.Fingerprint(ctx, service)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Fingerprint() error = %v, want %v", err, context.Canceled)
 	}
