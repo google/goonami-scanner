@@ -361,10 +361,6 @@ func (r *SimpleRunner) detectService(ctx context.Context, svc *netservice.Networ
 			metrics.Findings.Add(ctx, 1, metrics.Module(dt.Name()))
 			reports = append(reports, report.DetectionFromFinding(svc, finding))
 		}
-
-		if len(added) > 0 {
-			log.VulnContextf(ctx, "module %s has reported at least one vulnerability", dt.Name())
-		}
 	}
 
 	return reports, nil

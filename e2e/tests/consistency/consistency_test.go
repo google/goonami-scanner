@@ -86,7 +86,7 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 			nil,
 			func(ctx context.Context, service *netservice.NetworkService) error {
 				addVuln := func(id string, vulnType finding.VulnType) {
-					service.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+					service.AddVulnerability(ctx, finding.NewVulnerability(finding.VulnerabilityOptions{
 						MainID: finding.ID{
 							Publisher: "GOOGLE",
 							Value:     id,

@@ -90,7 +90,7 @@ func scanReport(names ...string) func(ctx context.Context, target string) (*repo
 // service it is given.
 func detectOneFinding() fakemodule.FakeDetectFn {
 	return func(ctx context.Context, svc *netservice.NetworkService) error {
-		svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{
+		svc.AddVulnerability(ctx, finding.NewVulnerability(finding.VulnerabilityOptions{
 			MainID:   finding.ID{Publisher: "FAKE", Value: "Vuln"},
 			Title:    "Fake Vulnerability",
 			Severity: finding.SeverityHigh,

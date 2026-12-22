@@ -205,7 +205,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 			return err
 		}
 		if evidence != nil {
-			service.AddVulnerability(buildVulnerability(baseURL, evidence), finding.VulnTypeVerified)
+			service.AddVulnerability(ctx, buildVulnerability(baseURL, evidence), finding.VulnTypeVerified)
 			return nil
 		}
 		if matchedGitLab {

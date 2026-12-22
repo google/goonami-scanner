@@ -37,8 +37,8 @@ func TestDetectionAndServiceFindings(t *testing.T) {
 
 	verifiedVuln := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Verified RCE"})
 	safeVuln := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Safe Check"})
-	svc.AddVulnerability(verifiedVuln, finding.VulnTypeVerified)
-	svc.AddVulnerability(safeVuln, finding.VulnTypeSafe)
+	svc.AddVulnerability(t.Context(), verifiedVuln, finding.VulnTypeVerified)
+	svc.AddVulnerability(t.Context(), safeVuln, finding.VulnTypeSafe)
 
 	detections := DetectionsFromService(svc)
 	if len(detections) != 2 {

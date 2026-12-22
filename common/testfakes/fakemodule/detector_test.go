@@ -113,7 +113,7 @@ func TestFakeVulnDetectorDetect(t *testing.T) {
 		{
 			name: "when_detection_succeeds_records_finding",
 			detectFn: func(ctx context.Context, svc *netservice.NetworkService) error {
-				svc.AddVulnerability(wantVuln, finding.VulnTypeVerified)
+				svc.AddVulnerability(ctx, wantVuln, finding.VulnTypeVerified)
 				return nil
 			},
 			want: wantVuln,

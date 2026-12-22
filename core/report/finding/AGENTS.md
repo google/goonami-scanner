@@ -32,16 +32,18 @@ introducing circular dependencies between `netservice` and `report`.
 
 ```go
 import (
+  "context"
+
   "github.com/google/goonami-scanner/core/net/netservice"
   "github.com/google/goonami-scanner/core/report/finding"
 )
 
-func recordVerified(svc *netservice.NetworkService) {
+func recordVerified(ctx context.Context, svc *netservice.NetworkService) {
   v := finding.NewVulnerability(finding.VulnerabilityOptions{
     MainID:   finding.ID{Publisher: "GOOGLE", Value: "EXAMPLE"},
     Severity: finding.SeverityHigh,
     Title:    "Example vulnerability",
   })
-  svc.AddVulnerability(v, finding.VulnTypeVerified)
+  svc.AddVulnerability(ctx, v, finding.VulnTypeVerified)
 }
 ```

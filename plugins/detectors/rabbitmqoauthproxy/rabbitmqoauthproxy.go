@@ -241,7 +241,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 				sanitizeDetailURL(evidence.tokenEndpointURL),
 				sanitizeDetailField(evidence.resourceID, maxDetailFieldRunes),
 			)
-			service.AddVulnerability(buildVulnerability(evidence), finding.VulnTypeVerified)
+			service.AddVulnerability(ctx, buildVulnerability(evidence), finding.VulnTypeVerified)
 			return nil
 		}
 		return nil

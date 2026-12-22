@@ -169,7 +169,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 	if ev == nil {
 		return nil
 	}
-	service.AddVulnerability(buildVulnerability(ev), finding.VulnTypeVerified)
+	service.AddVulnerability(ctx, buildVulnerability(ev), finding.VulnTypeVerified)
 	return nil
 }
 

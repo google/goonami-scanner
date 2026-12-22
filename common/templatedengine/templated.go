@@ -209,7 +209,7 @@ func (d *TemplatedDetector) DetectWithVariables(ctx context.Context, service *ne
 		if vuln == nil {
 			vuln = finding.NewVulnerability(finding.VulnerabilityOptions{})
 		}
-		service.AddVulnerability(vuln, finding.VulnTypeVerified)
+		service.AddVulnerability(ctx, vuln, finding.VulnTypeVerified)
 	}
 	return nil
 }

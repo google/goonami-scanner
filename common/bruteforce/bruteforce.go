@@ -155,7 +155,7 @@ func (d *Detector) Detect(ctx context.Context, service *netservice.NetworkServic
 	})
 	if err != nil {
 		if len(res.validCreds) > 0 {
-			d.recordVulnerability(service, res.validCreds)
+			d.recordVulnerability(ctx, service, res.validCreds)
 		}
 		return err
 	}
@@ -169,7 +169,7 @@ func (d *Detector) Detect(ctx context.Context, service *netservice.NetworkServic
 		return nil
 	}
 
-	d.recordVulnerability(service, res.validCreds)
+	d.recordVulnerability(ctx, service, res.validCreds)
 	return nil
 }
 
@@ -194,10 +194,10 @@ func (d *Detector) candidates() []Credential {
 	return creds
 }
 
-func (d *Detector) recordVulnerability(service *netservice.NetworkService, validCreds []Credential) {
+func (d *Detector) recordVulnerability(ctx context.Context, service *netservice.NetworkService, validCreds []Credential) {
 	vuln := d.handler.Vulnerability().Clone()
 	for _, cred := range validCreds {
 		vuln.AddTextDetail("Weak credential found in format username:password", cred.String())
 	}
-	service.AddVulnerability(vuln, finding.VulnTypeVerified)
+	service.AddVulnerability(ctx, vuln, finding.VulnTypeVerified)
 }

@@ -18,12 +18,14 @@ package netservice
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/net/crawl"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/report/finding"
@@ -654,7 +656,7 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 	if svc.WasCrawled("/index.html") {
 		t.Errorf("(*NetworkService)(nil).WasCrawled(...) = true, want false")
 	}
-	svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{Title: "vuln"}), finding.VulnTypeVerified)
+	svc.AddVulnerability(t.Context(), finding.NewVulnerability(finding.VulnerabilityOptions{Title: "vuln"}), finding.VulnTypeVerified)
 	if svc.Vulnerabilities() != nil {
 		t.Errorf("(*NetworkService)(nil).Vulnerabilities() = %v, want nil", svc.Vulnerabilities())
 	}
@@ -900,7 +902,7 @@ func TestConcurrentAccess(t *testing.T) {
 						Port:     8080,
 					}))
 					svc.SetWebIdentity("app", []string{"1.0"}, "/app")
-					svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{Title: fmt.Sprintf("v-%d-%d", id, i)}), finding.VulnTypeVerified)
+					svc.AddVulnerability(t.Context(), finding.NewVulnerability(finding.VulnerabilityOptions{Title: fmt.Sprintf("v-%d-%d", id, i)}), finding.VulnTypeVerified)
 					continue
 				}
 				_ = svc.Proto()
@@ -963,7 +965,7 @@ func TestAddAndGetVulnerabilities(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := FromProto(nspb.NetworkService_builder{ServiceName: "http"}.Build())
-			svc.AddVulnerability(tc.vuln, tc.vulnType)
+			svc.AddVulnerability(t.Context(), tc.vuln, tc.vulnType)
 
 			got := svc.Vulnerabilities()
 			if len(got) != tc.wantLen {
@@ -993,12 +995,118 @@ func TestAddAndGetVulnerabilities(t *testing.T) {
 
 			// Clone must deep-copy findings independently.
 			cloned := svc.Clone()
-			cloned.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{Title: "extra"}), finding.VulnTypeSafe)
+			cloned.AddVulnerability(t.Context(), finding.NewVulnerability(finding.VulnerabilityOptions{Title: "extra"}), finding.VulnTypeSafe)
 			if len(svc.Vulnerabilities()) != 1 {
 				t.Errorf("mutating clone findings altered original: got %d, want 1", len(svc.Vulnerabilities()))
 			}
 			if len(cloned.Vulnerabilities()) != 2 {
 				t.Errorf("len(cloned.Vulnerabilities()) = %d, want 2", len(cloned.Vulnerabilities()))
+			}
+		})
+	}
+}
+
+type recordingVulnLogger struct {
+	mu   sync.Mutex
+	logs []string
+}
+
+func (l *recordingVulnLogger) ErrorContextf(context.Context, string, ...any) {}
+func (l *recordingVulnLogger) ErrorContext(context.Context, ...any)          {}
+func (l *recordingVulnLogger) WarnContextf(context.Context, string, ...any)  {}
+func (l *recordingVulnLogger) WarnContext(context.Context, ...any)           {}
+func (l *recordingVulnLogger) InfoContextf(context.Context, string, ...any)  {}
+func (l *recordingVulnLogger) InfoContext(context.Context, ...any)           {}
+func (l *recordingVulnLogger) DebugContextf(context.Context, log.DebugLevel, string, ...any) {
+}
+func (l *recordingVulnLogger) DebugContext(context.Context, log.DebugLevel, ...any) {}
+func (l *recordingVulnLogger) VulnContextf(_ context.Context, format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.logs = append(l.logs, fmt.Sprintf(format, args...))
+}
+func (l *recordingVulnLogger) VulnContext(_ context.Context, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.logs = append(l.logs, fmt.Sprint(args...))
+}
+
+func TestAddVulnerabilityLogs(t *testing.T) {
+	tests := []struct {
+		name     string
+		svc      *NetworkService
+		ctx      context.Context
+		vuln     *finding.Vulnerability
+		vulnType finding.VulnType
+		wantLogs []string
+	}{
+		{
+			name:     "when_module_is_in_context_logs_module_name",
+			svc:      New(Options{ServiceName: "http"}),
+			ctx:      log.ContextForModule(t.Context(), "test-detector"),
+			vuln:     finding.NewVulnerability(finding.VulnerabilityOptions{Title: "RCE"}),
+			vulnType: finding.VulnTypeVerified,
+			wantLogs: []string{"module test-detector reported a vulnerability"},
+		},
+		{
+			name:     "when_present_finding_is_added_logs_module_name",
+			svc:      New(Options{ServiceName: "http"}),
+			ctx:      log.ContextForModule(t.Context(), "test-detector"),
+			vuln:     finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Outdated"}),
+			vulnType: finding.VulnTypePresent,
+			wantLogs: []string{"module test-detector reported a vulnerability"},
+		},
+		{
+			name:     "when_module_is_missing_from_context_logs_generic_message",
+			svc:      New(Options{ServiceName: "http"}),
+			ctx:      t.Context(),
+			vuln:     finding.NewVulnerability(finding.VulnerabilityOptions{Title: "RCE"}),
+			vulnType: finding.VulnTypeVerified,
+			wantLogs: []string{"a vulnerability was reported"},
+		},
+		{
+			name:     "when_safe_vuln_type_does_not_log",
+			svc:      New(Options{ServiceName: "http"}),
+			ctx:      log.ContextForModule(t.Context(), "test-detector"),
+			vuln:     finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Safe"}),
+			vulnType: finding.VulnTypeSafe,
+			wantLogs: nil,
+		},
+		{
+			name:     "when_unknown_vuln_type_does_not_log",
+			svc:      New(Options{ServiceName: "http"}),
+			ctx:      log.ContextForModule(t.Context(), "test-detector"),
+			vuln:     finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Unknown"}),
+			vulnType: finding.VulnTypeUnknown,
+			wantLogs: nil,
+		},
+		{
+			name:     "when_nil_vuln_does_not_log",
+			svc:      New(Options{ServiceName: "http"}),
+			ctx:      log.ContextForModule(t.Context(), "test-detector"),
+			vuln:     nil,
+			vulnType: finding.VulnTypeVerified,
+			wantLogs: nil,
+		},
+		{
+			name:     "when_nil_service_does_not_log",
+			svc:      nil,
+			ctx:      log.ContextForModule(t.Context(), "test-detector"),
+			vuln:     finding.NewVulnerability(finding.VulnerabilityOptions{Title: "RCE"}),
+			vulnType: finding.VulnTypeVerified,
+			wantLogs: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &recordingVulnLogger{}
+			log.SetLogger(rec)
+			t.Cleanup(func() { log.SetLogger(&log.DefaultLogger{}) })
+
+			tc.svc.AddVulnerability(tc.ctx, tc.vuln, tc.vulnType)
+			if diff := cmp.Diff(tc.wantLogs, rec.logs); diff != "" {
+				t.Errorf("AddVulnerability() logs mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

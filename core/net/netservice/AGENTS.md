@@ -66,10 +66,12 @@ primary web root.
     `(*NetworkService).WasCrawled(uri string) bool` wraps `GetCrawlContent` to
     report whether the resolved `uri` appears in the service's crawl results.
 -   **`AddVulnerability` and `Vulnerabilities`**:
-    `(*NetworkService).AddVulnerability(vuln, vulnType)` clones non-nil
+    `(*NetworkService).AddVulnerability(ctx, vuln, vulnType)` clones non-nil
     `*finding.Vulnerability` payloads into a `finding.Finding` with
-    `finding.VulnType` and the current timestamp under the write lock, and
-    `(*NetworkService).Vulnerabilities()` returns cloned `[]finding.Finding`
+    `finding.VulnType` and the current timestamp under the write lock, logs the
+    report via `log.VulnContextf` / `log.VulnContext` (when
+    `vulnType.IsFinding()`, using `log.ModuleFromContext(ctx)` when present),
+    and `(*NetworkService).Vulnerabilities()` returns cloned `[]finding.Finding`
     snapshots.
 
 ## Usage

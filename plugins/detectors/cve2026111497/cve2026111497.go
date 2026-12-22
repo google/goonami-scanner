@@ -216,7 +216,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		targetURL := rootURL + candidatePath
 		outcome := m.checkEndpoint(ctx, client, targetURL)
 		if outcome.vulnerable {
-			service.AddVulnerability(buildVulnerability(targetURL), finding.VulnTypeVerified)
+			service.AddVulnerability(ctx, buildVulnerability(targetURL), finding.VulnTypeVerified)
 			return nil
 		}
 		if outcome.step1IOError {

@@ -19,11 +19,13 @@ package netservice
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/url"
 	"slices"
 	"sync"
 
+	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/net/crawl"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/report/finding"
@@ -634,14 +636,24 @@ func (s *NetworkService) absoluteURI(uri string) (string, error) {
 }
 
 // AddVulnerability records a cloned vulnerability finding on the service with its type and
-// current timestamp. Calling on a nil receiver or with a nil vulnerability is a no-op.
-func (s *NetworkService) AddVulnerability(vuln *finding.Vulnerability, vulnType finding.VulnType) {
+// current timestamp, and logs the report using module metadata from ctx when vulnType.IsFinding().
+// Calling on a nil receiver or with a nil vulnerability is a no-op.
+func (s *NetworkService) AddVulnerability(ctx context.Context, vuln *finding.Vulnerability, vulnType finding.VulnType) {
 	if s == nil || vuln == nil {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.findings = append(s.findings, finding.New(vuln, vulnType))
+	s.mu.Unlock()
+
+	if !vulnType.IsFinding() {
+		return
+	}
+	if module := log.ModuleFromContext(ctx); module != "" {
+		log.VulnContextf(ctx, "module %s reported a vulnerability", module)
+	} else {
+		log.VulnContext(ctx, "a vulnerability was reported")
+	}
 }
 
 // Vulnerabilities returns deep copies of all vulnerability findings recorded on the service.

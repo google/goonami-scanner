@@ -213,7 +213,7 @@ func (m *Module) Detect(ctx context.Context, service *netservice.NetworkService)
 		}
 		switch outcome {
 		case probeOutcomeVulnerable:
-			service.AddVulnerability(buildVulnerability(previewURL), finding.VulnTypeVerified)
+			service.AddVulnerability(ctx, buildVulnerability(previewURL), finding.VulnTypeVerified)
 			return nil
 		case probeOutcomeStop, probeOutcomePatched:
 			return nil
