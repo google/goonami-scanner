@@ -34,6 +34,7 @@ import (
 	"github.com/google/goonami-scanner/core/entrypoint"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/metrics"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/core/runner/simplerunner"
 	"github.com/google/goonami-scanner/e2e/limits"
 	cbhttp "github.com/google/goonami-scanner/tools/callbackserver/server/http"
@@ -78,12 +79,11 @@ import (
 	fpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/fingerprint_go_proto"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
 	cbpb "github.com/google/goonami-scanner/tools/callbackserver/callbackserver_config_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 // Result holds the outputs of a complete end-to-end Goonami scan execution.
 type Result struct {
-	Results   *srpb.ScanResults
+	Results   *report.ScanResults
 	Collector *metrics.Collector
 	WorkDir   string
 	Config    *config.Config
@@ -133,7 +133,7 @@ func Run(t *testing.T, cfgProto *cpb.Config, target string) *Result {
 	}
 
 	return &Result{
-		Results:   results.ToProto(),
+		Results:   results,
 		Collector: collector,
 		WorkDir:   workDir,
 		Config:    cfg,
@@ -206,14 +206,14 @@ func TryRunWatched(t *testing.T, cfgProto *cpb.Config, target string, wd limits.
 	}
 
 	type scanOutcome struct {
-		results *srpb.ScanResults
+		results *report.ScanResults
 		err     error
 	}
 	doneCh := make(chan scanOutcome, 1)
 	scanStart := time.Now()
 	go func() {
 		results, err := ep.Run(scanCtx, target)
-		doneCh <- scanOutcome{results: results.ToProto(), err: err}
+		doneCh <- scanOutcome{results: results, err: err}
 	}()
 
 	pollInterval := wd.PollInterval

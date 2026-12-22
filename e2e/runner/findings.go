@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strings"
 
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
+	"github.com/google/goonami-scanner/core/report"
 )
 
 // FindingKey uniquely identifies a vulnerability finding by target port and vulnerability ID.
@@ -44,12 +44,12 @@ func SortFindings(findings []FindingKey) []FindingKey {
 }
 
 // CollectFindings extracts and deterministically sorts all findings from results.
-func CollectFindings(results *srpb.ScanResults) []FindingKey {
+func CollectFindings(results *report.ScanResults) []FindingKey {
 	var out []FindingKey
-	for _, f := range results.GetScanFindings() {
+	for _, f := range results.Findings() {
 		out = append(out, FindingKey{
-			Port: f.GetNetworkService().GetNetworkEndpoint().GetPort().GetPortNumber(),
-			ID:   f.GetVulnerability().GetMainId().GetValue(),
+			Port: f.Service().Port(),
+			ID:   f.Vulnerability().MainID().Value,
 		})
 	}
 	return SortFindings(out)

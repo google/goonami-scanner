@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/google/goonami-scanner/core/metrics"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
@@ -30,7 +31,6 @@ import (
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func TestBruteForceSafeties(t *testing.T) {
@@ -72,8 +72,8 @@ func TestBruteForceSafeties(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 				if got := loginAttempts.Load(); got != maxAttempts {
 					t.Errorf("loginAttempts = %d, want %d (capped by max_attempts_per_service)", got, maxAttempts)
@@ -126,8 +126,8 @@ func TestBruteForceSafeties(t *testing.T) {
 				res := runner.Run(t, cfgProto, "127.0.0.1")
 				elapsed := time.Since(start)
 
-				if status := res.Results.GetScanStatus(); status != srpb.ScanStatus_SUCCEEDED && status != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED or PARTIALLY_SUCCEEDED", status)
+				if status := res.Results.Status(); status != report.ScanStatusSucceeded && status != report.ScanStatusPartiallySucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED or PARTIALLY_SUCCEEDED", status)
 				}
 				// Unbudgeted runtime would be ~4 * 20 * 250ms / 2 = 10s (80 attempts).
 				// With TimeoutSeconds=1, active brute-forcing must abort after ~1s.

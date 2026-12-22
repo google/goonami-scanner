@@ -31,6 +31,8 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"google.golang.org/protobuf/proto"
@@ -38,7 +40,6 @@ import (
 
 	ncpb "github.com/google/goonami-scanner/common/clients/nmap/nmap_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	"github.com/google/goonami-scanner/core/report/finding"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
@@ -73,7 +74,7 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 			failingFPName,
 			nil,
 			func(ctx context.Context, service *netservice.NetworkService) ([]*netservice.NetworkService, error) {
-				if service.Proto().GetNetworkEndpoint().GetPort().GetPortNumber() == failPortNumber.Load() {
+				if service.Port() == failPortNumber.Load() {
 					return nil, errors.New("synthetic fingerprinter failure on port")
 				}
 				return []*netservice.NetworkService{service}, nil
@@ -128,17 +129,17 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, "127.0.0.1")
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
-				if res.Results.GetTargetAlive() {
+				if res.Results.TargetAlive() {
 					t.Errorf("TargetAlive = true, want false for closed port")
 				}
-				if len(res.Results.GetScanFindings()) != 0 {
-					t.Errorf("len(ScanFindings) = %d, want 0", len(res.Results.GetScanFindings()))
+				if len(res.Results.Findings()) != 0 {
+					t.Errorf("len(Findings) = %d, want 0", len(res.Results.Findings()))
 				}
-				if len(res.Results.GetReconnaissanceReport().GetNetworkServices()) != 0 {
-					t.Errorf("len(NetworkServices) = %d, want 0", len(res.Results.GetReconnaissanceReport().GetNetworkServices()))
+				if len(res.Results.Services()) != 0 {
+					t.Errorf("len(Services) = %d, want 0", len(res.Results.Services()))
 				}
 			},
 		},
@@ -178,21 +179,21 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
-				if !res.Results.GetTargetAlive() {
+				if !res.Results.TargetAlive() {
 					t.Errorf("TargetAlive = false, want true")
 				}
-				services := res.Results.GetReconnaissanceReport().GetNetworkServices()
+				services := res.Results.Services()
 				if len(services) != 1 {
-					t.Fatalf("len(NetworkServices) = %d, want 1", len(services))
+					t.Fatalf("len(Services) = %d, want 1", len(services))
 				}
-				if len(services[0].GetSupportedHttpMethods()) != 0 {
-					t.Errorf("SupportedHttpMethods = %v, want empty for non-HTTP TCP service", services[0].GetSupportedHttpMethods())
+				if len(services[0].SupportedHTTPMethods()) != 0 {
+					t.Errorf("SupportedHTTPMethods = %v, want empty for non-HTTP TCP service", services[0].SupportedHTTPMethods())
 				}
-				if len(res.Results.GetScanFindings()) != 0 {
-					t.Errorf("len(ScanFindings) = %d, want 0", len(res.Results.GetScanFindings()))
+				if len(res.Results.Findings()) != 0 {
+					t.Errorf("len(Findings) = %d, want 0", len(res.Results.Findings()))
 				}
 				if got := runner.MetricSum(res.Collector, metrics.HTTPRequests, nil); got != 1 {
 					t.Errorf("runner.MetricSum(metrics.HTTPRequests) = %d, want 1 (only the fp/iswebservice probe)", got)
@@ -225,11 +226,11 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want PARTIALLY_SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusPartiallySucceeded {
+					t.Fatalf("Status = %v, want PARTIALLY_SUCCEEDED", res.Results.Status())
 				}
-				if len(res.Results.GetScanFindings()) != 1 {
-					t.Fatalf("len(ScanFindings) = %d, want 1 surviving finding", len(res.Results.GetScanFindings()))
+				if len(res.Results.Findings()) != 1 {
+					t.Fatalf("len(Findings) = %d, want 1 surviving finding", len(res.Results.Findings()))
 				}
 				if got := runner.MetricSum(res.Collector, metrics.ModuleErrors, map[metrics.LabelKey]string{
 					metrics.LabelModule: failingDetectorName,
@@ -272,13 +273,13 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want PARTIALLY_SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusPartiallySucceeded {
+					t.Fatalf("Status = %v, want PARTIALLY_SUCCEEDED", res.Results.Status())
 				}
-				if len(res.Results.GetScanFindings()) != 1 {
-					t.Fatalf("len(ScanFindings) = %d, want 1 finding from surviving port B", len(res.Results.GetScanFindings()))
+				if len(res.Results.Findings()) != 1 {
+					t.Fatalf("len(Findings) = %d, want 1 finding from surviving port B", len(res.Results.Findings()))
 				}
-				gotPort := res.Results.GetScanFindings()[0].GetNetworkService().GetNetworkEndpoint().GetPort().GetPortNumber()
+				gotPort := res.Results.Findings()[0].Service().Port()
 				if gotPort != portB {
 					t.Errorf("finding port = %d, want %d", gotPort, portB)
 				}
@@ -317,15 +318,15 @@ func TestOutputConsistencyAndEdgeCases(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 
-				if got := len(res.Results.GetScanFindings()); got != 2 {
-					t.Fatalf("len(ScanFindings) = %d, want 2 (VULNERABILITY_VERIFIED and VULNERABILITY_PRESENT)", got)
+				if got := len(res.Results.Findings()); got != 2 {
+					t.Fatalf("len(Findings) = %d, want 2 (VULNERABILITY_VERIFIED and VULNERABILITY_PRESENT)", got)
 				}
-				if got := len(res.Results.GetFullDetectionReports().GetDetectionReports()); got != 3 {
-					t.Fatalf("len(FullDetectionReports) = %d, want 3 (including SAFE)", got)
+				if got := len(res.Results.Detections()); got != 3 {
+					t.Fatalf("len(Detections) = %d, want 3 (including SAFE)", got)
 				}
 			},
 		},
@@ -429,20 +430,21 @@ func TestConcurrentMultiPortDeterminism(t *testing.T) {
 
 			for i := 0; i < tc.runs; i++ {
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("run %d: ScanStatus = %v, want SUCCEEDED", i, res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("run %d: Status = %v, want SUCCEEDED", i, res.Results.Status())
 				}
-				if got := len(res.Results.GetScanFindings()); got != 3 {
-					t.Fatalf("run %d: len(ScanFindings) = %d, want 3 (2 Pinot + 1 Grafana)", i, got)
+				if got := len(res.Results.Findings()); got != 3 {
+					t.Fatalf("run %d: len(Findings) = %d, want 3 (2 Pinot + 1 Grafana)", i, got)
 				}
-				if got := len(res.Results.GetReconnaissanceReport().GetNetworkServices()); got != 4 {
-					t.Fatalf("run %d: len(NetworkServices) = %d, want 4", i, got)
+				if got := len(res.Results.Services()); got != 4 {
+					t.Fatalf("run %d: len(Services) = %d, want 4", i, got)
 				}
+				gotProto := res.Results.ToProto()
 				if i == 0 {
-					baseline = res.Results
+					baseline = gotProto
 					continue
 				}
-				if diff := cmp.Diff(baseline, res.Results, opts...); diff != "" {
+				if diff := cmp.Diff(baseline, gotProto, opts...); diff != "" {
 					t.Fatalf("run %d produced non-deterministic ScanResults diff (-baseline +got):\n%s", i, diff)
 				}
 			}

@@ -20,15 +20,14 @@ import (
 	"testing"
 
 	"github.com/google/goonami-scanner/core/metrics"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
-
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 type profileRun struct {
-	status           srpb.ScanStatus
+	status           report.ScanStatus
 	servicesFound    int64
 	moduleErrors     int64
 	httpRequests     int64
@@ -48,7 +47,7 @@ func runProfile(t *testing.T, label string, fleet *servers.Fleet, opts runner.Fu
 	var out profileRun
 	out.usage = limits.MeasureResources(func() {
 		res := runner.RunWatched(t, cfgProto, "127.0.0.1", budget.Watchdog(fleet.Close))
-		out.status = res.Results.GetScanStatus()
+		out.status = res.Results.Status()
 		out.servicesFound = runner.MetricSum(res.Collector, metrics.ServicesDiscovered, nil)
 		out.moduleErrors = runner.MetricSum(res.Collector, metrics.ModuleErrors, nil)
 		out.httpRequests = runner.MetricSum(res.Collector, metrics.HTTPRequests, nil)

@@ -21,13 +21,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func TestTargetFormatAssumptions(t *testing.T) {
@@ -36,8 +36,8 @@ func TestTargetFormatAssumptions(t *testing.T) {
 		listenNetwork     string
 		listenAddr        string
 		target            string
-		wantEndpointType  npb.NetworkEndpoint_Type
-		wantAddressFamily npb.AddressFamily
+		wantEndpointType  netendpoint.EndpointType
+		wantAddressFamily netendpoint.AddressFamily
 		wantHostname      string
 	}{
 		{
@@ -45,15 +45,15 @@ func TestTargetFormatAssumptions(t *testing.T) {
 			listenNetwork:     "tcp4",
 			listenAddr:        "127.0.0.1:0",
 			target:            "127.0.0.1",
-			wantEndpointType:  npb.NetworkEndpoint_IP_PORT,
-			wantAddressFamily: npb.AddressFamily_IPV4,
+			wantEndpointType:  netendpoint.EndpointTypeIPPort,
+			wantAddressFamily: netendpoint.AddressFamilyIPv4,
 		},
 		{
 			name:             "when_target_is_hostname_scans_and_builds_hostname_port_endpoint",
 			listenNetwork:    "tcp",
 			listenAddr:       "localhost:0",
 			target:           "localhost",
-			wantEndpointType: npb.NetworkEndpoint_HOSTNAME_PORT,
+			wantEndpointType: netendpoint.EndpointTypeHostnamePort,
 			wantHostname:     "localhost",
 		},
 		{
@@ -61,8 +61,8 @@ func TestTargetFormatAssumptions(t *testing.T) {
 			listenNetwork:     "tcp6",
 			listenAddr:        "[::1]:0",
 			target:            "::1",
-			wantEndpointType:  npb.NetworkEndpoint_IP_PORT,
-			wantAddressFamily: npb.AddressFamily_IPV6,
+			wantEndpointType:  netendpoint.EndpointTypeIPPort,
+			wantAddressFamily: netendpoint.AddressFamilyIPv6,
 		},
 	}
 
@@ -101,34 +101,34 @@ func TestTargetFormatAssumptions(t *testing.T) {
 			}.Build()
 
 			res := runner.Run(t, cfgProto, tc.target)
-			if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-				t.Fatalf("ScanStatus = %v, want SUCCEEDED (msg: %s)", res.Results.GetScanStatus(), res.Results.GetStatusMessage())
+			if res.Results.Status() != report.ScanStatusSucceeded {
+				t.Fatalf("Status = %v, want SUCCEEDED (msg: %s)", res.Results.Status(), res.Results.StatusMessage())
 			}
-			if !res.Results.GetTargetAlive() {
+			if !res.Results.TargetAlive() {
 				t.Fatalf("TargetAlive = false, want true")
 			}
 
-			services := res.Results.GetReconnaissanceReport().GetNetworkServices()
+			services := res.Results.Services()
 			if len(services) != 1 {
-				t.Fatalf("len(NetworkServices) = %d, want 1", len(services))
+				t.Fatalf("len(Services) = %d, want 1", len(services))
 			}
 
-			ep := services[0].GetNetworkEndpoint()
-			if ep.GetType() != tc.wantEndpointType {
-				t.Errorf("NetworkEndpoint.Type = %v, want %v", ep.GetType(), tc.wantEndpointType)
+			ep := services[0].Endpoint()
+			if ep.Type() != tc.wantEndpointType {
+				t.Errorf("Endpoint.Type = %v, want %v", ep.Type(), tc.wantEndpointType)
 			}
-			if tc.wantAddressFamily != npb.AddressFamily_ADDRESS_FAMILY_UNSPECIFIED {
-				if got := ep.GetIpAddress().GetAddressFamily(); got != tc.wantAddressFamily {
-					t.Errorf("IpAddress.AddressFamily = %v, want %v", got, tc.wantAddressFamily)
+			if tc.wantAddressFamily != netendpoint.AddressFamilyUnspecified {
+				if got := ep.AddressFamily(); got != tc.wantAddressFamily {
+					t.Errorf("Endpoint.AddressFamily = %v, want %v", got, tc.wantAddressFamily)
 				}
 			}
 			if tc.wantHostname != "" {
-				if got := ep.GetHostname().GetName(); got != tc.wantHostname {
-					t.Errorf("Hostname.Name = %q, want %q", got, tc.wantHostname)
+				if got := ep.Hostname(); got != tc.wantHostname {
+					t.Errorf("Endpoint.Hostname = %q, want %q", got, tc.wantHostname)
 				}
 			}
-			if len(res.Results.GetScanFindings()) != 1 {
-				t.Errorf("len(ScanFindings) = %d, want 1", len(res.Results.GetScanFindings()))
+			if len(res.Results.Findings()) != 1 {
+				t.Errorf("len(Findings) = %d, want 1", len(res.Results.Findings()))
 			}
 		})
 	}

@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"google.golang.org/protobuf/proto"
@@ -33,7 +34,6 @@ import (
 	hcpb "github.com/google/goonami-scanner/common/clients/httpcrawler/httpcrawler_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func TestCrawlerSafeties(t *testing.T) {
@@ -83,8 +83,8 @@ func TestCrawlerSafeties(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 				if got := excludedHits.Load(); got != 0 {
 					t.Errorf("excluded destructive paths received %d requests, want 0", got)
@@ -135,17 +135,17 @@ func TestCrawlerSafeties(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 				if got := offTargetHits.Load(); got != 0 {
 					t.Errorf("off-target server received %d requests, want 0", got)
 				}
-				services := res.Results.GetReconnaissanceReport().GetNetworkServices()
+				services := res.Results.Services()
 				if len(services) != 1 {
-					t.Fatalf("len(NetworkServices) = %d, want 1", len(services))
+					t.Fatalf("len(Services) = %d, want 1", len(services))
 				}
-				crawls := services[0].GetServiceContext().GetWebServiceContext().GetCrawlResults()
+				crawls := services[0].CrawlResults()
 				if len(crawls) != 2 {
 					t.Errorf("len(CrawlResults) = %d, want 2 (/ and /in-scope)", len(crawls))
 				}
@@ -198,14 +198,14 @@ func TestCrawlerSafeties(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
-				services := res.Results.GetReconnaissanceReport().GetNetworkServices()
+				services := res.Results.Services()
 				if len(services) != 1 {
-					t.Fatalf("len(NetworkServices) = %d, want 1", len(services))
+					t.Fatalf("len(Services) = %d, want 1", len(services))
 				}
-				crawls := services[0].GetServiceContext().GetWebServiceContext().GetCrawlResults()
+				crawls := services[0].CrawlResults()
 				if len(crawls) != 1 {
 					t.Errorf("len(CrawlResults) = %d, want 1 (only /, dropping /oversized due to max_page_size_bytes)", len(crawls))
 				}
@@ -270,8 +270,8 @@ func TestCrawlerSafeties(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 
 				// Write a scratch file in TempDirectory() to verify Close() deletes tempfiles/ while keeping artifacts/.

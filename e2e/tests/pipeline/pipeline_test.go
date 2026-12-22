@@ -23,6 +23,8 @@ import (
 	"testing"
 
 	"github.com/google/goonami-scanner/core/metrics"
+	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"google.golang.org/protobuf/encoding/prototext"
@@ -33,7 +35,6 @@ import (
 	smpb "github.com/google/goonami-scanner/core/metrics/scan_metrics_go_proto"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
 	cbpb "github.com/google/goonami-scanner/tools/callbackserver/callbackserver_config_go_proto"
-	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
@@ -75,23 +76,23 @@ func TestEndToEndPipeline(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED (msg: %s)", res.Results.GetScanStatus(), res.Results.GetStatusMessage())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED (msg: %s)", res.Results.Status(), res.Results.StatusMessage())
 				}
-				if !res.Results.GetTargetAlive() {
+				if !res.Results.TargetAlive() {
 					t.Errorf("TargetAlive = false, want true")
 				}
 
-				findings := res.Results.GetScanFindings()
+				findings := res.Results.Findings()
 				if len(findings) != 1 {
-					t.Fatalf("len(ScanFindings) = %d, want 1", len(findings))
+					t.Fatalf("len(Findings) = %d, want 1", len(findings))
 				}
-				if got := findings[0].GetVulnerability().GetMainId().GetValue(); got != "ApachePinot_ExposedUI" {
-					t.Errorf("Vulnerability.MainId.Value = %q, want %q", got, "ApachePinot_ExposedUI")
+				if got := findings[0].Vulnerability().MainID().Value; got != "ApachePinot_ExposedUI" {
+					t.Errorf("Vulnerability.MainID.Value = %q, want %q", got, "ApachePinot_ExposedUI")
 				}
-				reports := res.Results.GetFullDetectionReports().GetDetectionReports()
-				if len(reports) != 1 || reports[0].GetDetectionStatus() != dpb.DetectionStatus_VULNERABILITY_VERIFIED {
-					t.Errorf("FullDetectionReports = %v, want 1 VULNERABILITY_VERIFIED report", reports)
+				reports := res.Results.Detections()
+				if len(reports) != 1 || reports[0].Type() != finding.VulnTypeVerified {
+					t.Errorf("Detections = %v, want 1 verified finding report", reports)
 				}
 
 				// Verify phase telemetry metrics across all 3 phases.
@@ -113,7 +114,7 @@ func TestEndToEndPipeline(t *testing.T) {
 				}
 
 				// Verify results.textproto and metrics.textproto serialization round-trip cleanly.
-				resultsText, err := prototext.Marshal(res.Results)
+				resultsText, err := prototext.Marshal(res.Results.ToProto())
 				if err != nil {
 					t.Fatalf("prototext.Marshal(ScanResults) failed: %v", err)
 				}
@@ -169,16 +170,16 @@ func TestEndToEndPipeline(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED (msg: %s)", res.Results.GetScanStatus(), res.Results.GetStatusMessage())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED (msg: %s)", res.Results.Status(), res.Results.StatusMessage())
 				}
 
-				findings := res.Results.GetScanFindings()
+				findings := res.Results.Findings()
 				if len(findings) != 1 {
-					t.Fatalf("len(ScanFindings) = %d, want 1", len(findings))
+					t.Fatalf("len(Findings) = %d, want 1", len(findings))
 				}
-				if got := findings[0].GetVulnerability().GetMainId().GetValue(); got != "WEAK_CREDENTIALS_FOR_GRAFANA" {
-					t.Errorf("Vulnerability.MainId.Value = %q, want %q", got, "WEAK_CREDENTIALS_FOR_GRAFANA")
+				if got := findings[0].Vulnerability().MainID().Value; got != "WEAK_CREDENTIALS_FOR_GRAFANA" {
+					t.Errorf("Vulnerability.MainID.Value = %q, want %q", got, "WEAK_CREDENTIALS_FOR_GRAFANA")
 				}
 				if got := logins.Load(); got != 1 {
 					t.Errorf("login attempts = %d, want 1", got)
@@ -233,16 +234,16 @@ func TestEndToEndPipeline(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED (msg: %s)", res.Results.GetScanStatus(), res.Results.GetStatusMessage())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED (msg: %s)", res.Results.Status(), res.Results.StatusMessage())
 				}
 
-				findings := res.Results.GetScanFindings()
+				findings := res.Results.Findings()
 				if len(findings) != 1 {
-					t.Fatalf("len(ScanFindings) = %d, want 1", len(findings))
+					t.Fatalf("len(Findings) = %d, want 1", len(findings))
 				}
-				if got := findings[0].GetVulnerability().GetMainId().GetValue(); got != "NODERED_EXPOSED_UI" {
-					t.Errorf("Vulnerability.MainId.Value = %q, want %q", got, "NODERED_EXPOSED_UI")
+				if got := findings[0].Vulnerability().MainID().Value; got != "NODERED_EXPOSED_UI" {
+					t.Errorf("Vulnerability.MainID.Value = %q, want %q", got, "NODERED_EXPOSED_UI")
 				}
 				if !cleanupCalled.Load() {
 					t.Errorf("cleanup action restore_flows was not executed against target")
@@ -282,14 +283,14 @@ func TestEndToEndPipeline(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED (msg: %s)", res.Results.GetScanStatus(), res.Results.GetStatusMessage())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED (msg: %s)", res.Results.Status(), res.Results.StatusMessage())
 				}
-				if !res.Results.GetTargetAlive() {
+				if !res.Results.TargetAlive() {
 					t.Errorf("TargetAlive = false, want true")
 				}
-				if len(res.Results.GetScanFindings()) != 1 {
-					t.Errorf("len(ScanFindings) = %d, want 1", len(res.Results.GetScanFindings()))
+				if len(res.Results.Findings()) != 1 {
+					t.Errorf("len(Findings) = %d, want 1", len(res.Results.Findings()))
 				}
 			},
 		},
@@ -323,14 +324,14 @@ func TestEndToEndPipeline(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
-				if !res.Results.GetTargetAlive() {
+				if !res.Results.TargetAlive() {
 					t.Errorf("TargetAlive = false, want true")
 				}
-				if len(res.Results.GetScanFindings()) != 1 {
-					t.Errorf("len(ScanFindings) = %d, want 1", len(res.Results.GetScanFindings()))
+				if len(res.Results.Findings()) != 1 {
+					t.Errorf("len(Findings) = %d, want 1", len(res.Results.Findings()))
 				}
 				// ps/noop emits the configured port without probing it, so GET / is only sent by
 				// fp/iswebservice (1) and dt/tpl/ApachePinot_ExposedUI (1), totaling 2 requests.

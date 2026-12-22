@@ -33,6 +33,7 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
@@ -41,7 +42,6 @@ import (
 	hcpb "github.com/google/goonami-scanner/common/clients/httpcrawler/httpcrawler_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func TestHTTPLimitSafeties(t *testing.T) {
@@ -75,8 +75,8 @@ func TestHTTPLimitSafeties(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 				if got := runner.MetricSum(res.Collector, metrics.BudgetExhausted, map[metrics.LabelKey]string{
 					metrics.LabelLimitName: string(metrics.LimitMaxHTTPRedirects),
@@ -161,8 +161,8 @@ func TestHTTPLimitSafeties(t *testing.T) {
 				})
 				elapsed := time.Since(start)
 
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 				if elapsed > 5*time.Second {
 					t.Errorf("scan took %v, expected fast abort under 5s when Retry-After exceeds max_http_retry_after_seconds", elapsed)
@@ -176,8 +176,8 @@ func TestHTTPLimitSafeties(t *testing.T) {
 				if !errors.Is(gotErr, goohttp.ErrRateLimited) {
 					t.Errorf("client.Do(/tables) error = %v, want errors.Is(_, ErrRateLimited)", gotErr)
 				}
-				if len(res.Results.GetScanFindings()) != 0 {
-					t.Errorf("len(ScanFindings) = %d, want 0", len(res.Results.GetScanFindings()))
+				if len(res.Results.Findings()) != 0 {
+					t.Errorf("len(Findings) = %d, want 0", len(res.Results.Findings()))
 				}
 			},
 		},
@@ -274,8 +274,8 @@ func TestHTTPLimitSafeties(t *testing.T) {
 				res := runner.Run(t, cfgProto, "127.0.0.1")
 				elapsed := time.Since(start)
 
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 
 				// Each service's crawler client uses a token bucket of rate=maxQPS and burst=maxQPS;

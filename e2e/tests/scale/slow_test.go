@@ -20,11 +20,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
-
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func TestLowSlowPorts(t *testing.T) {
@@ -39,7 +38,7 @@ func TestLowSlowPorts(t *testing.T) {
 			TimeoutPerRequestSeconds: 3,
 		}, limits.LowSlowPorts)
 
-		if out.status != srpb.ScanStatus_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED", out.status)
 		}
 		wantFindings := []runner.FindingKey{{Port: p.PinotPort, ID: "ApachePinot_ExposedUI"}}
@@ -65,7 +64,7 @@ func TestHundredSlowAndTarpitPorts(t *testing.T) {
 			CrawlMaxRequests:         15,
 		}, limits.HundredSlowAndTarpitPorts)
 
-		if out.status != srpb.ScanStatus_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED", out.status)
 		}
 		if out.servicesFound != 100 {

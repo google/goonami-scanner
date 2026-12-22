@@ -20,11 +20,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
-
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func TestLowResponsivePorts(t *testing.T) {
@@ -39,7 +38,7 @@ func TestLowResponsivePorts(t *testing.T) {
 			TimeoutPerRequestSeconds: 5,
 		}, limits.LowResponsivePorts)
 
-		if out.status != srpb.ScanStatus_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED (module_errors=%d)", out.status, out.moduleErrors)
 		}
 		if out.servicesFound != 3 {
@@ -73,7 +72,7 @@ func TestHundredResponsivePorts(t *testing.T) {
 			ProtocolTimeoutSeconds:   2,
 		}, limits.HundredResponsivePorts)
 
-		if out.status != srpb.ScanStatus_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED (module_errors=%d)", out.status, out.moduleErrors)
 		}
 		if out.servicesFound != 100 {
@@ -108,7 +107,7 @@ func TestThousandOpenPorts(t *testing.T) {
 			ProtocolTimeoutSeconds:   2,
 		}, limits.ThousandOpenPorts)
 
-		if out.status != srpb.ScanStatus_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED (module_errors=%d)", out.status, out.moduleErrors)
 		}
 		if out.servicesFound != 1000 {

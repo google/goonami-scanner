@@ -27,6 +27,7 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakemodule"
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
@@ -35,14 +36,12 @@ import (
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	fpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/fingerprint_go_proto"
 	wfpb "github.com/google/goonami-scanner/plugins/fingerprint/webidentity/webidentity_fp_config_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 var (
 	contractInspectorOnce sync.Once
 	capturedMu            sync.Mutex
-	capturedServices      []*nspb.NetworkService
+	capturedServices      []*netservice.NetworkService
 )
 
 func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
@@ -53,7 +52,7 @@ func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
 			nil,
 			func(ctx context.Context, service *netservice.NetworkService) error {
 				capturedMu.Lock()
-				capturedServices = append(capturedServices, proto.Clone(service.Proto()).(*nspb.NetworkService))
+				capturedServices = append(capturedServices, service.Clone())
 				capturedMu.Unlock()
 				return nil
 			},
@@ -179,31 +178,30 @@ func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 
 				capturedMu.Lock()
-				gotServices := append([]*nspb.NetworkService(nil), capturedServices...)
+				gotServices := append([]*netservice.NetworkService(nil), capturedServices...)
 				capturedMu.Unlock()
 
 				if len(gotServices) != 1 {
 					t.Fatalf("detector received %d services, want 1", len(gotServices))
 				}
 				svc := gotServices[0]
-				if len(svc.GetSupportedHttpMethods()) == 0 {
-					t.Errorf("SupportedHttpMethods is empty, want populated by fp/iswebservice")
+				if len(svc.SupportedHTTPMethods()) == 0 {
+					t.Errorf("SupportedHTTPMethods is empty, want populated by fp/iswebservice")
 				}
-				wsc := svc.GetServiceContext().GetWebServiceContext()
-				if got := wsc.GetSoftware().GetName(); got != "test-cms" {
-					t.Errorf("Software.Name = %q, want %q", got, "test-cms")
+				if got := svc.WebSoftwareName(); got != "test-cms" {
+					t.Errorf("WebSoftwareName = %q, want %q", got, "test-cms")
 				}
-				versions := wsc.GetVersionSet().GetVersions()
-				if len(versions) != 1 || versions[0].GetFullVersionString() != "2.0" {
-					t.Errorf("VersionSet.Versions = %v, want [2.0]", versions)
+				versions := svc.WebVersions()
+				if len(versions) != 1 || versions[0] != "2.0" {
+					t.Errorf("WebVersions = %v, want [2.0]", versions)
 				}
-				if len(wsc.GetCrawlResults()) != 2 {
-					t.Errorf("len(CrawlResults) = %d, want 2 (/ and /version)", len(wsc.GetCrawlResults()))
+				if len(svc.CrawlResults()) != 2 {
+					t.Errorf("len(CrawlResults) = %d, want 2 (/ and /version)", len(svc.CrawlResults()))
 				}
 			},
 		},
@@ -240,22 +238,22 @@ func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
-				services := res.Results.GetReconnaissanceReport().GetNetworkServices()
+				services := res.Results.Services()
 				if len(services) != 1 {
-					t.Fatalf("len(NetworkServices) = %d, want 1", len(services))
+					t.Fatalf("len(Services) = %d, want 1", len(services))
 				}
-				if len(services[0].GetSupportedSslVersions()) == 0 {
-					t.Errorf("SupportedSslVersions is empty on HTTPS service, want populated by fp/sslsupport")
+				if len(services[0].SupportedSSLVersions()) == 0 {
+					t.Errorf("SupportedSSLVersions is empty on HTTPS service, want populated by fp/sslsupport")
 				}
-				crawls := services[0].GetServiceContext().GetWebServiceContext().GetCrawlResults()
-				if len(crawls) == 0 || !strings.HasPrefix(crawls[0].GetCrawlTarget().GetUrl(), "https://") {
+				crawls := services[0].CrawlResults()
+				if len(crawls) == 0 || !strings.HasPrefix(crawls[0].URL(), "https://") {
 					t.Errorf("CrawlResults = %v, want https:// URL", crawls)
 				}
-				if len(res.Results.GetScanFindings()) != 1 {
-					t.Errorf("len(ScanFindings) = %d, want 1 on HTTPS service", len(res.Results.GetScanFindings()))
+				if len(res.Results.Findings()) != 1 {
+					t.Errorf("len(Findings) = %d, want 1 on HTTPS service", len(res.Results.Findings()))
 				}
 			},
 		},
@@ -353,12 +351,12 @@ func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
 				}.Build()
 
 				res := runner.Run(t, cfgProto, host)
-				if res.Results.GetScanStatus() != srpb.ScanStatus_SUCCEEDED {
-					t.Fatalf("ScanStatus = %v, want SUCCEEDED", res.Results.GetScanStatus())
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
 				}
 
 				capturedMu.Lock()
-				gotServices := append([]*nspb.NetworkService(nil), capturedServices...)
+				gotServices := append([]*netservice.NetworkService(nil), capturedServices...)
 				capturedMu.Unlock()
 
 				// Expect 3 services: /app1, /app2, and the unidentified root crawl (/).
@@ -368,7 +366,7 @@ func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
 
 				roots := make(map[string]bool)
 				for _, s := range gotServices {
-					roots[s.GetServiceContext().GetWebServiceContext().GetApplicationRoot()] = true
+					roots[s.ApplicationRoot()] = true
 				}
 				if !roots["/app1"] || !roots["/app2"] {
 					t.Errorf("ApplicationRoots = %v, want %q and %q present", roots, "/app1", "/app2")

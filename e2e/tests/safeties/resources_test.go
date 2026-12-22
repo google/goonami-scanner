@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
@@ -34,7 +35,6 @@ import (
 	pcpb "github.com/google/goonami-scanner/common/clients/postgresclient/postgres_client_config_go_proto"
 	scpb "github.com/google/goonami-scanner/common/clients/sshclient/ssh_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func TestRAMAndCPUUnderNoisyLargePayloads(t *testing.T) {
@@ -104,23 +104,23 @@ func TestRAMAndCPUUnderNoisyLargePayloads(t *testing.T) {
 		}.Build()
 
 		var (
-			scanStatus   srpb.ScanStatus
+			scanStatus   report.ScanStatus
 			crawlCount   int
 			findingCount int
 		)
 		usage := limits.MeasureResources(func() {
 			res := runner.Run(t, cfgProto, host)
-			scanStatus = res.Results.GetScanStatus()
-			findingCount = len(res.Results.GetScanFindings())
-			if svcs := res.Results.GetReconnaissanceReport().GetNetworkServices(); len(svcs) > 0 {
-				crawlCount = len(svcs[0].GetServiceContext().GetWebServiceContext().GetCrawlResults())
+			scanStatus = res.Results.Status()
+			findingCount = len(res.Results.Findings())
+			if svcs := res.Results.Services(); len(svcs) > 0 {
+				crawlCount = len(svcs[0].CrawlResults())
 			}
 			srv.Close()
 			res.Close()
 		})
 		t.Logf("noisy large payload resource usage: %s", usage)
 
-		if scanStatus != srpb.ScanStatus_SUCCEEDED {
+		if scanStatus != report.ScanStatusSucceeded {
 			t.Fatalf("runner.Run() status = %v, want SUCCEEDED", scanStatus)
 		}
 		if findingCount != 0 {
@@ -182,16 +182,16 @@ func TestCPUIdleAndGoroutineCleanupOnSlowAndTarpitTargets(t *testing.T) {
 			}.Build(),
 		}.Build()
 
-		var scanStatus srpb.ScanStatus
+		var scanStatus report.ScanStatus
 		usage := limits.MeasureResources(func() {
 			res := runner.Run(t, cfgProto, "127.0.0.1")
-			scanStatus = res.Results.GetScanStatus()
+			scanStatus = res.Results.Status()
 			fleet.Close()
 			res.Close()
 		})
 		t.Logf("slow/tarpit resource usage: %s", usage)
 
-		if scanStatus != srpb.ScanStatus_SUCCEEDED {
+		if scanStatus != report.ScanStatusSucceeded {
 			t.Fatalf("runner.Run() status = %v, want SUCCEEDED", scanStatus)
 		}
 
@@ -230,13 +230,13 @@ func TestRepeatedScansDoNotLeakMemoryOrGoroutines(t *testing.T) {
 			}.Build()
 
 			res := runner.Run(t, cfgProto, host)
-			status := res.Results.GetScanStatus()
-			findings := len(res.Results.GetScanFindings())
+			status := res.Results.Status()
+			findings := len(res.Results.Findings())
 			srvPinot.Close()
 			srvGrafana.Close()
 			res.Close()
 
-			if status != srpb.ScanStatus_SUCCEEDED {
+			if status != report.ScanStatusSucceeded {
 				t.Fatalf("runner.Run() status = %v, want SUCCEEDED", status)
 			}
 			if findings != 2 {

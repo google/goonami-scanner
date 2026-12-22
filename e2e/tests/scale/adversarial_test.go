@@ -22,11 +22,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/goonami-scanner/core/report"
 	"github.com/google/goonami-scanner/e2e/limits"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
-
-	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
 )
 
 func TestAllSafetiesUnderAdversarialLoad(t *testing.T) {
@@ -58,7 +57,7 @@ func TestAllSafetiesUnderAdversarialLoad(t *testing.T) {
 		}, limits.AdversarialAllSafeties)
 		t.Logf("adversarial_all_safeties counters: spider=%d grafana_attempts=%d", p.SpiderHits.Load(), p.GrafanaAttempts.Load())
 
-		if out.status != srpb.ScanStatus_SUCCEEDED && out.status != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded && out.status != report.ScanStatusPartiallySucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED or PARTIALLY_SUCCEEDED", out.status)
 		}
 		if got := p.ExcludedHits.Load(); got != 0 {
@@ -124,7 +123,7 @@ func TestRateLimitAndBruteForceTimeoutSafeties(t *testing.T) {
 			MaxHTTPQPS:               maxQPS,
 		}, limits.HTTPQPSLimit)
 
-		if out.status != srpb.ScanStatus_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED", out.status)
 		}
 		wantFindings := []runner.FindingKey{{Port: p.PinotPort, ID: "ApachePinot_ExposedUI"}}
@@ -173,7 +172,7 @@ func TestRateLimitAndBruteForceTimeoutSafeties(t *testing.T) {
 
 		// Exhausting BruteForceConfig.timeout_seconds causes affected brute-force detectors to
 		// return ErrBruteForceTimeout, so PARTIALLY_SUCCEEDED is expected (and SUCCEEDED is also valid).
-		if out.status != srpb.ScanStatus_SUCCEEDED && out.status != srpb.ScanStatus_PARTIALLY_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded && out.status != report.ScanStatusPartiallySucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED or PARTIALLY_SUCCEEDED", out.status)
 		}
 		if got := p.TotalLoginAttempts.Load(); got == 0 {
@@ -206,7 +205,7 @@ func TestMixedProtocolEnterpriseHost(t *testing.T) {
 			ProtocolTimeoutSeconds:   1,
 		}, limits.MixedProtocolEnterpriseHost)
 
-		if out.status != srpb.ScanStatus_SUCCEEDED {
+		if out.status != report.ScanStatusSucceeded {
 			t.Fatalf("status = %v, want SUCCEEDED", out.status)
 		}
 		if out.servicesFound != portCount {
