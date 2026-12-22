@@ -25,12 +25,9 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 )
 
 const (
@@ -121,127 +118,97 @@ func processResults(ctx context.Context, results *nmap.OutputXML) (*report.PortS
 			continue
 		}
 
-		result.AddService(netservice.FromProto(service))
+		result.AddService(service)
 	}
 
 	return result, nil
 }
 
-func parseNetworkEndpoint(host *nmap.Host) (*npb.NetworkEndpoint, error) {
-	endpointBuilder := &npb.NetworkEndpoint_builder{}
+func parseNetworkEndpoint(host *nmap.Host) (*netendpoint.Endpoint, error) {
+	var opts netendpoint.Options
 
 	if len(host.Hostnames.Hostnames) > 0 && len(host.Addresses) > 0 {
-		endpointBuilder.Type = npb.NetworkEndpoint_IP_HOSTNAME
+		opts.Type = netendpoint.EndpointTypeIPHostname
 	} else if len(host.Hostnames.Hostnames) > 0 {
-		endpointBuilder.Type = npb.NetworkEndpoint_HOSTNAME
+		opts.Type = netendpoint.EndpointTypeHostname
 	} else if len(host.Addresses) > 0 {
-		endpointBuilder.Type = npb.NetworkEndpoint_IP
+		opts.Type = netendpoint.EndpointTypeIP
 	} else {
 		return nil, ErrNoAddressOrHostname
 	}
 
 	if len(host.Addresses) > 0 {
-		addr := npb.IpAddress_builder{
-			Address: host.Addresses[0].Addr,
-		}
-
+		opts.IPAddress = host.Addresses[0].Addr
 		switch host.Addresses[0].AddrType {
 		case "ipv4":
-			addr.AddressFamily = npb.AddressFamily_IPV4
+			opts.AddressFamily = netendpoint.AddressFamilyIPv4
 		case "ipv6":
-			addr.AddressFamily = npb.AddressFamily_IPV6
+			opts.AddressFamily = netendpoint.AddressFamilyIPv6
 		default:
 			return nil, ErrInvalidAddressType
 		}
-
-		endpointBuilder.IpAddress = addr.Build()
 	}
 
 	if len(host.Hostnames.Hostnames) > 0 {
-		endpointBuilder.Hostname = npb.Hostname_builder{
-			Name: host.Hostnames.Hostnames[0].Name,
-		}.Build()
+		opts.Hostname = host.Hostnames.Hostnames[0].Name
 	}
 
-	return endpointBuilder.Build(), nil
+	return netendpoint.New(opts), nil
 }
 
-func parseService(ctx context.Context, endpoint *npb.NetworkEndpoint, port *nmap.Port) (*nspb.NetworkService, error) {
-	portEndpoint := &npb.NetworkEndpoint_builder{
-		IpAddress: endpoint.GetIpAddress(),
-		Hostname:  endpoint.GetHostname(),
-		Port: npb.Port_builder{
-			PortNumber: uint32(port.PortID),
-		}.Build(),
+func parseService(ctx context.Context, endpoint *netendpoint.Endpoint, port *nmap.Port) (*netservice.NetworkService, error) {
+	portEndpoint, err := netendpoint.WithPort(endpoint, uint32(port.PortID))
+	if err != nil {
+		return nil, err
 	}
 
-	// Note: The endpoint is built in parseNetworkEndpoint() and we have only a limited set of
-	// possible types.
-	switch endpoint.GetType() {
-	case npb.NetworkEndpoint_IP:
-		portEndpoint.Type = npb.NetworkEndpoint_IP_PORT
-	case npb.NetworkEndpoint_HOSTNAME:
-		portEndpoint.Type = npb.NetworkEndpoint_HOSTNAME_PORT
-	case npb.NetworkEndpoint_IP_HOSTNAME:
-		portEndpoint.Type = npb.NetworkEndpoint_IP_HOSTNAME_PORT
-	}
-
-	service := &nspb.NetworkService_builder{
-		NetworkEndpoint: portEndpoint.Build(),
-		ServiceName:     "unknown",
+	opts := netservice.Options{
+		Endpoint:    portEndpoint,
+		ServiceName: "unknown",
 	}
 
 	switch port.Protocol {
 	case "tcp":
-		service.TransportProtocol = npb.TransportProtocol_TCP
+		opts.TransportProtocol = netendpoint.TransportProtocolTCP
 	case "udp":
-		service.TransportProtocol = npb.TransportProtocol_UDP
+		opts.TransportProtocol = netendpoint.TransportProtocolUDP
 	case "sctp":
-		service.TransportProtocol = npb.TransportProtocol_SCTP
+		opts.TransportProtocol = netendpoint.TransportProtocolSCTP
 	default:
 		log.WarnContextf(ctx, "skipping unknown protocol in nmap output: %s", port.Protocol)
 		return nil, nil
 	}
 
 	if port.Service == nil {
-		return service.Build(), nil
+		return netservice.New(opts), nil
 	}
 
-	service.ServiceName = port.Service.Name
-	service.Cpes = append(service.Cpes, port.Service.CPE...)
+	opts.ServiceName = port.Service.Name
+	opts.CPEs = append(opts.CPEs, port.Service.CPE...)
 
 	if port.Service.Product != "" {
-		service.Software = spb.Software_builder{
-			Name: port.Service.Product,
-		}.Build()
+		opts.SoftwareName = port.Service.Product
 	}
 
 	if port.Service.Version != "" {
-		service.VersionSet = spb.VersionSet_builder{
-			Versions: []*spb.Version{
-				spb.Version_builder{
-					Type:              spb.Version_NORMAL,
-					FullVersionString: port.Service.Version,
-				}.Build(),
-			},
-		}.Build()
+		opts.Versions = []string{port.Service.Version}
 	}
 
 	for _, script := range port.Scripts {
-		if err := parseScripts(ctx, &script, service); err != nil {
+		if err := parseScripts(ctx, &script, &opts); err != nil {
 			return nil, err
 		}
 	}
 
-	return service.Build(), nil
+	return netservice.New(opts), nil
 }
 
-func parseScripts(ctx context.Context, script *nmap.Script, service *nspb.NetworkService_builder) error {
+func parseScripts(ctx context.Context, script *nmap.Script, opts *netservice.Options) error {
 	switch script.ID {
 	case "http-methods":
-		return parseScriptHTTPMethods(script, service)
+		return parseScriptHTTPMethods(script, opts)
 	case "ssl-enum-ciphers":
-		return parseScriptSSLCiphers(script, service)
+		return parseScriptSSLCiphers(script, opts)
 	// silently ignored
 	case "http-server-headers", "ssl-cert", "fingerprint-strings":
 		return nil
@@ -252,11 +219,11 @@ func parseScripts(ctx context.Context, script *nmap.Script, service *nspb.Networ
 }
 
 // parseScriptHTTPMethods parses the `http-methods` script output.
-func parseScriptHTTPMethods(script *nmap.Script, service *nspb.NetworkService_builder) error {
+func parseScriptHTTPMethods(script *nmap.Script, opts *netservice.Options) error {
 	for _, table := range script.Tables {
 		if table.Key == "Supported Methods" {
 			for _, elem := range table.Elems {
-				service.SupportedHttpMethods = append(service.SupportedHttpMethods, elem.Value)
+				opts.SupportedHTTPMethods = append(opts.SupportedHTTPMethods, elem.Value)
 			}
 		}
 	}
@@ -265,9 +232,9 @@ func parseScriptHTTPMethods(script *nmap.Script, service *nspb.NetworkService_bu
 }
 
 // parseScriptSSLCiphers parses the `ssl-enum-ciphers` script output.
-func parseScriptSSLCiphers(script *nmap.Script, service *nspb.NetworkService_builder) error {
+func parseScriptSSLCiphers(script *nmap.Script, opts *netservice.Options) error {
 	for _, table := range script.Tables {
-		service.SupportedSslVersions = append(service.SupportedSslVersions, table.Key)
+		opts.SupportedSSLVersions = append(opts.SupportedSSLVersions, table.Key)
 	}
 
 	return nil

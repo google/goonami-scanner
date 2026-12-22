@@ -40,7 +40,7 @@ implementations of `Client`.
     service name is listed in `excluded_target_services` in the client config.
 -   **`ParseNormalOutput`, `OutputNormal` & `DiscoveredCredential`**: Parses raw
     `ncrack` `-oN` bytes into discovered credentials with their
-    `*npb.NetworkEndpoint`, `Protocol`, `Service`, `Username`, and `Password`.
+    `*netendpoint.Endpoint`, `Protocol`, `Service`, `Username`, and `Password`.
 -   **Configuration Proto (`ncrack_client_config_go_proto`)**: Defines
     `goonami.proto.configs.clients.NcrackClientConfig` and its `TimingTemplate`
     enum (`PARANOID` through `INSANE`), configuring `binary_path`,

@@ -43,6 +43,75 @@ type NetworkService struct {
 	findings []finding.Finding
 }
 
+// Options configures a newly constructed NetworkService.
+type Options struct {
+	Endpoint             *netendpoint.Endpoint
+	TransportProtocol    netendpoint.TransportProtocol
+	ServiceName          string
+	SoftwareName         string
+	Versions             []string
+	WebSoftwareName      string
+	WebVersions          []string
+	ApplicationRoot      string
+	CPEs                 []string
+	SupportedHTTPMethods []string
+	SupportedSSLVersions []string
+	CrawlResults         []*crawl.Result
+}
+
+// New constructs a NetworkService from opts with independent deep-copied state.
+func New(opts Options) *NetworkService {
+	var software *spb.Software
+	if opts.SoftwareName != "" {
+		software = spb.Software_builder{Name: opts.SoftwareName}.Build()
+	}
+
+	var serviceContext *nspb.ServiceContext
+	if opts.WebSoftwareName != "" || len(opts.WebVersions) > 0 || opts.ApplicationRoot != "" {
+		var webSoftware *spb.Software
+		if opts.WebSoftwareName != "" {
+			webSoftware = spb.Software_builder{Name: opts.WebSoftwareName}.Build()
+		}
+		serviceContext = nspb.ServiceContext_builder{
+			WebServiceContext: nspb.WebServiceContext_builder{
+				Software:        webSoftware,
+				VersionSet:      buildVersionSet(opts.WebVersions),
+				ApplicationRoot: opts.ApplicationRoot,
+			}.Build(),
+		}.Build()
+	}
+
+	svc := FromProto(nspb.NetworkService_builder{
+		NetworkEndpoint:      opts.Endpoint.Proto(),
+		TransportProtocol:    opts.TransportProtocol.ToProto(),
+		ServiceName:          opts.ServiceName,
+		Software:             software,
+		VersionSet:           buildVersionSet(opts.Versions),
+		ServiceContext:       serviceContext,
+		Cpes:                 slices.Clone(opts.CPEs),
+		SupportedHttpMethods: slices.Clone(opts.SupportedHTTPMethods),
+		SupportedSslVersions: slices.Clone(opts.SupportedSSLVersions),
+	}.Build())
+	if len(opts.CrawlResults) > 0 {
+		svc.AddCrawlResults(opts.CrawlResults)
+	}
+	return svc
+}
+
+func buildVersionSet(versions []string) *spb.VersionSet {
+	if len(versions) == 0 {
+		return nil
+	}
+	versionProtos := make([]*spb.Version, 0, len(versions))
+	for _, v := range versions {
+		versionProtos = append(versionProtos, spb.Version_builder{
+			Type:              spb.Version_NORMAL,
+			FullVersionString: v,
+		}.Build())
+	}
+	return spb.VersionSet_builder{Versions: versionProtos}.Build()
+}
+
 // FromProto wraps a Tsunami NetworkService proto. It returns nil if service is nil.
 func FromProto(service *nspb.NetworkService) *NetworkService {
 	if service == nil {
@@ -98,8 +167,8 @@ func (s *NetworkService) Clone() *NetworkService {
 	}
 }
 
-// Endpoint returns a deep copy of the service's NetworkEndpoint, or nil if unset or if the receiver is nil.
-func (s *NetworkService) Endpoint() *npb.NetworkEndpoint {
+// Endpoint returns an immutable Endpoint wrapper for the service's NetworkEndpoint, or nil if unset or if the receiver is nil.
+func (s *NetworkService) Endpoint() *netendpoint.Endpoint {
 	if s == nil {
 		return nil
 	}
@@ -108,7 +177,7 @@ func (s *NetworkService) Endpoint() *npb.NetworkEndpoint {
 	if !s.proto.HasNetworkEndpoint() {
 		return nil
 	}
-	return proto.CloneOf(s.proto.GetNetworkEndpoint())
+	return netendpoint.FromProto(s.proto.GetNetworkEndpoint())
 }
 
 // TargetInfo returns a Tsunami TargetInfo proto populated with a clone of the service's
@@ -119,18 +188,18 @@ func (s *NetworkService) TargetInfo() *rpb.TargetInfo {
 		return &rpb.TargetInfo{}
 	}
 	return rpb.TargetInfo_builder{
-		NetworkEndpoints: []*npb.NetworkEndpoint{ep},
+		NetworkEndpoints: []*npb.NetworkEndpoint{ep.Proto()},
 	}.Build()
 }
 
 // SetEndpoint replaces the service's NetworkEndpoint with a clone of endpoint.
-func (s *NetworkService) SetEndpoint(endpoint *npb.NetworkEndpoint) {
+func (s *NetworkService) SetEndpoint(endpoint *netendpoint.Endpoint) {
 	if s == nil || s.proto == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.proto.SetNetworkEndpoint(proto.CloneOf(endpoint))
+	s.proto.SetNetworkEndpoint(endpoint.Proto())
 }
 
 // HasEndpoint reports whether the service has a NetworkEndpoint set.
@@ -173,7 +242,7 @@ func (s *NetworkService) Port() uint32 {
 	return s.proto.GetNetworkEndpoint().GetPort().GetPortNumber()
 }
 
-// Host returns the canonical host string for the service endpoint via netendpoint.ToHost.
+// Host returns the canonical host string for the service endpoint.
 func (s *NetworkService) Host() (string, error) {
 	if s == nil {
 		return "", netendpoint.ErrEndpointMissingAddress
@@ -183,27 +252,27 @@ func (s *NetworkService) Host() (string, error) {
 	if !s.proto.HasNetworkEndpoint() {
 		return "", netendpoint.ErrEndpointMissingAddress
 	}
-	return netendpoint.ToHost(s.proto.GetNetworkEndpoint())
+	return netendpoint.FromProto(s.proto.GetNetworkEndpoint()).Host()
 }
 
-// URIAuthority returns the primary URI authority for the service endpoint via netendpoint.ToURIAuthority.
+// URIAuthority returns the primary URI authority for the service endpoint.
 func (s *NetworkService) URIAuthority() (string, error) {
 	if s == nil {
 		return "", netendpoint.ErrEndpointMissingAddress
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return netendpoint.ToURIAuthority(s.proto.GetNetworkEndpoint())
+	return netendpoint.FromProto(s.proto.GetNetworkEndpoint()).URIAuthority()
 }
 
-// URIAuthorities returns all URI authorities for the service endpoint via netendpoint.ToURIAuthorities.
+// URIAuthorities returns all URI authorities for the service endpoint.
 func (s *NetworkService) URIAuthorities() ([]string, error) {
 	if s == nil {
 		return nil, netendpoint.ErrEndpointMissingAddress
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return netendpoint.ToURIAuthorities(s.proto.GetNetworkEndpoint())
+	return netendpoint.FromProto(s.proto.GetNetworkEndpoint()).URIAuthorities()
 }
 
 // ServiceName returns the discovered service name, or "" if the receiver is nil.
@@ -216,14 +285,14 @@ func (s *NetworkService) ServiceName() string {
 	return s.proto.GetServiceName()
 }
 
-// TransportProtocol returns the service transport protocol, or TRANSPORT_PROTOCOL_UNSPECIFIED if nil.
-func (s *NetworkService) TransportProtocol() npb.TransportProtocol {
+// TransportProtocol returns the service transport protocol, or TransportProtocolUnspecified if nil.
+func (s *NetworkService) TransportProtocol() netendpoint.TransportProtocol {
 	if s == nil {
-		return npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED
+		return netendpoint.TransportProtocolUnspecified
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.proto.GetTransportProtocol()
+	return netendpoint.TransportProtocolFromProto(s.proto.GetTransportProtocol())
 }
 
 // IsTCP reports whether the service uses TCP or has an unspecified transport protocol.
@@ -233,8 +302,38 @@ func (s *NetworkService) IsTCP() bool {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	tp := s.proto.GetTransportProtocol()
-	return tp == npb.TransportProtocol_TCP || tp == npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED
+	tp := netendpoint.TransportProtocolFromProto(s.proto.GetTransportProtocol())
+	return tp == netendpoint.TransportProtocolTCP || tp == netendpoint.TransportProtocolUnspecified
+}
+
+// CPEs returns a copy of the service's CPE strings, or nil if unset or nil.
+func (s *NetworkService) CPEs() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.proto.GetCpes())
+}
+
+// SupportedHTTPMethods returns a copy of the service's supported HTTP methods, or nil if unset or nil.
+func (s *NetworkService) SupportedHTTPMethods() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.proto.GetSupportedHttpMethods())
+}
+
+// SupportedSSLVersions returns a copy of the service's supported SSL/TLS versions, or nil if unset or nil.
+func (s *NetworkService) SupportedSSLVersions() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.proto.GetSupportedSslVersions())
 }
 
 // ApplicationRoot returns the web application root path, or "" if unset or nil.
@@ -255,6 +354,24 @@ func (s *NetworkService) SoftwareName() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.proto.GetSoftware().GetName()
+}
+
+// Versions returns the top-level version strings recorded on the service, or nil if unset or nil.
+func (s *NetworkService) Versions() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	versions := s.proto.GetVersionSet().GetVersions()
+	if len(versions) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(versions))
+	for _, v := range versions {
+		out = append(out, v.GetFullVersionString())
+	}
+	return out
 }
 
 // WebSoftwareName returns the web service context's software name, or "" if unset or nil.
@@ -397,7 +514,7 @@ func (s *NetworkService) BuildAllWebRoots() ([]string, error) {
 }
 
 func (s *NetworkService) buildAllWebRoots() ([]string, error) {
-	authorities, err := netendpoint.ToURIAuthorities(s.proto.GetNetworkEndpoint())
+	authorities, err := netendpoint.FromProto(s.proto.GetNetworkEndpoint()).URIAuthorities()
 	if err != nil {
 		return nil, err
 	}
@@ -449,15 +566,8 @@ func (s *NetworkService) SetWebIdentity(software string, versions []string, appR
 
 	wsc := s.ensureWebServiceContext()
 	wsc.SetSoftware(spb.Software_builder{Name: software}.Build())
-	if len(versions) > 0 {
-		versionProtos := make([]*spb.Version, 0, len(versions))
-		for _, v := range versions {
-			versionProtos = append(versionProtos, spb.Version_builder{
-				Type:              spb.Version_NORMAL,
-				FullVersionString: v,
-			}.Build())
-		}
-		wsc.SetVersionSet(spb.VersionSet_builder{Versions: versionProtos}.Build())
+	if versionSet := buildVersionSet(versions); versionSet != nil {
+		wsc.SetVersionSet(versionSet)
 	} else {
 		wsc.SetVersionSet(&spb.VersionSet{})
 	}

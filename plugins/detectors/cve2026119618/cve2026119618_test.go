@@ -1624,7 +1624,7 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 	t.Run("when_ipv6_and_ipv4_literals_bracket_authority_and_suppress_sni_while_dns_sets_sni", func(t *testing.T) {
 		epCases := []struct {
 			name          string
-			ep            *npb.NetworkEndpoint
+			ep            *netendpoint.Endpoint
 			defaultPort   uint32
 			wantOK        bool
 			wantDialAddr  string
@@ -1638,14 +1638,12 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 			},
 			{
 				name:   "when_empty_endpoint_returns_not_ok",
-				ep:     &npb.NetworkEndpoint{},
+				ep:     netendpoint.New(netendpoint.Options{}),
 				wantOK: false,
 			},
 			{
-				name: "when_hostname_only_without_ip_uses_hostname_as_dial_addr",
-				ep: npb.NetworkEndpoint_builder{
-					Hostname: npb.Hostname_builder{Name: "www.example.test"}.Build(),
-				}.Build(),
+				name:          "when_hostname_only_without_ip_uses_hostname_as_dial_addr",
+				ep:            netendpoint.New(netendpoint.Options{Hostname: "www.example.test"}),
 				defaultPort:   80,
 				wantOK:        true,
 				wantDialAddr:  "www.example.test:80",
@@ -1653,11 +1651,8 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 				wantSNI:       "www.example.test",
 			},
 			{
-				name: "when_ipv6_literal_brackets_authority_and_suppresses_sni",
-				ep: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "2001:db8::1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 8443}.Build(),
-				}.Build(),
+				name:          "when_ipv6_literal_brackets_authority_and_suppresses_sni",
+				ep:            netendpoint.New(netendpoint.Options{IPAddress: "2001:db8::1", Port: 8443}),
 				defaultPort:   443,
 				wantOK:        true,
 				wantDialAddr:  "[2001:db8::1]:8443",
@@ -1665,10 +1660,8 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 				wantSNI:       "",
 			},
 			{
-				name: "when_ipv4_literal_omits_brackets_and_suppresses_sni",
-				ep: npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-				}.Build(),
+				name:          "when_ipv4_literal_omits_brackets_and_suppresses_sni",
+				ep:            netendpoint.New(netendpoint.Options{IPAddress: "127.0.0.1"}),
 				defaultPort:   443,
 				wantOK:        true,
 				wantDialAddr:  "127.0.0.1:443",
@@ -1676,12 +1669,8 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 				wantSNI:       "",
 			},
 			{
-				name: "when_dns_hostname_with_trailing_dot_and_uppercase_normalizes_authority_and_sni",
-				ep: npb.NetworkEndpoint_builder{
-					Hostname:  npb.Hostname_builder{Name: "APACHE.Example.Test."}.Build(),
-					IpAddress: npb.IpAddress_builder{Address: "127.0.0.1"}.Build(),
-					Port:      npb.Port_builder{PortNumber: 8443}.Build(),
-				}.Build(),
+				name:          "when_dns_hostname_with_trailing_dot_and_uppercase_normalizes_authority_and_sni",
+				ep:            netendpoint.New(netendpoint.Options{Hostname: "APACHE.Example.Test.", IPAddress: "127.0.0.1", Port: 8443}),
 				defaultPort:   443,
 				wantOK:        true,
 				wantDialAddr:  "127.0.0.1:8443",
@@ -1689,10 +1678,8 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 				wantSNI:       "apache.example.test",
 			},
 			{
-				name: "when_dot_only_hostname_without_ip_returns_not_ok",
-				ep: npb.NetworkEndpoint_builder{
-					Hostname: npb.Hostname_builder{Name: "..."}.Build(),
-				}.Build(),
+				name:        "when_dot_only_hostname_without_ip_returns_not_ok",
+				ep:          netendpoint.New(netendpoint.Options{Hostname: "..."}),
 				defaultPort: 80,
 				wantOK:      false,
 			},
@@ -1714,20 +1701,20 @@ func TestEndpointSNIAndCrawledPathFallback(t *testing.T) {
 		}
 
 		// Verify authorityForMode omits default ports (:80 on h2c, :443 on h2) while keeping IPv6 brackets.
-		v4Default, _ := resolveEndpointTarget(npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: "www.example.test"}.Build(),
-			Port:     npb.Port_builder{PortNumber: 443}.Build(),
-		}.Build(), 443)
+		v4Default, _ := resolveEndpointTarget(netendpoint.New(netendpoint.Options{
+			Hostname: "www.example.test",
+			Port:     443,
+		}), 443)
 		if got := v4Default.authorityForMode(transportH2TLS); got != "www.example.test" {
 			t.Errorf("authorityForMode(h2, 443) = %q, want www.example.test", got)
 		}
 		if got := v4Default.authorityForMode(transportH2C); got != "www.example.test:443" {
 			t.Errorf("authorityForMode(h2c, 443) = %q, want www.example.test:443", got)
 		}
-		v6Default, _ := resolveEndpointTarget(npb.NetworkEndpoint_builder{
-			IpAddress: npb.IpAddress_builder{Address: "2001:db8::1"}.Build(),
-			Port:      npb.Port_builder{PortNumber: 80}.Build(),
-		}.Build(), 80)
+		v6Default, _ := resolveEndpointTarget(netendpoint.New(netendpoint.Options{
+			IPAddress: "2001:db8::1",
+			Port:      80,
+		}), 80)
 		if got := v6Default.authorityForMode(transportH2C); got != "[2001:db8::1]" {
 			t.Errorf("authorityForMode(h2c, 80, ipv6) = %q, want [2001:db8::1]", got)
 		}

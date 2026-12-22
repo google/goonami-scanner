@@ -20,10 +20,10 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
@@ -36,17 +36,11 @@ type PortScan struct {
 }
 
 // NewPortScan constructs a PortScan populated with clones of any non-nil endpoints.
-func NewPortScan(endpoints ...*npb.NetworkEndpoint) *PortScan {
-	var clonedEndpoints []*npb.NetworkEndpoint
-	for _, ep := range endpoints {
-		if ep != nil {
-			clonedEndpoints = append(clonedEndpoints, proto.CloneOf(ep))
-		}
-	}
+func NewPortScan(endpoints ...*netendpoint.Endpoint) *PortScan {
 	var targetInfo *rpb.TargetInfo
-	if len(clonedEndpoints) > 0 {
+	if protos := netendpoint.Protos(endpoints); len(protos) > 0 {
 		targetInfo = rpb.TargetInfo_builder{
-			NetworkEndpoints: clonedEndpoints,
+			NetworkEndpoints: protos,
 		}.Build()
 	}
 	return &PortScan{

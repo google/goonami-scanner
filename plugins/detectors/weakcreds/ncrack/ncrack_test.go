@@ -45,7 +45,7 @@ func makeTestService(t *testing.T, serviceName string, port uint32, protocol npb
 		t.Fatalf("netendpoint.WithPort() failed: %v", err)
 	}
 	return nspb.NetworkService_builder{
-		NetworkEndpoint:   ep,
+		NetworkEndpoint:   ep.Proto(),
 		ServiceName:       serviceName,
 		TransportProtocol: protocol,
 	}.Build()

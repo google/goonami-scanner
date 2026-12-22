@@ -26,11 +26,9 @@ import (
 
 	"github.com/google/goonami-scanner/core/log"
 	"github.com/google/goonami-scanner/core/net/crawl"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/engine"
-	"google.golang.org/protobuf/proto"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
 type endpointResult struct {
@@ -150,19 +148,12 @@ func identityToNewService(service *netservice.NetworkService, crawls []*crawl.Re
 // services, one for each endpoint, then reconcile results afterwards.
 func splitServiceByEndpoint(service *netservice.NetworkService) []*netservice.NetworkService {
 	endpoint := service.Endpoint()
-	if !endpoint.HasHostname() || !endpoint.HasIpAddress() {
+	if !endpoint.HasHostname() || !endpoint.HasIPAddress() {
 		return []*netservice.NetworkService{service}
 	}
 
-	hostEpType := npb.NetworkEndpoint_HOSTNAME
-	ipEpType := npb.NetworkEndpoint_IP
-	if endpoint.HasPort() {
-		hostEpType = npb.NetworkEndpoint_HOSTNAME_PORT
-		ipEpType = npb.NetworkEndpoint_IP_PORT
-	}
-
-	hostname := strings.TrimSpace(endpoint.GetHostname().GetName())
-	ip := strings.TrimSpace(endpoint.GetIpAddress().GetAddress())
+	hostname := strings.TrimSpace(endpoint.Hostname())
+	ip := strings.TrimSpace(endpoint.IPAddress())
 	if hostname == "" && ip == "" {
 		return []*netservice.NetworkService{service}
 	}
@@ -170,26 +161,21 @@ func splitServiceByEndpoint(service *netservice.NetworkService) []*netservice.Ne
 	// Narrow to the IP-only endpoint when Hostname is blank or repeats the IP so
 	// URI construction does not pick whitespace or an unbracketed IPv6 literal.
 	if ip != "" && (hostname == "" || sameHostAndIP(hostname, ip)) {
-		return []*netservice.NetworkService{narrowEndpointService(service, ipEpType, nil, endpoint.GetIpAddress(), endpoint.GetPort())}
+		return []*netservice.NetworkService{narrowEndpointService(service, endpoint.WithIPOnly())}
 	}
 	if ip == "" {
-		return []*netservice.NetworkService{narrowEndpointService(service, hostEpType, endpoint.GetHostname(), nil, endpoint.GetPort())}
+		return []*netservice.NetworkService{narrowEndpointService(service, endpoint.WithHostnameOnly())}
 	}
 
 	return []*netservice.NetworkService{
-		narrowEndpointService(service, hostEpType, endpoint.GetHostname(), nil, endpoint.GetPort()),
-		narrowEndpointService(service, ipEpType, nil, endpoint.GetIpAddress(), endpoint.GetPort()),
+		narrowEndpointService(service, endpoint.WithHostnameOnly()),
+		narrowEndpointService(service, endpoint.WithIPOnly()),
 	}
 }
 
-func narrowEndpointService(service *netservice.NetworkService, epType npb.NetworkEndpoint_Type, hostname *npb.Hostname, ip *npb.IpAddress, port *npb.Port) *netservice.NetworkService {
+func narrowEndpointService(service *netservice.NetworkService, endpoint *netendpoint.Endpoint) *netservice.NetworkService {
 	narrowed := service.Clone()
-	narrowed.SetEndpoint(npb.NetworkEndpoint_builder{
-		Type:      epType,
-		Hostname:  proto.CloneOf(hostname),
-		IpAddress: proto.CloneOf(ip),
-		Port:      proto.CloneOf(port),
-	}.Build())
+	narrowed.SetEndpoint(endpoint)
 	return narrowed
 }
 

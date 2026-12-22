@@ -608,7 +608,7 @@ func TestDetect_StopsCleanlyOnMidRunTransportFailure(t *testing.T) {
 
 	// Proxy TCP connections: forward the first connection (fingerprint probe), then
 	// close subsequent connections immediately to simulate a target dropping SSH traffic.
-	targetAddr, err := netendpoint.ToURIAuthority(targetSvc.GetNetworkEndpoint())
+	targetAddr, err := netendpoint.ToURIAuthority(netendpoint.FromProto(targetSvc.GetNetworkEndpoint()))
 	if err != nil {
 		t.Fatalf("ToURIAuthority() failed: %v", err)
 	}

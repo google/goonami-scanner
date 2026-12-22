@@ -17,23 +17,21 @@
 package report
 
 import (
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
-func testEndpoint(host string, port uint32) *npb.NetworkEndpoint {
-	return npb.NetworkEndpoint_builder{
-		Type:     npb.NetworkEndpoint_HOSTNAME_PORT,
-		Hostname: npb.Hostname_builder{Name: host}.Build(),
-		Port:     npb.Port_builder{PortNumber: port}.Build(),
-	}.Build()
+func testEndpoint(host string, port uint32) *netendpoint.Endpoint {
+	return netendpoint.New(netendpoint.Options{
+		Type:     netendpoint.EndpointTypeHostnamePort,
+		Hostname: host,
+		Port:     port,
+	})
 }
 
 func testService(host string, port uint32, name string) *netservice.NetworkService {
-	return netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: testEndpoint(host, port),
-		ServiceName:     name,
-	}.Build())
+	return netservice.New(netservice.Options{
+		Endpoint:    testEndpoint(host, port),
+		ServiceName: name,
+	})
 }

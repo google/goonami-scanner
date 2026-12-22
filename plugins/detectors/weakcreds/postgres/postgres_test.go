@@ -67,7 +67,7 @@ func makePostgresService(t *testing.T, addr string, protocol npb.TransportProtoc
 		t.Fatalf("netendpoint.WithPort() failed: %v", err)
 	}
 	return nspb.NetworkService_builder{
-		NetworkEndpoint:   ep,
+		NetworkEndpoint:   ep.Proto(),
 		ServiceName:       "postgresql",
 		TransportProtocol: protocol,
 	}.Build()

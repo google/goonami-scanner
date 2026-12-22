@@ -86,7 +86,7 @@ func TestScanResultsRoundTrip(t *testing.T) {
 	svc := testService("example.com", 8080, "http")
 	vuln := finding.NewVulnerability(finding.VulnerabilityOptions{Title: "Exposed Admin"}).Proto()
 	targetInfo := rpb.TargetInfo_builder{
-		NetworkEndpoints: []*npb.NetworkEndpoint{ep},
+		NetworkEndpoints: []*npb.NetworkEndpoint{ep.Proto()},
 	}.Build()
 
 	detVerified := DetectionFromProto(dpb.DetectionReport_builder{

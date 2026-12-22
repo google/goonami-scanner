@@ -20,7 +20,6 @@ package httpscan
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
 
@@ -34,8 +33,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	hcpb "github.com/google/goonami-scanner/plugins/portscan/httpscan/httpscan_portscan_config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const (
@@ -112,7 +109,7 @@ func (m *Module) Scan(ctx context.Context, target string) (*report.PortScan, err
 				return nil
 			}
 
-			scanReport.AddService(netservice.FromProto(service))
+			scanReport.AddService(service)
 			return nil
 		})
 	}
@@ -124,38 +121,22 @@ func (m *Module) Scan(ctx context.Context, target string) (*report.PortScan, err
 	return scanReport, nil
 }
 
-func (m *Module) scanPortWorker(ctx context.Context, endpoint *npb.NetworkEndpoint, port uint32) (*nspb.NetworkService, error) {
+func (m *Module) scanPortWorker(ctx context.Context, endpoint *netendpoint.Endpoint, port uint32) (*netservice.NetworkService, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 
-	service := &nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Type:      endpoint.GetType(),
-			IpAddress: endpoint.GetIpAddress(),
-			Hostname:  endpoint.GetHostname(),
-			Port: npb.Port_builder{
-				PortNumber: port,
-			}.Build(),
-		}.Build(),
+	portEndpoint, err := netendpoint.WithPort(endpoint, port)
+	if err != nil {
+		return nil, err
 	}
 
-	switch endpoint.GetType() {
-	case npb.NetworkEndpoint_IP:
-		service.NetworkEndpoint.SetType(npb.NetworkEndpoint_IP_PORT)
-	case npb.NetworkEndpoint_HOSTNAME:
-		service.NetworkEndpoint.SetType(npb.NetworkEndpoint_HOSTNAME_PORT)
-	case npb.NetworkEndpoint_IP_HOSTNAME:
-		service.NetworkEndpoint.SetType(npb.NetworkEndpoint_IP_HOSTNAME_PORT)
-	default:
-		return nil, fmt.Errorf("invalid network endpoint type: %s", endpoint.GetType().String())
-	}
-
-	return m.scanPort(ctx, service)
+	return m.scanPort(ctx, portEndpoint)
 }
 
-func (m *Module) scanPort(ctx context.Context, service *nspb.NetworkService_builder) (*nspb.NetworkService, error) {
-	webroot, err := netservice.FromProto(service.Build()).BuildWebRoot()
+func (m *Module) scanPort(ctx context.Context, endpoint *netendpoint.Endpoint) (*netservice.NetworkService, error) {
+	service := netservice.New(netservice.Options{Endpoint: endpoint})
+	webroot, err := service.BuildWebRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -168,17 +149,17 @@ func (m *Module) scanPort(ctx context.Context, service *nspb.NetworkService_buil
 	// If the request failed, the port is likely closed
 	resp, err := goohttp.SharedClient(m.coreConfig).Do(req)
 	if err != nil {
-		log.DebugContextf(ctx, log.DebugLevelService, "port:%d error decision:closed: %v", service.NetworkEndpoint.GetPort().GetPortNumber(), err)
+		log.DebugContextf(ctx, log.DebugLevelService, "port:%d error decision:closed: %v", endpoint.Port(), err)
 		return nil, nil
 	}
 	defer resp.Body.Close()
 
 	if slices.Contains(m.config.GetInvalidExitCodes(), int32(resp.StatusCode)) {
-		log.DebugContextf(ctx, log.DebugLevelService, "port:%d status:%d decision:closed", service.NetworkEndpoint.GetPort().GetPortNumber(), resp.StatusCode)
+		log.DebugContextf(ctx, log.DebugLevelService, "port:%d status:%d decision:closed", endpoint.Port(), resp.StatusCode)
 		return nil, nil
 	}
 
-	log.DebugContextf(ctx, log.DebugLevelService, "port:%d status:%d decision:open", service.NetworkEndpoint.GetPort().GetPortNumber(), resp.StatusCode)
-	service.SupportedHttpMethods = []string{"GET"}
-	return service.Build(), nil
+	log.DebugContextf(ctx, log.DebugLevelService, "port:%d status:%d decision:open", endpoint.Port(), resp.StatusCode)
+	service.AddSupportedHTTPMethod("GET")
+	return service, nil
 }

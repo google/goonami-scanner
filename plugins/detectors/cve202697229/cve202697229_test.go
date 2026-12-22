@@ -929,12 +929,13 @@ func TestDetect_ServiceFilteringAndRootSelection(t *testing.T) {
 			if !tc.nilService {
 				svc = newWebServiceForServer(t, srv, tc.serviceName, tc.httpMethods, tc.sslVersions, tc.appRoot)
 				if tc.duplicateHostnameAndIP {
-					ep := svc.Proto().GetNetworkEndpoint()
-					ep.SetType(npb.NetworkEndpoint_IP_HOSTNAME_PORT)
-					ep.SetHostname(npb.Hostname_builder{
-						Name: ep.GetIpAddress().GetAddress(),
-					}.Build())
-					svc.SetEndpoint(ep)
+					baseEp := svc.Endpoint()
+					svc.SetEndpoint(netendpoint.New(netendpoint.Options{
+						IPAddress:     baseEp.IPAddress(),
+						AddressFamily: baseEp.AddressFamily(),
+						Hostname:      baseEp.IPAddress(),
+						Port:          baseEp.Port(),
+					}))
 				}
 			}
 
@@ -1880,10 +1881,13 @@ func TestDetect_IPHostnamePortEarlyStopAndFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, state := newFakeGitLabServer(t, false, tc.opts)
 			svc := newWebServiceForServer(t, srv, "http", []string{"GET", "POST"}, nil, "")
-			ep := svc.Proto().GetNetworkEndpoint()
-			ep.SetType(npb.NetworkEndpoint_IP_HOSTNAME_PORT)
-			ep.SetHostname(npb.Hostname_builder{Name: "localhost"}.Build())
-			svc.SetEndpoint(ep)
+			baseEp := svc.Endpoint()
+			svc.SetEndpoint(netendpoint.New(netendpoint.Options{
+				IPAddress:     baseEp.IPAddress(),
+				AddressFamily: baseEp.AddressFamily(),
+				Hostname:      "localhost",
+				Port:          baseEp.Port(),
+			}))
 
 			det, err := New(t.Context(), config.Default())
 			if err != nil {

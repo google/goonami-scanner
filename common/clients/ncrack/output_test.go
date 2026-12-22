@@ -22,12 +22,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/net/netendpoint"
-	"google.golang.org/protobuf/testing/protocmp"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
-func mustEndpointWithPort(t *testing.T, addr string, port uint32) *npb.NetworkEndpoint {
+func mustEndpointWithPort(t *testing.T, addr string, port uint32) *netendpoint.Endpoint {
 	t.Helper()
 	ep, err := netendpoint.WithPort(netendpoint.FromString(addr), port)
 	if err != nil {
@@ -155,7 +152,7 @@ func TestParseNormalOutput(t *testing.T) {
 			if tc.wantErr != nil {
 				return
 			}
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("ParseNormalOutput() returned unexpected diff (-want +got):\n%s", diff)
 			}
 		})

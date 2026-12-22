@@ -1880,7 +1880,7 @@ func newService(host string, port int, serviceName string, httpMethods []string,
 		ep = withPort
 	}
 	return netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint:      ep,
+		NetworkEndpoint:      ep.Proto(),
 		TransportProtocol:    npb.TransportProtocol_TCP,
 		ServiceName:          serviceName,
 		SupportedHttpMethods: httpMethods,

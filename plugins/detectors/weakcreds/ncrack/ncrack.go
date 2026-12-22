@@ -30,10 +30,9 @@ import (
 	"github.com/google/goonami-scanner/common/credentialstore"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/module"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
 const (
@@ -380,7 +379,7 @@ func (h *Handler) TestCredentials(ctx context.Context, service *netservice.Netwo
 	}
 
 	out, err := h.client.Run(ctx, &ncrackclient.Request{
-		Endpoints:                 []*npb.NetworkEndpoint{service.Endpoint()},
+		Endpoints:                 []*netendpoint.Endpoint{service.Endpoint()},
 		TargetService:             h.spec.TargetService,
 		Usernames:                 usernames,
 		Passwords:                 passwords,

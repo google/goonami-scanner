@@ -28,12 +28,10 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/testing/protocmp"
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	nccpb "github.com/google/goonami-scanner/common/clients/ncrack/ncrack_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
 const testdataDir = "testdata"
@@ -57,7 +55,7 @@ func loadNcrackConfig(t *testing.T, configFile string) *nccpb.NcrackClientConfig
 	return cfg
 }
 
-func mustEndpointPort(t *testing.T, host string, port uint32) *npb.NetworkEndpoint {
+func mustEndpointPort(t *testing.T, host string, port uint32) *netendpoint.Endpoint {
 	t.Helper()
 	ep, err := netendpoint.WithPort(netendpoint.FromString(host), port)
 	if err != nil {
@@ -152,7 +150,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_ipv4_target_and_ssh_service_returns_correct_args",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 				Usernames:     []string{"root", "admin"},
 				Passwords:     []string{"toor", "password"},
@@ -170,7 +168,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_ipv6_target_and_ssh_service_returns_correct_args",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("2001:4860:4860::8844")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("2001:4860:4860::8844")},
 				TargetService: "ssh",
 				Usernames:     []string{"root", "admin"},
 				Passwords:     []string{"toor", "password"},
@@ -189,7 +187,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_multiple_targets_and_ssh_service_returns_correct_args",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints: []*npb.NetworkEndpoint{
+				Endpoints: []*netendpoint.Endpoint{
 					netendpoint.FromString("1.1.1.1"),
 					netendpoint.FromString("1.1.1.2"),
 				},
@@ -211,7 +209,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_path_and_ssl_enabled_returns_correct_args",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "wordpress",
 				SSL:           true,
 				Path:          "/blog/wp-login.php",
@@ -231,7 +229,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_db_provided_returns_correct_args",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "mongodb",
 				DB:            "sales",
 				Usernames:     []string{"root", "admin"},
@@ -250,7 +248,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_domain_provided_returns_correct_args",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "winrm",
 				Domain:        "ActiveDirectory",
 				Usernames:     []string{"root", "admin"},
@@ -269,7 +267,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_pairwise_and_quit_after_first_found_enabled_returns_correct_args",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints:                 []*npb.NetworkEndpoint{mustEndpointPort(t, "1.1.1.1", 2222)},
+				Endpoints:                 []*netendpoint.Endpoint{mustEndpointPort(t, "1.1.1.1", 2222)},
 				TargetService:             "ssh",
 				Usernames:                 []string{"root", "root"},
 				Passwords:                 []string{"toor", "password"},
@@ -291,7 +289,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_normal_timing_and_max_time_configured_returns_correct_args",
 			configFile: "max_time.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 				Usernames:     []string{"root"},
 				Passwords:     []string{"toor"},
@@ -313,7 +311,7 @@ func TestCommandLine(t *testing.T) {
 				MaxRequestsPerSecond: proto.Int32(25),
 			}.Build(),
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 				Usernames:     []string{"root"},
 				Passwords:     []string{"toor"},
@@ -335,7 +333,7 @@ func TestCommandLine(t *testing.T) {
 				MaxRequestsPerSecond: proto.Int32(2000),
 			}.Build(),
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 				Usernames:     []string{"root"},
 				Passwords:     []string{"toor"},
@@ -357,7 +355,7 @@ func TestCommandLine(t *testing.T) {
 				MaxRequestsPerSecond: proto.Int32(0),
 			}.Build(),
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 				Usernames:     []string{"root"},
 				Passwords:     []string{"toor"},
@@ -378,7 +376,7 @@ func TestCommandLine(t *testing.T) {
 				MaxRequestsPerSecond: proto.Int32(0),
 			}.Build(),
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 				Usernames:     []string{"root"},
 				Passwords:     []string{"toor"},
@@ -396,7 +394,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_timing_template_is_insane_returns_t5",
 			configFile: "insane.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 				Usernames:     []string{"root"},
 				Passwords:     []string{"toor"},
@@ -414,7 +412,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_timing_template_is_unspecified_defaults_to_t3",
 			configFile: "invalid_timing.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 				Usernames:     []string{"root"},
 				Passwords:     []string{"toor"},
@@ -442,7 +440,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_target_service_is_empty_returns_invalid_service_error",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints: []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints: []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				Usernames: []string{"root"},
 				Passwords: []string{"toor"},
 			},
@@ -452,7 +450,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_credentials_are_missing_returns_missing_credentials_error",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{netendpoint.FromString("1.1.1.1")},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.FromString("1.1.1.1")},
 				TargetService: "ssh",
 			},
 			wantErr: ErrMissingCredentials,
@@ -461,7 +459,7 @@ func TestCommandLine(t *testing.T) {
 			name:       "when_endpoint_is_invalid_returns_endpoint_missing_address_error",
 			configFile: "default.textproto",
 			req: &Request{
-				Endpoints:     []*npb.NetworkEndpoint{{}},
+				Endpoints:     []*netendpoint.Endpoint{netendpoint.New(netendpoint.Options{})},
 				TargetService: "ssh",
 				Usernames:     []string{"root"},
 				Passwords:     []string{"toor"},
@@ -498,7 +496,7 @@ func TestCommandLine(t *testing.T) {
 
 func TestRun(t *testing.T) {
 	defaultReq := &Request{
-		Endpoints:     []*npb.NetworkEndpoint{mustEndpointPort(t, "127.0.0.1", 22)},
+		Endpoints:     []*netendpoint.Endpoint{mustEndpointPort(t, "127.0.0.1", 22)},
 		TargetService: "ssh",
 		Usernames:     []string{"root"},
 		Passwords:     []string{"toor"},
@@ -582,7 +580,7 @@ func TestRun(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run() returned an unexpected error: %v", err)
 			}
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("Run() returned unexpected diff (-want +got):\n%s", diff)
 			}
 		})

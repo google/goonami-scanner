@@ -17,6 +17,7 @@
 package netendpoint
 
 import (
+	"fmt"
 	"github.com/google/goonami-scanner/core/net/iputils"
 	"google.golang.org/protobuf/proto"
 
@@ -298,6 +299,17 @@ func FromProto(p *npb.NetworkEndpoint) *Endpoint {
 	return &Endpoint{proto: proto.CloneOf(p)}
 }
 
+// Protos converts non-nil Endpoints into cloned Tsunami NetworkEndpoint protos.
+func Protos(endpoints []*Endpoint) []*npb.NetworkEndpoint {
+	var protos []*npb.NetworkEndpoint
+	for _, ep := range endpoints {
+		if ep != nil {
+			protos = append(protos, ep.Proto())
+		}
+	}
+	return protos
+}
+
 // Clone returns a deep copy of the Endpoint, or nil if the receiver is nil.
 func (e *Endpoint) Clone() *Endpoint {
 	if e == nil || e.proto == nil {
@@ -374,20 +386,35 @@ func (e *Endpoint) Port() uint32 {
 	return e.proto.GetPort().GetPortNumber()
 }
 
-func (e *Endpoint) rawProto() *npb.NetworkEndpoint {
-	if e == nil {
-		return nil
+// Equal reports whether e and other have equal underlying NetworkEndpoint protos.
+func (e *Endpoint) Equal(other *Endpoint) bool {
+	if e == nil || other == nil {
+		return e == other
 	}
-	return e.proto
+	return proto.Equal(e.proto, other.proto)
 }
 
 // WithPort returns a new Endpoint with the specified port number, preserving host/IP fields.
 func (e *Endpoint) WithPort(port uint32) (*Endpoint, error) {
-	ep, err := WithPort(e.rawProto(), port)
-	if err != nil {
-		return nil, err
+	var portType EndpointType
+	switch e.Type() {
+	case EndpointTypeIP:
+		portType = EndpointTypeIPPort
+	case EndpointTypeHostname:
+		portType = EndpointTypeHostnamePort
+	case EndpointTypeIPHostname:
+		portType = EndpointTypeIPHostnamePort
+	default:
+		return nil, fmt.Errorf("%w: %s", ErrInvalidEndpointType, e.Type())
 	}
-	return FromProto(ep), nil
+	return New(Options{
+		IPAddress:     e.IPAddress(),
+		AddressFamily: e.AddressFamily(),
+		Hostname:      e.Hostname(),
+		Port:          port,
+		HasPort:       true,
+		Type:          portType,
+	}), nil
 }
 
 // WithHostnameOnly returns a copy of the endpoint stripped of its IP address, or nil if unset.
@@ -427,15 +454,57 @@ func (e *Endpoint) WithIPOnly() *Endpoint {
 
 // Host returns the canonical host string for the endpoint.
 func (e *Endpoint) Host() (string, error) {
-	return ToHost(e.rawProto())
+	ip := e.IPAddress()
+	hostname := e.Hostname()
+
+	switch {
+	case ip != "" && hostname != "":
+		return fmt.Sprintf("%s_%s", ip, hostname), nil
+	case ip != "":
+		return ip, nil
+	case hostname != "":
+		return hostname, nil
+	default:
+		return "", ErrEndpointMissingAddress
+	}
 }
 
 // URIAuthority returns the primary URI authority for the endpoint.
 func (e *Endpoint) URIAuthority() (string, error) {
-	return ToURIAuthority(e.rawProto())
+	authorities, err := e.URIAuthorities()
+	if err != nil {
+		return "", err
+	}
+	return authorities[0], nil
 }
 
 // URIAuthorities returns all URI authorities for the endpoint, ordered hostname-first.
 func (e *Endpoint) URIAuthorities() ([]string, error) {
-	return ToURIAuthorities(e.rawProto())
+	var authorities []string
+
+	if hostname := e.Hostname(); hostname != "" {
+		if e.HasPort() {
+			authorities = append(authorities, fmt.Sprintf("%s:%d", hostname, e.Port()))
+		} else {
+			authorities = append(authorities, hostname)
+		}
+	}
+
+	if address := e.IPAddress(); address != "" {
+		if e.IsIPv6() {
+			address = fmt.Sprintf("[%s]", address)
+		}
+
+		if e.HasPort() {
+			authorities = append(authorities, fmt.Sprintf("%s:%d", address, e.Port()))
+		} else {
+			authorities = append(authorities, address)
+		}
+	}
+
+	if len(authorities) == 0 {
+		return nil, ErrEndpointMissingAddress
+	}
+
+	return authorities, nil
 }

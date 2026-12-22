@@ -22,53 +22,35 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/net/iputils"
-	"google.golang.org/protobuf/testing/protocmp"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
 func TestNewFromString(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
-		want  *npb.NetworkEndpoint
+		want  *Endpoint
 	}{
 		{
 			name:  "when_input_is_not_an_ip_returns_hostname",
 			input: "example.com",
-			want: npb.NetworkEndpoint_builder{
-				Type:     npb.NetworkEndpoint_HOSTNAME,
-				Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-			}.Build(),
+			want:  New(Options{Type: EndpointTypeHostname, Hostname: "example.com"}),
 		},
 		{
 			name:  "when_input_is_ipv4_returns_ip_ipv4",
 			input: "127.0.0.1",
-			want: npb.NetworkEndpoint_builder{
-				Type: npb.NetworkEndpoint_IP,
-				IpAddress: npb.IpAddress_builder{
-					Address:       "127.0.0.1",
-					AddressFamily: npb.AddressFamily_IPV4,
-				}.Build(),
-			}.Build(),
+			want:  New(Options{Type: EndpointTypeIP, IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4}),
 		},
 		{
 			name:  "when_input_is_ipv6_returns_ip_ipv6",
 			input: "::1",
-			want: npb.NetworkEndpoint_builder{
-				Type: npb.NetworkEndpoint_IP,
-				IpAddress: npb.IpAddress_builder{
-					Address:       "::1",
-					AddressFamily: npb.AddressFamily_IPV6,
-				}.Build(),
-			}.Build(),
+			want:  New(Options{Type: EndpointTypeIP, IPAddress: "::1", AddressFamily: AddressFamilyIPv6}),
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := FromString(tc.input)
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("NewFromString(%q) returned diff (-want +got):\n%s", tc.input, diff)
 			}
 		})
@@ -79,28 +61,28 @@ func TestFromTarget(t *testing.T) {
 	tests := []struct {
 		name    string
 		target  string
-		want    []*npb.NetworkEndpoint
+		want    []*Endpoint
 		wantErr error
 	}{
 		{
 			name:   "when_target_is_ipv4_returns_single_ip_endpoint",
 			target: "127.0.0.1",
-			want:   []*npb.NetworkEndpoint{FromString("127.0.0.1")},
+			want:   []*Endpoint{FromString("127.0.0.1")},
 		},
 		{
 			name:   "when_target_is_ipv6_returns_single_ipv6_endpoint",
 			target: "::1",
-			want:   []*npb.NetworkEndpoint{FromString("::1")},
+			want:   []*Endpoint{FromString("::1")},
 		},
 		{
 			name:   "when_target_is_hostname_returns_single_hostname_endpoint",
 			target: "example.com",
-			want:   []*npb.NetworkEndpoint{FromString("example.com")},
+			want:   []*Endpoint{FromString("example.com")},
 		},
 		{
 			name:   "when_target_is_ipv4_cidr_expands_endpoints",
 			target: "192.168.1.0/30",
-			want: []*npb.NetworkEndpoint{
+			want: []*Endpoint{
 				FromString("192.168.1.0"),
 				FromString("192.168.1.1"),
 				FromString("192.168.1.2"),
@@ -110,7 +92,7 @@ func TestFromTarget(t *testing.T) {
 		{
 			name:   "when_target_is_ipv6_cidr_expands_endpoints",
 			target: "2001:db8::/126",
-			want: []*npb.NetworkEndpoint{
+			want: []*Endpoint{
 				FromString("2001:db8::"),
 				FromString("2001:db8::1"),
 				FromString("2001:db8::2"),
@@ -120,12 +102,12 @@ func TestFromTarget(t *testing.T) {
 		{
 			name:   "when_target_is_single_host_ipv4_cidr_returns_single_endpoint",
 			target: "192.168.1.1/32",
-			want:   []*npb.NetworkEndpoint{FromString("192.168.1.1")},
+			want:   []*Endpoint{FromString("192.168.1.1")},
 		},
 		{
 			name:   "when_target_is_single_host_ipv6_cidr_returns_single_endpoint",
 			target: "2001:db8::1/128",
-			want:   []*npb.NetworkEndpoint{FromString("2001:db8::1")},
+			want:   []*Endpoint{FromString("2001:db8::1")},
 		},
 		{
 			name:    "when_target_is_empty_returns_error",
@@ -158,7 +140,7 @@ func TestFromTarget(t *testing.T) {
 			if tc.wantErr != nil {
 				return
 			}
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("FromTarget(%q) diff (-want +got):\n%s", tc.target, diff)
 			}
 		})
@@ -168,61 +150,40 @@ func TestFromTarget(t *testing.T) {
 func TestWithPort(t *testing.T) {
 	tests := []struct {
 		name     string
-		endpoint *npb.NetworkEndpoint
+		endpoint *Endpoint
 		port     uint32
-		want     *npb.NetworkEndpoint
+		want     *Endpoint
 		wantErr  error
 	}{
 		{
 			name:     "when_endpoint_is_ip_promotes_to_ip_port",
 			endpoint: FromString("127.0.0.1"),
 			port:     80,
-			want: npb.NetworkEndpoint_builder{
-				Type:      npb.NetworkEndpoint_IP_PORT,
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Port:      npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
+			want:     New(Options{Type: EndpointTypeIPPort, IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Port: 80}),
 		},
 		{
 			name:     "when_endpoint_is_hostname_promotes_to_hostname_port",
 			endpoint: FromString("example.com"),
 			port:     8080,
-			want: npb.NetworkEndpoint_builder{
-				Type:     npb.NetworkEndpoint_HOSTNAME_PORT,
-				Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-				Port:     npb.Port_builder{PortNumber: 8080}.Build(),
-			}.Build(),
+			want:     New(Options{Type: EndpointTypeHostnamePort, Hostname: "example.com", Port: 8080}),
 		},
 		{
-			name: "when_endpoint_is_ip_hostname_promotes_to_ip_hostname_port",
-			endpoint: npb.NetworkEndpoint_builder{
-				Type:      npb.NetworkEndpoint_IP_HOSTNAME,
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Hostname:  npb.Hostname_builder{Name: "example.com"}.Build(),
-			}.Build(),
-			port: 443,
-			want: npb.NetworkEndpoint_builder{
-				Type:      npb.NetworkEndpoint_IP_HOSTNAME_PORT,
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Hostname:  npb.Hostname_builder{Name: "example.com"}.Build(),
-				Port:      npb.Port_builder{PortNumber: 443}.Build(),
-			}.Build(),
+			name:     "when_endpoint_is_ip_hostname_promotes_to_ip_hostname_port",
+			endpoint: New(Options{Type: EndpointTypeIPHostname, IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Hostname: "example.com"}),
+			port:     443,
+			want:     New(Options{Type: EndpointTypeIPHostnamePort, IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Hostname: "example.com", Port: 443}),
 		},
 		{
 			name:     "when_endpoint_type_is_unspecified_returns_error",
-			endpoint: &npb.NetworkEndpoint{},
+			endpoint: New(Options{}),
 			port:     80,
 			wantErr:  ErrInvalidEndpointType,
 		},
 		{
-			name: "when_endpoint_already_has_port_type_returns_error",
-			endpoint: npb.NetworkEndpoint_builder{
-				Type:      npb.NetworkEndpoint_IP_PORT,
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Port:      npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
-			port:    443,
-			wantErr: ErrInvalidEndpointType,
+			name:     "when_endpoint_already_has_port_type_returns_error",
+			endpoint: New(Options{Type: EndpointTypeIPPort, IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Port: 80}),
+			port:     443,
+			wantErr:  ErrInvalidEndpointType,
 		},
 		{
 			name:    "when_endpoint_is_nil_returns_error",
@@ -240,7 +201,7 @@ func TestWithPort(t *testing.T) {
 			if tc.wantErr != nil {
 				return
 			}
-			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("WithPort(%v, %d) diff (-want +got):\n%s", tc.endpoint, tc.port, diff)
 			}
 		})
@@ -250,93 +211,62 @@ func TestWithPort(t *testing.T) {
 func TestToURIAuthority(t *testing.T) {
 	tests := []struct {
 		name    string
-		input   *npb.NetworkEndpoint
+		input   *Endpoint
 		want    string
 		wantErr error
 	}{
 		{
-			name: "when_ipv4_ip_only_returns_ip",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-			}.Build(),
+			name:    "when_ipv4_ip_only_returns_ip",
+			input:   New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4}),
 			want:    "127.0.0.1",
 			wantErr: nil,
 		},
 		{
-			name: "when_ipv6_ip_only_returns_bracketed_ip",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "3ffe::1", AddressFamily: npb.AddressFamily_IPV6}.Build(),
-			}.Build(),
+			name:    "when_ipv6_ip_only_returns_bracketed_ip",
+			input:   New(Options{IPAddress: "3ffe::1", AddressFamily: AddressFamilyIPv6}),
 			want:    "[3ffe::1]",
 			wantErr: nil,
 		},
 		{
-			name: "when_ipv4_ip_and_port_returns_ip_port",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Port:      npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
+			name:    "when_ipv4_ip_and_port_returns_ip_port",
+			input:   New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Port: 80}),
 			want:    "127.0.0.1:80",
 			wantErr: nil,
 		},
 		{
-			name: "when_ipv6_ip_and_port_returns_bracketed_ip_port",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "3ffe::1", AddressFamily: npb.AddressFamily_IPV6}.Build(),
-				Port:      npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
+			name:    "when_ipv6_ip_and_port_returns_bracketed_ip_port",
+			input:   New(Options{IPAddress: "3ffe::1", AddressFamily: AddressFamilyIPv6, Port: 80}),
 			want:    "[3ffe::1]:80",
 			wantErr: nil,
 		},
 		{
-			name: "when_hostname_only_returns_hostname",
-			input: npb.NetworkEndpoint_builder{
-				Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-			}.Build(),
+			name:    "when_hostname_only_returns_hostname",
+			input:   New(Options{Hostname: "example.com"}),
 			want:    "example.com",
 			wantErr: nil,
 		},
 		{
-			name: "when_hostname_and_port_returns_hostname_port",
-			input: npb.NetworkEndpoint_builder{
-				Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-				Port:     npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
+			name:    "when_hostname_and_port_returns_hostname_port",
+			input:   New(Options{Hostname: "example.com", Port: 80}),
 			want:    "example.com:80",
 			wantErr: nil,
 		},
 		{
-			name: "when_ip_and_hostname_returns_prioritized_hostname",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Hostname:  npb.Hostname_builder{Name: "host.com"}.Build(),
-			}.Build(),
+			name:    "when_ip_and_hostname_returns_prioritized_hostname",
+			input:   New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Hostname: "host.com"}),
 			want:    "host.com",
 			wantErr: nil,
 		},
 		{
-			name: "when_ip_hostname_and_port_returns_prioritized_hostname_port",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Hostname:  npb.Hostname_builder{Name: "example.com"}.Build(),
-				Port:      npb.Port_builder{PortNumber: 443}.Build(),
-			}.Build(),
+			name:    "when_ip_hostname_and_port_returns_prioritized_hostname_port",
+			input:   New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Hostname: "example.com", Port: 443}),
 			want:    "example.com:443",
 			wantErr: nil,
 		},
 		{
-			name: "when_hostname_empty_and_ip_present_returns_ip",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{
-					Address:       "127.0.0.1",
-					AddressFamily: npb.AddressFamily_IPV4,
-				}.Build(),
-				Hostname: &npb.Hostname{},
-				Port: npb.Port_builder{
-					PortNumber: 443,
-				}.Build(),
-			}.Build(),
-			want: "127.0.0.1:443",
+			name:  "when_hostname_empty_and_ip_present_returns_ip",
+			input: New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Port: 443}),
+			want:  "127.0.0.1:443",
 		},
 		{
 			name:    "when_nil_endpoint_returns_error",
@@ -344,7 +274,7 @@ func TestToURIAuthority(t *testing.T) {
 		},
 		{
 			name:    "when_no_ip_and_no_hostname_returns_error",
-			input:   npb.NetworkEndpoint_builder{}.Build(),
+			input:   New(Options{}),
 			wantErr: ErrEndpointMissingAddress,
 		},
 		{
@@ -373,101 +303,68 @@ func TestToURIAuthority(t *testing.T) {
 func TestToURIAuthorities(t *testing.T) {
 	tests := []struct {
 		name    string
-		input   *npb.NetworkEndpoint
+		input   *Endpoint
 		want    []string
 		wantErr error
 	}{
 		{
-			name: "when_ipv4_ip_only_returns_ip",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-			}.Build(),
+			name:    "when_ipv4_ip_only_returns_ip",
+			input:   New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4}),
 			want:    []string{"127.0.0.1"},
 			wantErr: nil,
 		},
 		{
-			name: "when_ipv6_ip_only_returns_bracketed_ip",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "3ffe::1", AddressFamily: npb.AddressFamily_IPV6}.Build(),
-			}.Build(),
+			name:    "when_ipv6_ip_only_returns_bracketed_ip",
+			input:   New(Options{IPAddress: "3ffe::1", AddressFamily: AddressFamilyIPv6}),
 			want:    []string{"[3ffe::1]"},
 			wantErr: nil,
 		},
 		{
-			name: "when_ipv4_ip_and_port_returns_ip_port",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Port:      npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
+			name:    "when_ipv4_ip_and_port_returns_ip_port",
+			input:   New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Port: 80}),
 			want:    []string{"127.0.0.1:80"},
 			wantErr: nil,
 		},
 		{
-			name: "when_ipv6_ip_and_port_returns_bracketed_ip_port",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "3ffe::1", AddressFamily: npb.AddressFamily_IPV6}.Build(),
-				Port:      npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
+			name:    "when_ipv6_ip_and_port_returns_bracketed_ip_port",
+			input:   New(Options{IPAddress: "3ffe::1", AddressFamily: AddressFamilyIPv6, Port: 80}),
 			want:    []string{"[3ffe::1]:80"},
 			wantErr: nil,
 		},
 		{
-			name: "when_hostname_only_returns_hostname",
-			input: npb.NetworkEndpoint_builder{
-				Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-			}.Build(),
+			name:    "when_hostname_only_returns_hostname",
+			input:   New(Options{Hostname: "example.com"}),
 			want:    []string{"example.com"},
 			wantErr: nil,
 		},
 		{
-			name: "when_hostname_and_port_returns_hostname_port",
-			input: npb.NetworkEndpoint_builder{
-				Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-				Port:     npb.Port_builder{PortNumber: 80}.Build(),
-			}.Build(),
+			name:    "when_hostname_and_port_returns_hostname_port",
+			input:   New(Options{Hostname: "example.com", Port: 80}),
 			want:    []string{"example.com:80"},
 			wantErr: nil,
 		},
 		{
-			name: "when_ip_and_hostname_returns_both",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Hostname:  npb.Hostname_builder{Name: "host.com"}.Build(),
-			}.Build(),
+			name:    "when_ip_and_hostname_returns_both",
+			input:   New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Hostname: "host.com"}),
 			want:    []string{"host.com", "127.0.0.1"},
 			wantErr: nil,
 		},
 		{
-			name: "when_ip_hostname_and_port_returns_both_with_port",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-				Hostname:  npb.Hostname_builder{Name: "example.com"}.Build(),
-				Port:      npb.Port_builder{PortNumber: 443}.Build(),
-			}.Build(),
+			name:    "when_ip_hostname_and_port_returns_both_with_port",
+			input:   New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4, Hostname: "example.com", Port: 443}),
 			want:    []string{"example.com:443", "127.0.0.1:443"},
 			wantErr: nil,
 		},
 		{
-			name: "when_hostname_empty_and_ip_present_skips_empty_hostname",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{
-					Address:       "127.0.0.1",
-					AddressFamily: npb.AddressFamily_IPV4,
-				}.Build(),
-				Hostname: &npb.Hostname{},
-			}.Build(),
+			name:  "when_hostname_empty_and_ip_present_skips_empty_hostname",
+			input: New(Options{IPAddress: "127.0.0.1", AddressFamily: AddressFamilyIPv4}),
 			want: []string{
 				"127.0.0.1",
 			},
 		},
 		{
-			name: "when_ip_empty_and_hostname_present_skips_empty_ip",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: &npb.IpAddress{},
-				Hostname: npb.Hostname_builder{
-					Name: "example.com",
-				}.Build(),
-			}.Build(),
+			name:  "when_ip_empty_and_hostname_present_skips_empty_ip",
+			input: New(Options{Hostname: "example.com"}),
 			want: []string{
 				"example.com",
 			},
@@ -478,7 +375,7 @@ func TestToURIAuthorities(t *testing.T) {
 		},
 		{
 			name:    "when_no_ip_and_no_hostname_returns_error",
-			input:   npb.NetworkEndpoint_builder{}.Build(),
+			input:   New(Options{}),
 			wantErr: ErrEndpointMissingAddress,
 		},
 		{
@@ -487,16 +384,8 @@ func TestToURIAuthorities(t *testing.T) {
 			wantErr: ErrEndpointMissingAddress,
 		},
 		{
-			name: "when_both_submessages_have_empty_strings_returns_error",
-			input: npb.NetworkEndpoint_builder{
-				IpAddress: npb.IpAddress_builder{
-					AddressFamily: npb.AddressFamily_IPV6,
-				}.Build(),
-				Hostname: &npb.Hostname{},
-				Port: npb.Port_builder{
-					PortNumber: 443,
-				}.Build(),
-			}.Build(),
+			name:    "when_both_submessages_have_empty_strings_returns_error",
+			input:   New(Options{AddressFamily: AddressFamilyIPv6, Port: 443}),
 			wantErr: ErrEndpointMissingAddress,
 		},
 	}

@@ -23,9 +23,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
 type headerPair struct {
@@ -139,11 +138,11 @@ func resolveServiceTarget(service *netservice.NetworkService, defaultPort uint32
 	return buildEndpointTarget(service.Hostname(), service.IPAddress(), service.Port(), defaultPort)
 }
 
-func resolveEndpointTarget(ep *npb.NetworkEndpoint, defaultPort uint32) (endpointTarget, bool) {
+func resolveEndpointTarget(ep *netendpoint.Endpoint, defaultPort uint32) (endpointTarget, bool) {
 	if ep == nil {
 		return endpointTarget{}, false
 	}
-	return buildEndpointTarget(ep.GetHostname().GetName(), ep.GetIpAddress().GetAddress(), ep.GetPort().GetPortNumber(), defaultPort)
+	return buildEndpointTarget(ep.Hostname(), ep.IPAddress(), ep.Port(), defaultPort)
 }
 
 func buildEndpointTarget(rawHostname, rawIP string, port, defaultPort uint32) (endpointTarget, bool) {

@@ -622,7 +622,7 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 	if svc.ServiceName() != "" {
 		t.Errorf("(*NetworkService)(nil).ServiceName() = %q, want empty", svc.ServiceName())
 	}
-	if svc.TransportProtocol() != npb.TransportProtocol_TRANSPORT_PROTOCOL_UNSPECIFIED {
+	if svc.TransportProtocol() != netendpoint.TransportProtocolUnspecified {
 		t.Errorf("(*NetworkService)(nil).TransportProtocol() = %v, want UNSPECIFIED", svc.TransportProtocol())
 	}
 	if svc.ApplicationRoot() != "" {
@@ -649,7 +649,7 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 	svc.AddCrawlResults([]*crawl.Result{crawl.New(crawl.Options{})})
 	svc.AddSupportedSSLVersion("TLSv1.3")
 	svc.AddSupportedHTTPMethod("GET")
-	svc.SetEndpoint(npb.NetworkEndpoint_builder{}.Build())
+	svc.SetEndpoint(netendpoint.New(netendpoint.Options{}))
 	svc.SetWebIdentity("app", []string{"1.0"}, "/app")
 	if svc.WasCrawled("/index.html") {
 		t.Errorf("(*NetworkService)(nil).WasCrawled(...) = true, want false")
@@ -661,37 +661,34 @@ func TestNilNetworkServiceHelpers(t *testing.T) {
 }
 
 func TestCloneAndSetEndpoint(t *testing.T) {
-	origEp := npb.NetworkEndpoint_builder{
-		Type:      npb.NetworkEndpoint_IP_PORT,
-		IpAddress: npb.IpAddress_builder{Address: "127.0.0.1", AddressFamily: npb.AddressFamily_IPV4}.Build(),
-		Port:      npb.Port_builder{PortNumber: 8080}.Build(),
-	}.Build()
-	orig := FromProto(nspb.NetworkService_builder{
-		ServiceName:     "http",
-		NetworkEndpoint: origEp,
-	}.Build())
+	origEp := netendpoint.New(netendpoint.Options{
+		IPAddress: "127.0.0.1",
+		Port:      8080,
+	})
+	orig := New(Options{
+		ServiceName: "http",
+		Endpoint:    origEp,
+	})
 
 	cloned := orig.Clone()
-	newEp := npb.NetworkEndpoint_builder{
-		Type:     npb.NetworkEndpoint_HOSTNAME_PORT,
-		Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-		Port:     npb.Port_builder{PortNumber: 8443}.Build(),
-	}.Build()
+	newEp := netendpoint.New(netendpoint.Options{
+		Hostname: "example.com",
+		Port:     8443,
+	})
 	cloned.SetEndpoint(newEp)
-	newEp.GetPort().SetPortNumber(9999)
 
-	if got := orig.Endpoint().GetPort().GetPortNumber(); got != 8080 {
+	if got := orig.Endpoint().Port(); got != 8080 {
 		t.Errorf("orig port = %d, want 8080 (Clone must deep-copy)", got)
 	}
-	if got := cloned.Endpoint().GetPort().GetPortNumber(); got != 8443 {
+	if got := cloned.Endpoint().Port(); got != 8443 {
 		t.Errorf("cloned port = %d, want 8443 (SetEndpoint must clone argument)", got)
 	}
 
-	// Mutating the returned Endpoint copy must not mutate internal proto storage.
-	epCopy := orig.Endpoint()
-	epCopy.GetPort().SetPortNumber(7777)
-	if got := orig.Endpoint().GetPort().GetPortNumber(); got != 8080 {
-		t.Errorf("mutating Endpoint() copy modified internal service endpoint: got port %d, want 8080", got)
+	// Proto() copies must not mutate internal proto storage.
+	epProto := orig.Endpoint().Proto()
+	epProto.GetPort().SetPortNumber(7777)
+	if got := orig.Endpoint().Port(); got != 8080 {
+		t.Errorf("mutating Endpoint().Proto() modified internal service endpoint: got port %d, want 8080", got)
 	}
 }
 
@@ -749,7 +746,7 @@ func TestAccessorsAndMutators(t *testing.T) {
 			if got := svc.ApplicationRoot(); got != tc.wantRoot {
 				t.Errorf("ApplicationRoot() = %q, want %q", got, tc.wantRoot)
 			}
-			if got := svc.TransportProtocol(); got != tc.proto.GetTransportProtocol() {
+			if got := svc.TransportProtocol(); got != netendpoint.TransportProtocolFromProto(tc.proto.GetTransportProtocol()) {
 				t.Errorf("TransportProtocol() = %v, want %v", got, tc.proto.GetTransportProtocol())
 			}
 			if got := svc.Endpoint(); got != nil {
@@ -833,7 +830,7 @@ func TestAccessorsAndMutators(t *testing.T) {
 		t.Errorf("URIAuthorities() = (%v, %v), want [app.example.com:8443 10.0.0.2:8443]", got, err)
 	}
 	wantTI := rpb.TargetInfo_builder{
-		NetworkEndpoints: []*npb.NetworkEndpoint{epSvc.Endpoint()},
+		NetworkEndpoints: []*npb.NetworkEndpoint{epSvc.Endpoint().Proto()},
 	}.Build()
 	if diff := cmp.Diff(wantTI, epSvc.TargetInfo(), protocmp.Transform()); diff != "" {
 		t.Errorf("TargetInfo() mismatch (-want +got):\n%s", diff)
@@ -898,11 +895,10 @@ func TestConcurrentAccess(t *testing.T) {
 							ContentType: crawl.ContentTypeRaw,
 						}),
 					})
-					svc.SetEndpoint(npb.NetworkEndpoint_builder{
-						Type:     npb.NetworkEndpoint_HOSTNAME_PORT,
-						Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-						Port:     npb.Port_builder{PortNumber: 8080}.Build(),
-					}.Build())
+					svc.SetEndpoint(netendpoint.New(netendpoint.Options{
+						Hostname: "example.com",
+						Port:     8080,
+					}))
 					svc.SetWebIdentity("app", []string{"1.0"}, "/app")
 					svc.AddVulnerability(finding.NewVulnerability(finding.VulnerabilityOptions{Title: fmt.Sprintf("v-%d-%d", id, i)}), finding.VulnTypeVerified)
 					continue
@@ -1005,5 +1001,70 @@ func TestAddAndGetVulnerabilities(t *testing.T) {
 				t.Errorf("len(cloned.Vulnerabilities()) = %d, want 2", len(cloned.Vulnerabilities()))
 			}
 		})
+	}
+}
+
+func TestNewNetworkServiceAndAccessors(t *testing.T) {
+	ep := netendpoint.New(netendpoint.Options{
+		IPAddress: "127.0.0.1",
+		Hostname:  "app.example.com",
+		Port:      8443,
+	})
+	svc := New(Options{
+		Endpoint:             ep,
+		TransportProtocol:    netendpoint.TransportProtocolTCP,
+		ServiceName:          "https",
+		SoftwareName:         "Apache httpd",
+		Versions:             []string{"2.4.56"},
+		WebSoftwareName:      "Grafana",
+		WebVersions:          []string{"10.0.0"},
+		ApplicationRoot:      "/grafana",
+		CPEs:                 []string{"cpe:/a:apache:http_server:2.4.56"},
+		SupportedHTTPMethods: []string{"GET", "POST"},
+		SupportedSSLVersions: []string{"TLSv1.3"},
+		CrawlResults: []*crawl.Result{
+			crawl.New(crawl.Options{URL: "https://app.example.com:8443/grafana/", ResponseCode: 200}),
+		},
+	})
+
+	if diff := cmp.Diff(ep, svc.Endpoint()); diff != "" {
+		t.Errorf("Endpoint() mismatch (-want +got):\n%s", diff)
+	}
+	if svc.TransportProtocol() != netendpoint.TransportProtocolTCP {
+		t.Errorf("TransportProtocol() = %v, want TCP", svc.TransportProtocol())
+	}
+	if svc.ServiceName() != "https" || svc.SoftwareName() != "Apache httpd" || svc.WebSoftwareName() != "Grafana" || svc.ApplicationRoot() != "/grafana" {
+		t.Errorf("unexpected scalar accessors: svc=%q sw=%q wsw=%q root=%q", svc.ServiceName(), svc.SoftwareName(), svc.WebSoftwareName(), svc.ApplicationRoot())
+	}
+	if diff := cmp.Diff([]string{"2.4.56"}, svc.Versions()); diff != "" {
+		t.Errorf("Versions() mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"10.0.0"}, svc.WebVersions()); diff != "" {
+		t.Errorf("WebVersions() mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"cpe:/a:apache:http_server:2.4.56"}, svc.CPEs()); diff != "" {
+		t.Errorf("CPEs() mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"GET", "POST"}, svc.SupportedHTTPMethods()); diff != "" {
+		t.Errorf("SupportedHTTPMethods() mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"TLSv1.3"}, svc.SupportedSSLVersions()); diff != "" {
+		t.Errorf("SupportedSSLVersions() mismatch (-want +got):\n%s", diff)
+	}
+	if len(svc.CrawlResults()) != 1 {
+		t.Errorf("len(CrawlResults()) = %d, want 1", len(svc.CrawlResults()))
+	}
+
+	appRootOnlySvc := New(Options{ApplicationRoot: "/app"})
+	if appRootOnlySvc.HasWebSoftware() {
+		t.Errorf("New(Options{ApplicationRoot: %q}).HasWebSoftware() = true, want false", "/app")
+	}
+	if appRootOnlySvc.ApplicationRoot() != "/app" {
+		t.Errorf("ApplicationRoot() = %q, want %q", appRootOnlySvc.ApplicationRoot(), "/app")
+	}
+
+	var nilSvc *NetworkService
+	if nilSvc.Versions() != nil || nilSvc.CPEs() != nil || nilSvc.SupportedHTTPMethods() != nil || nilSvc.SupportedSSLVersions() != nil {
+		t.Errorf("nil NetworkService slice getters returned non-nil")
 	}
 }

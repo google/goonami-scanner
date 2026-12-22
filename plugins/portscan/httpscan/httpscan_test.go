@@ -182,15 +182,13 @@ func TestScan(t *testing.T) {
 			endpoint := netendpoint.FromString(addr)
 			var wantServices []*nspb.NetworkService
 			if tc.wantServices {
+				wantEp, err := netendpoint.WithPort(endpoint, uint32(port))
+				if err != nil {
+					t.Fatalf("WithPort() failed: %v", err)
+				}
 				wantServices = []*nspb.NetworkService{
 					nspb.NetworkService_builder{
-						NetworkEndpoint: npb.NetworkEndpoint_builder{
-							Type:      npb.NetworkEndpoint_IP_PORT,
-							IpAddress: endpoint.GetIpAddress(),
-							Port: npb.Port_builder{
-								PortNumber: uint32(port),
-							}.Build(),
-						}.Build(),
+						NetworkEndpoint:      wantEp.Proto(),
 						SupportedHttpMethods: []string{"GET"},
 					}.Build(),
 				}
@@ -198,7 +196,7 @@ func TestScan(t *testing.T) {
 
 			wantReport := rpb.PortScanningReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{endpoint},
+					NetworkEndpoints: []*npb.NetworkEndpoint{endpoint.Proto()},
 				}.Build(),
 				NetworkServices: wantServices,
 			}.Build()
@@ -235,22 +233,18 @@ func TestScan_ContextCanceled(t *testing.T) {
 func TestScanPortWorker_ErrorCases(t *testing.T) {
 	tests := []struct {
 		name     string
-		endpoint *npb.NetworkEndpoint
+		endpoint *netendpoint.Endpoint
 		wantErr  error
 	}{
 		{
-			name: "when_network_endpoint_type_is_unspecified_returns_error",
-			endpoint: npb.NetworkEndpoint_builder{
-				Type: npb.NetworkEndpoint_TYPE_UNSPECIFIED,
-			}.Build(),
-			wantErr: errors.New("invalid network endpoint type: TYPE_UNSPECIFIED"),
+			name:     "when_network_endpoint_type_is_unspecified_returns_error",
+			endpoint: netendpoint.New(netendpoint.Options{}),
+			wantErr:  errors.New("invalid network endpoint type: TYPE_UNSPECIFIED"),
 		},
 		{
-			name: "when_network_endpoint_has_no_address_returns_build_web_root_error",
-			endpoint: npb.NetworkEndpoint_builder{
-				Type: npb.NetworkEndpoint_IP,
-			}.Build(),
-			wantErr: netendpoint.ErrEndpointMissingAddress,
+			name:     "when_network_endpoint_has_no_address_returns_build_web_root_error",
+			endpoint: netendpoint.New(netendpoint.Options{Type: netendpoint.EndpointTypeIP}),
+			wantErr:  netendpoint.ErrEndpointMissingAddress,
 		},
 	}
 

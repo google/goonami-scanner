@@ -45,7 +45,7 @@ func TestPortScan(t *testing.T) {
 			name: "when_valid_proto_round_trips_identically",
 			proto: rpb.PortScanningReport_builder{
 				TargetInfo: rpb.TargetInfo_builder{
-					NetworkEndpoints: []*npb.NetworkEndpoint{ep},
+					NetworkEndpoints: []*npb.NetworkEndpoint{ep.Proto()},
 				}.Build(),
 				NetworkServices: []*nspb.NetworkService{svc.Proto()},
 			}.Build(),
@@ -62,13 +62,20 @@ func TestPortScan(t *testing.T) {
 		})
 	}
 
+	if got := NewPortScan(nil).TargetInfo(); got != nil {
+		t.Errorf("NewPortScan(nil).TargetInfo() = %v, want nil", got)
+	}
+	if got := NewPortScan(nil, nil).TargetInfo(); got != nil {
+		t.Errorf("NewPortScan(nil, nil).TargetInfo() = %v, want nil", got)
+	}
+
 	rep := NewPortScan(ep, nil)
 	rep.AddService(svc, nil)
 	if len(rep.Services()) != 1 {
 		t.Fatalf("len(rep.Services()) = %d, want 1", len(rep.Services()))
 	}
 	newTarget := rpb.TargetInfo_builder{
-		NetworkEndpoints: []*npb.NetworkEndpoint{testEndpoint("other.com", 443)},
+		NetworkEndpoints: []*npb.NetworkEndpoint{testEndpoint("other.com", 443).Proto()},
 	}.Build()
 	rep.SetTargetInfo(newTarget)
 	newTarget.SetNetworkEndpoints(nil)

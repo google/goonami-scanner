@@ -25,8 +25,6 @@ import (
 	"strconv"
 
 	"github.com/google/goonami-scanner/core/net/netendpoint"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
 // ErrNcrackOutputParse is returned when there is an error while parsing ncrack output.
@@ -45,7 +43,7 @@ type OutputNormal struct {
 
 // DiscoveredCredential represents a single valid credential identified by ncrack.
 type DiscoveredCredential struct {
-	NetworkEndpoint *npb.NetworkEndpoint
+	NetworkEndpoint *netendpoint.Endpoint
 	Protocol        string
 	Service         string
 	Username        string

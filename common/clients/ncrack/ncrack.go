@@ -33,7 +33,6 @@ import (
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	nccpb "github.com/google/goonami-scanner/common/clients/ncrack/ncrack_client_config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
 var (
@@ -59,7 +58,7 @@ var (
 // Request contains the parameters for a single ncrack execution.
 type Request struct {
 	// Endpoints are the target network endpoints to brute-force.
-	Endpoints []*npb.NetworkEndpoint
+	Endpoints []*netendpoint.Endpoint
 	// TargetService is the ncrack service module name (e.g., "ssh", "ftp", "wordpress").
 	TargetService string
 	// Usernames is the list of usernames written to the temporary -U file.
@@ -238,14 +237,14 @@ func (c *SimpleClient) optTiming(ctx context.Context) string {
 	}
 }
 
-func isIPv6Endpoint(ep *npb.NetworkEndpoint) bool {
-	if ep.GetIpAddress().GetAddressFamily() == npb.AddressFamily_IPV6 {
+func isIPv6Endpoint(ep *netendpoint.Endpoint) bool {
+	if ep.IsIPv6() {
 		return true
 	}
-	return iputils.IsIPv6(ep.GetIpAddress().GetAddress())
+	return iputils.IsIPv6(ep.IPAddress())
 }
 
-func buildServiceSpec(req *Request, ep *npb.NetworkEndpoint) (string, error) {
+func buildServiceSpec(req *Request, ep *netendpoint.Endpoint) (string, error) {
 	authority, err := netendpoint.ToURIAuthority(ep)
 	if err != nil {
 		return "", err

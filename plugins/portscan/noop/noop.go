@@ -29,9 +29,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 const moduleName = "ps/noop"
@@ -68,23 +65,13 @@ func New(ctx context.Context, config *config.Config) (module.PortScanner, error)
 // target without performing any network I/O.
 func (m *Module) Scan(ctx context.Context, target string) (*report.PortScan, error) {
 	endpoint := netendpoint.FromString(target)
-	portType := npb.NetworkEndpoint_IP_PORT
-	if endpoint.GetType() == npb.NetworkEndpoint_HOSTNAME {
-		portType = npb.NetworkEndpoint_HOSTNAME_PORT
-	}
-
 	scanReport := report.NewPortScan(endpoint)
 	for _, port := range m.portsToScan {
-		scanReport.AddService(netservice.FromProto(nspb.NetworkService_builder{
-			NetworkEndpoint: npb.NetworkEndpoint_builder{
-				Type:      portType,
-				IpAddress: endpoint.GetIpAddress(),
-				Hostname:  endpoint.GetHostname(),
-				Port: npb.Port_builder{
-					PortNumber: port,
-				}.Build(),
-			}.Build(),
-		}.Build()))
+		portEndpoint, err := netendpoint.WithPort(endpoint, port)
+		if err != nil {
+			return nil, err
+		}
+		scanReport.AddService(netservice.New(netservice.Options{Endpoint: portEndpoint}))
 	}
 
 	return scanReport, nil

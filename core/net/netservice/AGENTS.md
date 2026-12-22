@@ -13,30 +13,34 @@ primary web root.
 
 ## Services
 
--   **`NetworkService`, `FromProto`, `FromProtos`, `ToProtos`, `Proto`, and
-    `Clone`**: `NetworkService` wraps `*nspb.NetworkService` with a
-    `sync.RWMutex`. `FromProto(service)` wraps a proto (returning `nil` if
+-   **`NetworkService`, `Options`, `New`, `FromProto`, `FromProtos`, `ToProtos`,
+    `Proto`, and `Clone`**: `NetworkService` wraps `*nspb.NetworkService` with a
+    `sync.RWMutex`. `New(Options)` constructs a standalone `NetworkService`
+    without raw protos, `FromProto(service)` wraps a proto (returning `nil` if
     `service == nil`), `FromProtos` and `ToProtos` convert slices,
     `(*NetworkService).Proto()` returns a deep copy of the underlying
     `*nspb.NetworkService` (or `nil` on a `nil` receiver), and
     `(*NetworkService).Clone()` returns a deep copy with an independent mutex.
 -   **`Endpoint`, `HasEndpoint`, `Hostname`, `IPAddress`, `Port`, `Host`,
     `URIAuthority`, `URIAuthorities`, `TargetInfo`, `ServiceName`,
-    `SoftwareName`, `WebSoftwareName`, `HasWebSoftware`, `WebVersions`,
+    `SoftwareName`, `Versions`, `CPEs`, `SupportedHTTPMethods`,
+    `SupportedSSLVersions`, `WebSoftwareName`, `HasWebSoftware`, `WebVersions`,
     `TransportProtocol`, `IsTCP`, `ApplicationRoot`, and `CrawlResults`**:
-    Nil-safe, read-locked accessors for a deep copy of the service's
-    `NetworkEndpoint` (`nil` when unset), endpoint presence, scalar endpoint
-    fields (`Hostname`, `IPAddress`, `Port`), formatted host and URI authority
-    strings (`Host`, `URIAuthority`, `URIAuthorities`), a `TargetInfo` proto
-    builder (`TargetInfo`), service name, software name, web software name,
-    presence/version helpers, transport protocol, TCP/unspecified transport
-    check (`IsTCP`), web application root, and cloned `*crawl.Result` wrappers
+    Nil-safe, read-locked accessors for an immutable `*netendpoint.Endpoint`
+    wrapper (`nil` when unset), endpoint presence, scalar endpoint fields
+    (`Hostname`, `IPAddress`, `Port`), formatted host and URI authority strings
+    (`Host`, `URIAuthority`, `URIAuthorities`), a `TargetInfo` proto builder
+    (`TargetInfo`), service name, software name and versions, CPEs, supported
+    HTTP methods and SSL/TLS versions, web software name, web presence/version
+    helpers, `netendpoint.TransportProtocol`, TCP/unspecified transport check
+    (`IsTCP`), web application root, and cloned `*crawl.Result` wrappers
     (`CrawlResults`).
 -   **`SetEndpoint`, `AddSupportedSSLVersion`, `AddSupportedHTTPMethod`, and
     `SetWebIdentity`**: Nil-safe, write-locked mutators for replacing the
-    endpoint (`SetEndpoint`), appending deduplicated TLS versions or HTTP
-    methods (`AddSupportedSSLVersion`, `AddSupportedHTTPMethod`), and recording
-    identified software, versions, and application root (`SetWebIdentity`).
+    endpoint (`*netendpoint.Endpoint`), appending deduplicated TLS versions or
+    HTTP methods (`AddSupportedSSLVersion`, `AddSupportedHTTPMethod`), and
+    recording identified software, versions, and application root
+    (`SetWebIdentity`).
 -   **`HasTLS` and `IsWebService`**: `(*NetworkService).HasTLS() bool` reports
     whether the service lists any `SupportedSslVersions`, and
     `(*NetworkService).IsWebService() bool` reports whether it lists any
@@ -44,8 +48,8 @@ primary web root.
 -   **`BuildWebRoot` and `BuildAllWebRoots`**:
     `(*NetworkService).BuildAllWebRoots() ([]string, error)` formats `http://`
     or `https://` base URLs (chosen via `HasTLS`) from
-    `netendpoint.ToURIAuthorities(s.Endpoint())`, ordering hostname-based URLs
-    ahead of IP-based URLs and propagating errors such as
+    `s.Endpoint().URIAuthorities()`, ordering hostname-based URLs ahead of
+    IP-based URLs and propagating errors such as
     `netendpoint.ErrEndpointMissingAddress`.
     `(*NetworkService).BuildWebRoot() (string, error)` returns the first URL
     from `BuildAllWebRoots` without a trailing slash, prioritizing the hostname

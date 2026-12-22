@@ -338,8 +338,17 @@ func TestEndpointIsolationAndConversions(t *testing.T) {
 	}
 
 	cloned := ep.Clone()
-	if diff := cmp.Diff(ep.Proto(), cloned.Proto(), protocmp.Transform()); diff != "" {
-		t.Errorf("Clone().Proto() mismatch (-want +got):\n%s", diff)
+	if !ep.Equal(cloned) {
+		t.Errorf("Equal(Clone()) = false, want true")
+	}
+	if diff := cmp.Diff(ep, cloned); diff != "" {
+		t.Errorf("Clone() mismatch (-want +got):\n%s", diff)
+	}
+	if ep.Equal(nil) || (*Endpoint)(nil).Equal(ep) {
+		t.Errorf("Equal with one nil returned true, want false")
+	}
+	if !(*Endpoint)(nil).Equal(nil) {
+		t.Errorf("Equal(nil, nil) = false, want true")
 	}
 
 	hostOnly := ep.WithHostnameOnly()

@@ -17,15 +17,12 @@
 package netendpoint
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/google/goonami-scanner/core/net/iputils"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
 )
 
-// ToHost converts a NetworkEndpoint to a canonical host string without port.
+// ToHost converts an Endpoint to a canonical host string without port.
 // When both IP and hostname are present, it returns "<ip>_<hostname>".
 // It returns ErrEndpointMissingAddress if neither IP nor hostname is present.
 //
@@ -37,20 +34,8 @@ import (
 //   - HOSTNAME_PORT: "example.com:80" -> "example.com"
 //   - IP_HOSTNAME: "127.0.0.1:example.com" -> "127.0.0.1_example.com"
 //   - HOSTNAME: "example.com" -> "example.com"
-func ToHost(endpoint *npb.NetworkEndpoint) (string, error) {
-	ip := endpoint.GetIpAddress().GetAddress()
-	hostname := endpoint.GetHostname().GetName()
-
-	switch {
-	case ip != "" && hostname != "":
-		return fmt.Sprintf("%s_%s", ip, hostname), nil
-	case ip != "":
-		return ip, nil
-	case hostname != "":
-		return hostname, nil
-	default:
-		return "", ErrEndpointMissingAddress
-	}
+func ToHost(endpoint *Endpoint) (string, error) {
+	return endpoint.Host()
 }
 
 // SplitHost splits a canonical host string produced by ToHost into its
