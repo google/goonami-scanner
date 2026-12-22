@@ -32,14 +32,13 @@ import (
 	"github.com/google/goonami-scanner/core/config"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestHTTPActionRunner_Run(t *testing.T) {
@@ -92,13 +91,13 @@ func TestHTTPActionRunner_Run(t *testing.T) {
 
 	cfg := config.Default()
 
-	service := netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
-			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
-		}.Build(),
-		SupportedHttpMethods: []string{"GET", "POST"},
-	}.Build())
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname: u.Hostname(),
+			Port:     uint32(port),
+		}),
+		SupportedHTTPMethods: []string{"GET", "POST"},
+	})
 
 	tests := []struct {
 		name       string
@@ -287,13 +286,13 @@ func TestHTTPActionRunner_OversizedBody(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
-			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
-		}.Build(),
-		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname: u.Hostname(),
+			Port:     uint32(port),
+		}),
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	action := tpb.PluginAction_builder{
 		Name: "oversized_body_action",
@@ -347,13 +346,13 @@ func TestHTTPActionRunner_AllowsForbiddenPaths(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
-			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
-		}.Build(),
-		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname: u.Hostname(),
+			Port:     uint32(port),
+		}),
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	action := tpb.PluginAction_builder{
 		Name: "allow_forbidden_path",
@@ -434,13 +433,13 @@ func TestHTTPActionRunner_SkipsUnneededBodyReads(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
-			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
-		}.Build(),
-		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname: u.Hostname(),
+			Port:     uint32(port),
+		}),
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	tests := []struct {
 		name           string
@@ -557,13 +556,13 @@ func TestHTTPActionRunner_RegexpExpectations(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	service := netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
-			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
-		}.Build(),
-		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname: u.Hostname(),
+			Port:     uint32(port),
+		}),
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	cfg := config.Default()
 	runner := NewHTTPActionRunner(cfg)

@@ -25,8 +25,6 @@ import (
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/testing/protocmp"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestFakeDetectFnNoFindings(t *testing.T) {
@@ -132,9 +130,9 @@ func TestFakeVulnDetectorDetect(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := NewFakeVulnDetector("test", tc.detectFn)
-			svc := netservice.FromProto(nspb.NetworkService_builder{
+			svc := netservice.New(netservice.Options{
 				ServiceName: "original",
-			}.Build())
+			})
 			err := fake.Detect(t.Context(), svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Detect() error = %v, want %v", err, tc.wantErr)

@@ -33,6 +33,7 @@ import (
 	"github.com/google/goonami-scanner/common/testfakes/fakecallbackserver"
 	"github.com/google/goonami-scanner/core/config"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/encoding/prototext"
@@ -40,8 +41,6 @@ import (
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	tpb "github.com/google/tsunami-security-scanner-plugins/templated/templateddetector/proto/templated_plugin_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestTNew(t *testing.T) {
@@ -274,13 +273,13 @@ func TestTemplatedDetector_Detect(t *testing.T) {
 		}
 	})
 
-	serviceProto := nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
-			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
-		}.Build(),
-		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	baseService := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname: u.Hostname(),
+			Port:     uint32(port),
+		}),
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	tests := []struct {
 		name          string
@@ -356,7 +355,7 @@ func TestTemplatedDetector_Detect(t *testing.T) {
 				t.Fatalf("Failed to create detector: %v", err)
 			}
 
-			service := netservice.FromProto(serviceProto)
+			service := baseService.Clone()
 			if err := detector.Detect(t.Context(), service); !errors.Is(err, tc.wantErr) {
 				t.Errorf("Detect() returned unexpected error: %v, want: %v", err, tc.wantErr)
 			}
@@ -484,13 +483,13 @@ func TestTemplatedDetector_Detect_NonWebService(t *testing.T) {
 	}{
 		{
 			name: "when_non_web_service_returns_no_findings",
-			service: netservice.FromProto(nspb.NetworkService_builder{
-				NetworkEndpoint: npb.NetworkEndpoint_builder{
-					Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
-					Port:     npb.Port_builder{PortNumber: 1234}.Build(),
-				}.Build(),
-				// No SupportedHttpMethods makes it a non-web service
-			}.Build()),
+			service: netservice.New(netservice.Options{
+				Endpoint: netendpoint.New(netendpoint.Options{
+					Hostname: "localhost",
+					Port:     1234,
+				}),
+				// No SupportedHTTPMethods makes it a non-web service
+			}),
 			proto: loadProto(t, "testdata/non_web_service.textproto"),
 		},
 	}
@@ -541,13 +540,13 @@ func TestTemplatedDetector_DetectForPhase(t *testing.T) {
 		t.Fatalf("strconv.Atoi(%q) failed: %v", u.Port(), err)
 	}
 
-	serviceProto := nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: u.Hostname()}.Build(),
-			Port:     npb.Port_builder{PortNumber: uint32(port)}.Build(),
-		}.Build(),
-		SupportedHttpMethods: []string{"GET"},
-	}.Build()
+	baseService := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname: u.Hostname(),
+			Port:     uint32(port),
+		}),
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	tests := []struct {
 		name            string
@@ -728,7 +727,7 @@ func TestTemplatedDetector_DetectForPhase(t *testing.T) {
 				t.Fatalf("New() failed: %v", err)
 			}
 
-			service := netservice.FromProto(serviceProto)
+			service := baseService.Clone()
 			matched, err := detector.DetectForPhase(t.Context(), service, tc.targetPhase, nil)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("DetectForPhase() error = %v, want %v", err, tc.wantErr)

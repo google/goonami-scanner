@@ -21,11 +21,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
 	"github.com/google/goonami-scanner/core/net/netservice"
-	"google.golang.org/protobuf/testing/protocmp"
-
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestFakeFingerprintFnDoNothing(t *testing.T) {
@@ -65,21 +61,17 @@ func TestFakeFingerprinterCountCalls(t *testing.T) {
 
 func TestFakeFingerprinterFingerprint(t *testing.T) {
 	tests := []struct {
-		name    string
-		scanFn  FakeFingerprintFn
-		wantErr error
-		wantSvc *nspb.NetworkService
+		name            string
+		scanFn          FakeFingerprintFn
+		wantErr         error
+		wantServiceName string
 	}{
 		{
 			name: "when_fingerprinting_succeeds_returns_modified_service",
 			scanFn: func(ctx context.Context, svc *netservice.NetworkService) ([]*netservice.NetworkService, error) {
-				pb := svc.Proto()
-				pb.SetServiceName("modified")
-				return []*netservice.NetworkService{netservice.FromProto(pb)}, nil
+				return []*netservice.NetworkService{netservice.New(netservice.Options{ServiceName: "modified"})}, nil
 			},
-			wantSvc: nspb.NetworkService_builder{
-				ServiceName: "modified",
-			}.Build(),
+			wantServiceName: "modified",
 		},
 		{
 			name: "when_fingerprinting_errors_it_propagates_error",
@@ -93,10 +85,10 @@ func TestFakeFingerprinterFingerprint(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := NewFakeFingerprinter("test", tc.scanFn)
-			svc := nspb.NetworkService_builder{
+			svc := netservice.New(netservice.Options{
 				ServiceName: "original",
-			}.Build()
-			gotServices, err := fake.Fingerprint(t.Context(), netservice.FromProto(svc))
+			})
+			gotServices, err := fake.Fingerprint(t.Context(), svc)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Fingerprint() error = %v, want %v", err, tc.wantErr)
 			}
@@ -113,9 +105,8 @@ func TestFakeFingerprinterFingerprint(t *testing.T) {
 				t.Errorf("Fingerprint() call count = %d, want 1", fake.CountCalls())
 			}
 
-			got := gotServices[0].Proto()
-			if diff := cmp.Diff(tc.wantSvc, got, protocmp.Transform()); diff != "" {
-				t.Errorf("Fingerprint() service diff (-want +got):\n%s", diff)
+			if got := gotServices[0].ServiceName(); got != tc.wantServiceName {
+				t.Errorf("Fingerprint() service name = %q, want %q", got, tc.wantServiceName)
 			}
 		})
 	}

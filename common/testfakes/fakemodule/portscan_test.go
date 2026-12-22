@@ -22,12 +22,10 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
+	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report"
 	"google.golang.org/protobuf/testing/protocmp"
-
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
-	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 )
 
 func TestFakePortScanFnDoNothing(t *testing.T) {
@@ -67,26 +65,14 @@ func TestFakePortScannerCountCalls(t *testing.T) {
 }
 
 func TestFakePortScannerScan(t *testing.T) {
-	testReport := report.PortScanFromProto(rpb.PortScanningReport_builder{
-		TargetInfo: rpb.TargetInfo_builder{
-			NetworkEndpoints: []*npb.NetworkEndpoint{
-				npb.NetworkEndpoint_builder{
-					IpAddress: npb.IpAddress_builder{
-						Address:       "1.2.3.4",
-						AddressFamily: npb.AddressFamily_IPV4,
-					}.Build(),
-					Port: npb.Port_builder{
-						PortNumber: 80,
-					}.Build(),
-				}.Build(),
-			},
-		}.Build(),
-		NetworkServices: []*nspb.NetworkService{
-			nspb.NetworkService_builder{
-				ServiceName: "http",
-			}.Build(),
-		},
-	}.Build())
+	testReport := report.NewPortScan(netendpoint.New(netendpoint.Options{
+		IPAddress:     "1.2.3.4",
+		AddressFamily: netendpoint.AddressFamilyIPv4,
+		Port:          80,
+	}))
+	testReport.AddService(netservice.New(netservice.Options{
+		ServiceName: "http",
+	}))
 
 	tests := []struct {
 		name       string
@@ -124,7 +110,7 @@ func TestFakePortScannerScan(t *testing.T) {
 				t.Errorf("Scan() error = %v, want %v", err, tc.wantErr)
 			}
 
-			if tc.wantErr == nil {
+			if tc.wantErr != nil {
 				return
 			}
 

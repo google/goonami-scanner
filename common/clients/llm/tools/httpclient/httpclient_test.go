@@ -36,14 +36,13 @@ import (
 	"github.com/google/goonami-scanner/core/metrics"
 	goohttp "github.com/google/goonami-scanner/core/net/http"
 	_ "github.com/google/goonami-scanner/core/net/http/simpleclient"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/protobuf/proto"
 
 	llmcpb "github.com/google/goonami-scanner/common/clients/llm/llm_client_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestDefaultConfig(t *testing.T) {
@@ -156,7 +155,7 @@ func TestNew(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tl, err := New(tc.config, netservice.FromProto(&nspb.NetworkService{}))
+			tl, err := New(tc.config, netservice.New(netservice.Options{}))
 			if diff := cmp.Diff(tc.wantErr, err, cmpopts.EquateErrors()); diff != "" {
 				t.Fatalf("New() error mismatch (-want +got):\n%s", diff)
 			}
@@ -167,7 +166,7 @@ func TestNew(t *testing.T) {
 				t.Fatal("New() returned nil tool")
 			}
 
-			got, err := newTool(tc.config, netservice.FromProto(&nspb.NetworkService{}))
+			got, err := newTool(tc.config, netservice.New(netservice.Options{}))
 			if err != nil {
 				t.Fatalf("newTool() unexpected error: %v", err)
 			}
@@ -192,12 +191,12 @@ func makeService(t *testing.T, svrURL string) *netservice.NetworkService {
 	if err != nil {
 		t.Fatalf("failed to parse port: %v", err)
 	}
-	return netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			IpAddress: npb.IpAddress_builder{Address: host}.Build(),
-			Port:      npb.Port_builder{PortNumber: uint32(port)}.Build(),
-		}.Build(),
-	}.Build())
+	return netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			IPAddress: host,
+			Port:      uint32(port),
+		}),
+	})
 }
 
 func TestDo(t *testing.T) {

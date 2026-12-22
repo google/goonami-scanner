@@ -29,6 +29,7 @@ import (
 	"github.com/google/goonami-scanner/common/credentialstore"
 	"github.com/google/goonami-scanner/core/config"
 	"github.com/google/goonami-scanner/core/metrics"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
@@ -36,8 +37,6 @@ import (
 
 	bfpb "github.com/google/goonami-scanner/common/bruteforce/bruteforce_config_go_proto"
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 type fakeHandler struct {
@@ -107,12 +106,12 @@ func smallStore(users, passes []string) *credentialstore.CredentialStore {
 }
 
 func testService() *netservice.NetworkService {
-	return netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: "localhost"}.Build(),
-			Port:     npb.Port_builder{PortNumber: 8080}.Build(),
-		}.Build(),
-	}.Build())
+	return netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname: "localhost",
+			Port:     8080,
+		}),
+	})
 }
 
 func additionalDetailTexts(service *netservice.NetworkService) []string {

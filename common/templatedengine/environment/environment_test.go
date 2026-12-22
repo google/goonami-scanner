@@ -23,27 +23,24 @@ import (
 
 	"github.com/google/goonami-scanner/common/clients/callbackserver"
 	"github.com/google/goonami-scanner/core/config"
+	"github.com/google/goonami-scanner/core/net/netendpoint"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"google.golang.org/protobuf/proto"
 
 	cpb "github.com/google/goonami-scanner/core/config/config_go_proto"
 	cbpb "github.com/google/goonami-scanner/tools/callbackserver/callbackserver_config_go_proto"
-	npb "github.com/google/tsunami-security-scanner/proto/go/network_go_proto"
-	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 )
 
 func TestEnvironment_InitializeFor(t *testing.T) {
-	service := netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-			Port:     npb.Port_builder{PortNumber: 80}.Build(),
-			IpAddress: npb.IpAddress_builder{
-				Address: "1.2.3.4",
-			}.Build(),
-		}.Build(),
-		TransportProtocol:    npb.TransportProtocol_TCP,
-		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname:  "example.com",
+			Port:      80,
+			IPAddress: "1.2.3.4",
+		}),
+		TransportProtocol:    netendpoint.TransportProtocolTCP,
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	ctx := t.Context()
 	if err := callbackserver.Initialize(ctx, config.Default()); err != nil {
@@ -81,17 +78,15 @@ func TestEnvironment_InitializeFor(t *testing.T) {
 }
 
 func TestEnvironment_InitializeFor_CallbackServer(t *testing.T) {
-	service := netservice.FromProto(nspb.NetworkService_builder{
-		NetworkEndpoint: npb.NetworkEndpoint_builder{
-			Hostname: npb.Hostname_builder{Name: "example.com"}.Build(),
-			Port:     npb.Port_builder{PortNumber: 80}.Build(),
-			IpAddress: npb.IpAddress_builder{
-				Address: "1.2.3.4",
-			}.Build(),
-		}.Build(),
-		TransportProtocol:    npb.TransportProtocol_TCP,
-		SupportedHttpMethods: []string{"GET"},
-	}.Build())
+	service := netservice.New(netservice.Options{
+		Endpoint: netendpoint.New(netendpoint.Options{
+			Hostname:  "example.com",
+			Port:      80,
+			IPAddress: "1.2.3.4",
+		}),
+		TransportProtocol:    netendpoint.TransportProtocolTCP,
+		SupportedHTTPMethods: []string{"GET"},
+	})
 
 	tests := []struct {
 		name         string
