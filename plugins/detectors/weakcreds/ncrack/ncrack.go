@@ -84,10 +84,6 @@ var supportedServices = []ServiceSpec{
 		TargetService: "ftp",
 	},
 	{
-		ServiceName:   "microsoft-ds",
-		TargetService: "smb2",
-	},
-	{
 		ServiceName:   "mongod",
 		TargetService: "mongodb",
 		DefaultCredentials: []bruteforce.Credential{
@@ -111,10 +107,6 @@ var supportedServices = []ServiceSpec{
 		DefaultCredentials: []bruteforce.Credential{
 			{Username: "sa", Password: ""},
 		},
-	},
-	{
-		ServiceName:   "netbios-ssn",
-		TargetService: "smb",
 	},
 	{
 		ServiceName:   "pop3",

@@ -49,8 +49,8 @@ func makeTestService(t *testing.T, serviceName string, port uint32, protocol net
 
 func TestSupportedServicesAndLookup(t *testing.T) {
 	services := SupportedServices()
-	if len(services) != 16 {
-		t.Fatalf("SupportedServices() returned %d services, want 16", len(services))
+	if len(services) != 14 {
+		t.Fatalf("SupportedServices() returned %d services, want 14", len(services))
 	}
 
 	gotMapping := make(map[string]string, len(services))
@@ -58,22 +58,20 @@ func TestSupportedServicesAndLookup(t *testing.T) {
 		gotMapping[svc.ServiceName] = svc.TargetService
 	}
 	wantMapping := map[string]string{
-		"cassandra":    "cassandra",
-		"cvspserver":   "cvs",
-		"dicom":        "dicom",
-		"ftp":          "ftp",
-		"microsoft-ds": "smb2",
-		"mongod":       "mongodb",
-		"mongodb":      "mongodb",
-		"mqtt":         "mqtt",
-		"ms-sql-s":     "mssql",
-		"netbios-ssn":  "smb",
-		"pop3":         "pop3",
-		"redis":        "redis",
-		"sip":          "sip",
-		"telnet":       "telnet",
-		"vnc":          "vnc",
-		"winrm":        "winrm",
+		"cassandra":  "cassandra",
+		"cvspserver": "cvs",
+		"dicom":      "dicom",
+		"ftp":        "ftp",
+		"mongod":     "mongodb",
+		"mongodb":    "mongodb",
+		"mqtt":       "mqtt",
+		"ms-sql-s":   "mssql",
+		"pop3":       "pop3",
+		"redis":      "redis",
+		"sip":        "sip",
+		"telnet":     "telnet",
+		"vnc":        "vnc",
+		"winrm":      "winrm",
 	}
 	if diff := cmp.Diff(wantMapping, gotMapping); diff != "" {
 		t.Errorf("SupportedServices() service-to-target mapping mismatch (-want +got):\n%s", diff)
@@ -104,20 +102,14 @@ func TestSupportedServicesAndLookup(t *testing.T) {
 			wantCredCount: 0,
 		},
 		{
-			name:          "when_query_is_netbios_ssn_returns_smb",
-			query:         "netbios-ssn",
-			wantOK:        true,
-			wantService:   "netbios-ssn",
-			wantTarget:    "smb",
-			wantCredCount: 0,
+			name:   "when_query_is_netbios_ssn_returns_false",
+			query:  "netbios-ssn",
+			wantOK: false,
 		},
 		{
-			name:          "when_query_is_microsoft_ds_returns_smb2",
-			query:         "microsoft-ds",
-			wantOK:        true,
-			wantService:   "microsoft-ds",
-			wantTarget:    "smb2",
-			wantCredCount: 0,
+			name:   "when_query_is_microsoft_ds_returns_false",
+			query:  "microsoft-ds",
+			wantOK: false,
 		},
 		{
 			name:          "when_query_is_ms_sql_s_returns_mssql_with_default_creds",
@@ -236,12 +228,10 @@ func TestRegisteredDetectors(t *testing.T) {
 		"dt/wk/ncrack/cvspserver",
 		"dt/wk/ncrack/dicom",
 		"dt/wk/ncrack/ftp",
-		"dt/wk/ncrack/microsoft-ds",
 		"dt/wk/ncrack/mongod",
 		"dt/wk/ncrack/mongodb",
 		"dt/wk/ncrack/mqtt",
 		"dt/wk/ncrack/ms-sql-s",
-		"dt/wk/ncrack/netbios-ssn",
 		"dt/wk/ncrack/pop3",
 		"dt/wk/ncrack/redis",
 		"dt/wk/ncrack/sip",
@@ -257,6 +247,8 @@ func TestRegisteredDetectors(t *testing.T) {
 
 	wantAbsent := []string{
 		"dt/wk/ncrack/cvs",
+		"dt/wk/ncrack/microsoft-ds",
+		"dt/wk/ncrack/netbios-ssn",
 		"dt/wk/ncrack/smb",
 		"dt/wk/ncrack/smb2",
 		"dt/wk/ncrack/mssql",
@@ -295,22 +287,6 @@ func TestHandlerCreationAndMetadata(t *testing.T) {
 			wantVulnID:  "WEAK_CREDENTIALS_FOR_CVSPSERVER",
 			wantTitle:   "Weak 'cvspserver' service credential",
 			wantDesc:    "Well known or weak credentials are detected for 'cvspserver' service.",
-		},
-		{
-			name:        "when_service_is_netbios_ssn_returns_expected_metadata",
-			serviceName: "netbios-ssn",
-			wantModule:  "dt/wk/ncrack/netbios-ssn",
-			wantVulnID:  "WEAK_CREDENTIALS_FOR_NETBIOS-SSN",
-			wantTitle:   "Weak 'netbios-ssn' service credential",
-			wantDesc:    "Well known or weak credentials are detected for 'netbios-ssn' service.",
-		},
-		{
-			name:        "when_service_is_microsoft_ds_returns_expected_metadata",
-			serviceName: "microsoft-ds",
-			wantModule:  "dt/wk/ncrack/microsoft-ds",
-			wantVulnID:  "WEAK_CREDENTIALS_FOR_MICROSOFT-DS",
-			wantTitle:   "Weak 'microsoft-ds' service credential",
-			wantDesc:    "Well known or weak credentials are detected for 'microsoft-ds' service.",
 		},
 		{
 			name:        "when_service_is_ms_sql_s_returns_expected_metadata",
@@ -391,7 +367,7 @@ func TestHandlerCreationAndMetadata(t *testing.T) {
 	})
 
 	t.Run("when_service_is_excluded_returns_error", func(t *testing.T) {
-		for _, svc := range []string{"imap", "ssh", "wordpress"} {
+		for _, svc := range []string{"imap", "microsoft-ds", "netbios-ssn", "ssh", "wordpress"} {
 			if _, err := NewHandler(config.Default(), svc); !errors.Is(err, ErrUnsupportedService) {
 				t.Errorf("NewHandler(%q) error = %v, want %v", svc, err, ErrUnsupportedService)
 			}
@@ -439,21 +415,21 @@ func TestFingerprint(t *testing.T) {
 			wantErr:          false,
 		},
 		{
-			name:             "when_target_module_is_excluded_for_netbios_ssn_returns_false",
-			serviceName:      "netbios-ssn",
-			excludedServices: []string{"smb"},
+			name:             "when_target_module_is_excluded_for_cvspserver_returns_false",
+			serviceName:      "cvspserver",
+			excludedServices: []string{"cvs"},
 			modifyOptions: func(opts *netservice.Options) {
-				opts.ServiceName = "netbios-ssn"
+				opts.ServiceName = "cvspserver"
 			},
 			wantMatch: false,
 			wantErr:   false,
 		},
 		{
-			name:             "when_service_name_is_excluded_for_netbios_ssn_returns_false",
-			serviceName:      "netbios-ssn",
-			excludedServices: []string{"netbios-ssn"},
+			name:             "when_service_name_is_excluded_for_cvspserver_returns_false",
+			serviceName:      "cvspserver",
+			excludedServices: []string{"cvspserver"},
 			modifyOptions: func(opts *netservice.Options) {
-				opts.ServiceName = "netbios-ssn"
+				opts.ServiceName = "cvspserver"
 			},
 			wantMatch: false,
 			wantErr:   false,
@@ -490,19 +466,19 @@ func TestFingerprint(t *testing.T) {
 			wantErr:     false,
 		},
 		{
-			name:        "when_service_matches_netbios_ssn_returns_true",
-			serviceName: "netbios-ssn",
+			name:        "when_service_matches_cvspserver_returns_true",
+			serviceName: "cvspserver",
 			modifyOptions: func(opts *netservice.Options) {
-				opts.ServiceName = "netbios-ssn"
+				opts.ServiceName = "cvspserver"
 			},
 			wantMatch: true,
 			wantErr:   false,
 		},
 		{
-			name:        "when_netbios_ssn_detector_sees_smb_service_name_returns_false",
-			serviceName: "netbios-ssn",
+			name:        "when_cvspserver_detector_sees_cvs_service_name_returns_false",
+			serviceName: "cvspserver",
 			modifyOptions: func(opts *netservice.Options) {
-				opts.ServiceName = "smb"
+				opts.ServiceName = "cvs"
 			},
 			wantMatch: false,
 			wantErr:   false,

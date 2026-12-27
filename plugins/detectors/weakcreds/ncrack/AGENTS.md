@@ -3,9 +3,10 @@
 Package `ncrack` implements weak-credential vulnerability detectors
 (`dt/wk/ncrack/<service>`) for the services actively scanned by Tsunami's
 `NcrackCredentialTester` (excluding `imap` and `wordpress`, which Tsunami
-excludes via `--ncrack-excluded-target-services`, and `ssh`, which Goonami
-already covers via `dt/wk/ssh`), built on Goonami's generic brute-force
-framework
+excludes via `--ncrack-excluded-target-services`; `ssh`, which Goonami already
+covers via `dt/wk/ssh`; and `netbios-ssn`/`microsoft-ds`, where Ncrack's
+SMB/SMB2 modules falsely accept guest-fallback logins), built on Goonami's
+generic brute-force framework
 ([`common/bruteforce`](/common/bruteforce/bruteforce.go))
 and the shared
 [`common/clients/ncrack`](/common/clients/ncrack/ncrack.go)
@@ -14,20 +15,18 @@ client.
 ## Registered Detectors
 
 On package initialization (`init()`), one detector is registered for each of the
-16 enabled service names (noting the Ncrack CLI target module when it differs
+14 enabled service names (noting the Ncrack CLI target module when it differs
 from the registered service name):
 
 -   `dt/wk/ncrack/cassandra` (default credential `cassandra:cassandra`)
 -   `dt/wk/ncrack/cvspserver` (Ncrack target `cvs`)
 -   `dt/wk/ncrack/dicom`
 -   `dt/wk/ncrack/ftp`
--   `dt/wk/ncrack/microsoft-ds` (Ncrack target `smb2`)
 -   `dt/wk/ncrack/mongod` (Ncrack target `mongodb`; default credential
     `myUserAdmin:""`)
 -   `dt/wk/ncrack/mongodb` (default credential `myUserAdmin:""`)
 -   `dt/wk/ncrack/mqtt`
 -   `dt/wk/ncrack/ms-sql-s` (Ncrack target `mssql`; default credential `sa:""`)
--   `dt/wk/ncrack/netbios-ssn` (Ncrack target `smb`)
 -   `dt/wk/ncrack/pop3`
 -   `dt/wk/ncrack/redis` (default credential `default:""`)
 -   `dt/wk/ncrack/sip`
