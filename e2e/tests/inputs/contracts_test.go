@@ -28,6 +28,7 @@ import (
 	"github.com/google/goonami-scanner/core/module"
 	"github.com/google/goonami-scanner/core/net/netservice"
 	"github.com/google/goonami-scanner/core/report"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"github.com/google/goonami-scanner/e2e/runner"
 	"github.com/google/goonami-scanner/e2e/servers"
 	"github.com/google/goonami-scanner/plugins/fingerprint/webidentity/hash"
@@ -40,6 +41,7 @@ import (
 
 var (
 	contractInspectorOnce sync.Once
+	splitFinderOnce       sync.Once
 	capturedMu            sync.Mutex
 	capturedServices      []*netservice.NetworkService
 )
@@ -370,6 +372,125 @@ func TestCrossPhaseNetworkServiceContracts(t *testing.T) {
 				}
 				if !roots["/app1"] || !roots["/app2"] {
 					t.Errorf("ApplicationRoots = %v, want %q and %q present", roots, "/app1", "/app2")
+				}
+			},
+		},
+		{
+			name: "when_single_port_hosts_multiple_web_apps_deduplicates_identical_findings_to_one",
+			run: func(t *testing.T) {
+				const splitFinderName = "dt/e2e/web_split_finder"
+				splitFinderOnce.Do(func() {
+					module.RegisterDetector(splitFinderName, fakemodule.InitFakeVulnDetector(
+						splitFinderName,
+						nil,
+						func(ctx context.Context, service *netservice.NetworkService) error {
+							service.AddVulnerability(ctx, finding.NewVulnerability(finding.VulnerabilityOptions{
+								MainID: finding.ID{Publisher: "FAKE", Value: "SPLIT_WEB_VULN"},
+								Title:  "Web Split Vulnerability",
+							}), finding.VulnTypeVerified)
+							return nil
+						},
+					))
+				})
+
+				rootBody := `<html><body><a href="/app1/version">1</a><a href="/app2/version">2</a></body></html>` + "\n"
+				app1Body := `<html><body>App 1.0</body></html>` + "\n"
+				app2Body := `<html><body>App 2.0</body></html>` + "\n"
+				app1Hash := computeHTMLHash(t, app1Body)
+				app2Hash := computeHTMLHash(t, app2Body)
+
+				sigDir := runner.WriteCustomWebIdentitySignatures(t, fpb.WebFingerprint_builder{
+					Info: fpb.FingerprintInfo_builder{
+						Name:     "MultiAppDedup",
+						Software: "multi-app",
+					}.Build(),
+					Steps: []*fpb.Step{
+						fpb.Step_builder{
+							Name:       "version_page",
+							PathSuffix: proto.String("/version"),
+							Response: fpb.HttpResponse_builder{
+								StatusCodes: []int32{http.StatusOK},
+								ExpectAll: fpb.HttpResponse_ExpectAll_builder{
+									Conditions: []*fpb.HttpResponse_Expectation{
+										fpb.HttpResponse_Expectation_builder{
+											Hash: fpb.HttpResponse_Hash_builder{
+												Murmur3Hashes: []string{app1Hash, app2Hash},
+											}.Build(),
+										}.Build(),
+									},
+								}.Build(),
+								VersionExtractors: []*fpb.VersionExtractor{
+									fpb.VersionExtractor_builder{
+										Murmur3Hash:    app1Hash,
+										StaticVersions: []string{"1.0"},
+									}.Build(),
+									fpb.VersionExtractor_builder{
+										Murmur3Hash:    app2Hash,
+										StaticVersions: []string{"2.0"},
+									}.Build(),
+								},
+							}.Build(),
+						}.Build(),
+					},
+					Workflows: []*fpb.Workflow{
+						fpb.Workflow_builder{
+							Steps: []string{"version_page"},
+						}.Build(),
+					},
+				}.Build())
+
+				mux := http.NewServeMux()
+				mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					_, _ = w.Write([]byte(rootBody))
+				})
+				mux.HandleFunc("/app1/version", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					_, _ = w.Write([]byte(app1Body))
+				})
+				mux.HandleFunc("/app2/version", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					_, _ = w.Write([]byte(app2Body))
+				})
+				srv := httptest.NewServer(mux)
+				defer srv.Close()
+
+				host, port := servers.ServerEndpoint(t, srv)
+				cfgProto := cpb.Config_builder{
+					Globalcfg: cpb.GlobalConfig_builder{
+						PortsToScan: []uint32{port},
+						Performance: cpb.GlobalConfig_Performance_builder{
+							TimeoutPerRequestSeconds: proto.Int32(5),
+						}.Build(),
+					}.Build(),
+					Workflowcfg: cpb.WorkflowConfiguration_builder{
+						Portscan: proto.String("ps/httpscan"),
+						Fingerprinters: cpb.WorkflowConfiguration_ModuleFilter_builder{
+							Require: []string{"fp/iswebservice", "fp/webidentity"},
+						}.Build(),
+						Detectors: cpb.WorkflowConfiguration_ModuleFilter_builder{
+							Require: []string{splitFinderName},
+						}.Build(),
+					}.Build(),
+					Plugins: cpb.PluginsConfig_builder{
+						Webidentity: wfpb.WebIdentityFpConfig_builder{
+							SignaturesDirectory: proto.String(sigDir),
+						}.Build(),
+					}.Build(),
+				}.Build()
+
+				res := runner.Run(t, cfgProto, host)
+				if res.Results.Status() != report.ScanStatusSucceeded {
+					t.Fatalf("Status = %v, want SUCCEEDED", res.Results.Status())
+				}
+				if got := len(res.Results.Detections()); got != 3 {
+					t.Errorf("len(Detections()) = %d, want 3 raw detections across splits", got)
+				}
+				if got := len(res.Results.Findings()); got != 1 {
+					t.Errorf("len(Findings()) = %d, want 1 deduplicated finding", got)
+				}
+				if got := len(res.Results.ToProto().GetScanFindings()); got != 1 {
+					t.Errorf("len(ToProto().ScanFindings) = %d, want 1 deduplicated scan finding", got)
 				}
 			},
 		},

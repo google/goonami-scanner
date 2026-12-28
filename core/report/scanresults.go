@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/google/goonami-scanner/core/net/netservice"
+	"github.com/google/goonami-scanner/core/report/finding"
 	"google.golang.org/protobuf/proto"
 
 	dpb "github.com/google/tsunami-security-scanner/proto/go/detection_go_proto"
@@ -244,18 +245,13 @@ func (s *ScanResults) Detections() []*Detection {
 	return slices.Clone(s.detections)
 }
 
-// Findings returns the subset of detection entries representing present or verified vulnerabilities.
+// Findings returns the subset of detection entries representing present or verified vulnerabilities,
+// deduplicated per port and vulnerability advisory while preserving first-seen order.
 func (s *ScanResults) Findings() []*Detection {
 	if s == nil {
 		return nil
 	}
-	var findings []*Detection
-	for _, d := range s.detections {
-		if d != nil && d.IsFinding() {
-			findings = append(findings, d)
-		}
-	}
-	return findings
+	return s.deduplicatedFindings()
 }
 
 // ToProto converts the ScanResults into a Tsunami ScanResults proto.
@@ -265,20 +261,21 @@ func (s *ScanResults) ToProto() *srpb.ScanResults {
 	}
 
 	targetIP := uniqueTargetIP(s.targetInfo)
-	var scanFindings []*srpb.ScanFinding
 	var detectionProtos []*dpb.DetectionReport
 	for _, d := range s.detections {
 		if d == nil {
 			continue
 		}
 		detectionProtos = append(detectionProtos, d.ToProto())
-		if d.IsFinding() {
-			scanFindings = append(scanFindings, srpb.ScanFinding_builder{
-				TargetInfo:     proto.CloneOf(s.targetInfo),
-				NetworkService: withTargetIP(d.Service().Proto(), targetIP),
-				Vulnerability:  d.Vulnerability().Proto(),
-			}.Build())
-		}
+	}
+
+	var scanFindings []*srpb.ScanFinding
+	for _, d := range s.deduplicatedFindings() {
+		scanFindings = append(scanFindings, srpb.ScanFinding_builder{
+			TargetInfo:     proto.CloneOf(s.targetInfo),
+			NetworkService: withTargetIP(d.Service().Proto(), targetIP),
+			Vulnerability:  d.Vulnerability().Proto(),
+		}.Build())
 	}
 
 	var startTS *timestamppb.Timestamp
@@ -301,6 +298,36 @@ func (s *ScanResults) ToProto() *srpb.ScanResults {
 			DetectionReports: detectionProtos,
 		}.Build(),
 	}.Build()
+}
+
+func (s *ScanResults) deduplicatedFindings() []*Detection {
+	seen := make(map[uint32][]string)
+	var findings []*Detection
+
+	for _, d := range s.detections {
+		if d == nil || !d.IsFinding() {
+			continue
+		}
+
+		port := d.Service().Port()
+		advisory := advisoryKey(d.Vulnerability())
+		if slices.Contains(seen[port], advisory) {
+			continue
+		}
+
+		seen[port] = append(seen[port], advisory)
+		findings = append(findings, d)
+	}
+
+	return findings
+}
+
+func advisoryKey(vuln *finding.Vulnerability) string {
+	mainID := vuln.MainID()
+	if mainID.Publisher != "" || mainID.Value != "" {
+		return mainID.Publisher + ":" + mainID.Value
+	}
+	return vuln.Title()
 }
 
 // uniqueTargetIP returns the target IP address from info if every populated IP

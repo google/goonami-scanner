@@ -30,6 +30,7 @@ import (
 	nspb "github.com/google/tsunami-security-scanner/proto/go/network_service_go_proto"
 	rpb "github.com/google/tsunami-security-scanner/proto/go/reconnaissance_go_proto"
 	srpb "github.com/google/tsunami-security-scanner/proto/go/scan_results_go_proto"
+	spb "github.com/google/tsunami-security-scanner/proto/go/software_go_proto"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -417,6 +418,213 @@ func TestScanResultsToProtoTargetIPBackfill(t *testing.T) {
 			gotDetectionSvc := got.GetFullDetectionReports().GetDetectionReports()[0].GetNetworkService()
 			if diff := cmp.Diff(tc.wantDetectionService, gotDetectionSvc, protocmp.Transform()); diff != "" {
 				t.Errorf("ScanResults.ToProto() FullDetectionReports.DetectionReports[0].NetworkService diff (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestScanResultsDeduplicatesFindings(t *testing.T) {
+	vuln1 := finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{Publisher: "FAKE", Value: "Vuln1"},
+		Title:  "Fake Vulnerability 1",
+	})
+	vuln2 := finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{Publisher: "FAKE", Value: "Vuln2"},
+		Title:  "Fake Vulnerability 2",
+	})
+
+	ipv4 := func(addr string) *npb.IpAddress {
+		return npb.IpAddress_builder{
+			AddressFamily: npb.AddressFamily_IPV4,
+			Address:       addr,
+		}.Build()
+	}
+
+	targetInfo := func(endpoints ...*npb.NetworkEndpoint) *rpb.TargetInfo {
+		return rpb.TargetInfo_builder{
+			NetworkEndpoints: endpoints,
+		}.Build()
+	}
+
+	endpoint := func(epType npb.NetworkEndpoint_Type, hostname string, ip *npb.IpAddress, port uint32) *npb.NetworkEndpoint {
+		b := npb.NetworkEndpoint_builder{
+			Type:      epType,
+			IpAddress: ip,
+		}
+		if hostname != "" {
+			b.Hostname = npb.Hostname_builder{Name: hostname}.Build()
+		}
+		if port > 0 {
+			b.Port = npb.Port_builder{PortNumber: port}.Build()
+		}
+		return b.Build()
+	}
+
+	webService := func(epType npb.NetworkEndpoint_Type, hostname string, ip *npb.IpAddress, port uint32, software, appRoot string) *nspb.NetworkService {
+		b := nspb.NetworkService_builder{
+			NetworkEndpoint:   endpoint(epType, hostname, ip, port),
+			TransportProtocol: npb.TransportProtocol_TCP,
+			ServiceName:       "http",
+		}
+		if software != "" || appRoot != "" {
+			wsc := nspb.WebServiceContext_builder{
+				ApplicationRoot: appRoot,
+			}
+			if software != "" {
+				wsc.Software = spb.Software_builder{Name: software}.Build()
+			}
+			b.ServiceContext = nspb.ServiceContext_builder{
+				WebServiceContext: wsc.Build(),
+			}.Build()
+		}
+		return b.Build()
+	}
+
+	det := func(svc *nspb.NetworkService, v *finding.Vulnerability, status dpb.DetectionStatus) *Detection {
+		return DetectionFromProto(dpb.DetectionReport_builder{
+			DetectionStatus: status,
+			NetworkService:  svc,
+			Vulnerability:   v.Proto(),
+		}.Build())
+	}
+
+	singleTarget := targetInfo(endpoint(npb.NetworkEndpoint_IP_HOSTNAME, "example.com", ipv4("1.1.1.1"), 0))
+
+	vulnSameRefDiffPublisher := finding.NewVulnerability(finding.VulnerabilityOptions{
+		MainID: finding.ID{Publisher: "GOOGLE", Value: "Vuln1"},
+		Title:  "Fake Vulnerability 1 (Google)",
+	})
+	vulnTitleA := finding.NewVulnerability(finding.VulnerabilityOptions{
+		Title: "Title Only A",
+	})
+	vulnTitleB := finding.NewVulnerability(finding.VulnerabilityOptions{
+		Title: "Title Only B",
+	})
+
+	tests := []struct {
+		name               string
+		target             *rpb.TargetInfo
+		detections         []*Detection
+		wantFindingCount   int
+		wantReportCount    int
+		wantFindingService *nspb.NetworkService
+	}{
+		{
+			name:   "when_hostname_port_then_ip_port_split_deduplicates_and_backfills_ip",
+			target: singleTarget,
+			detections: []*Detection{
+				det(webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443, "", "/"), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+			},
+			wantFindingCount:   1,
+			wantReportCount:    2,
+			wantFindingService: webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("1.1.1.1"), 443, "", "/"),
+		},
+		{
+			name:   "when_ip_port_then_hostname_port_split_deduplicates_keeping_first",
+			target: singleTarget,
+			detections: []*Detection{
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443, "", "/"), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+			},
+			wantFindingCount:   1,
+			wantReportCount:    2,
+			wantFindingService: webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", ""),
+		},
+		{
+			name:   "when_multiple_app_roots_on_same_port_deduplicates_keeping_first",
+			target: singleTarget,
+			detections: []*Detection{
+				det(webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("1.1.1.1"), 443, "app-1", "/app1"), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("1.1.1.1"), 443, "app-2", "/app2"), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("1.1.1.1"), 443, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+			},
+			wantFindingCount:   1,
+			wantReportCount:    3,
+			wantFindingService: webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "example.com", ipv4("1.1.1.1"), 443, "app-1", "/app1"),
+		},
+		{
+			name:   "when_same_port_across_distinct_hostnames_or_ips_deduplicates_on_single_target",
+			target: singleTarget,
+			detections: []*Detection{
+				det(webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "a.example.com", ipv4("1.1.1.1"), 443, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "b.example.com", ipv4("2.2.2.2"), 443, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+			},
+			wantFindingCount:   1,
+			wantReportCount:    2,
+			wantFindingService: webService(npb.NetworkEndpoint_IP_HOSTNAME_PORT, "a.example.com", ipv4("1.1.1.1"), 443, "", ""),
+		},
+		{
+			name:   "when_distinct_ports_on_same_host_keeps_all_findings",
+			target: singleTarget,
+			detections: []*Detection{
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 80, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+			},
+			wantFindingCount: 2,
+			wantReportCount:  2,
+		},
+		{
+			name:   "when_distinct_advisories_on_same_port_keeps_all_findings",
+			target: singleTarget,
+			detections: []*Detection{
+				det(webService(npb.NetworkEndpoint_HOSTNAME_PORT, "example.com", nil, 443, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", ""), vuln2, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+			},
+			wantFindingCount: 2,
+			wantReportCount:  2,
+		},
+		{
+			name:   "when_same_reference_different_publisher_on_same_port_keeps_all_findings",
+			target: singleTarget,
+			detections: []*Detection{
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", ""), vuln1, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", ""), vulnSameRefDiffPublisher, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+			},
+			wantFindingCount: 2,
+			wantReportCount:  2,
+		},
+		{
+			name:   "when_title_only_vulnerabilities_on_same_port_deduplicates_by_title",
+			target: singleTarget,
+			detections: []*Detection{
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", "/a"), vulnTitleA, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", "/b"), vulnTitleA, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+				det(webService(npb.NetworkEndpoint_IP_PORT, "", ipv4("1.1.1.1"), 443, "", "/c"), vulnTitleB, dpb.DetectionStatus_VULNERABILITY_VERIFIED),
+			},
+			wantFindingCount: 2,
+			wantReportCount:  3,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			results := NewScanResults(ScanResultsOptions{
+				Status:      ScanStatusSucceeded,
+				TargetAlive: true,
+				TargetInfo:  tc.target,
+				Detections:  tc.detections,
+			})
+
+			gotFindings := results.Findings()
+			if len(gotFindings) != tc.wantFindingCount {
+				t.Errorf("ScanResults.Findings() count = %d, want %d", len(gotFindings), tc.wantFindingCount)
+			}
+
+			gotProto := results.ToProto()
+			if len(gotProto.GetScanFindings()) != tc.wantFindingCount {
+				t.Fatalf("ScanResults.ToProto().ScanFindings count = %d, want %d", len(gotProto.GetScanFindings()), tc.wantFindingCount)
+			}
+			if len(gotProto.GetFullDetectionReports().GetDetectionReports()) != tc.wantReportCount {
+				t.Errorf("ScanResults.ToProto().FullDetectionReports.DetectionReports count = %d, want %d", len(gotProto.GetFullDetectionReports().GetDetectionReports()), tc.wantReportCount)
+			}
+
+			if tc.wantFindingService != nil {
+				gotSvc := gotProto.GetScanFindings()[0].GetNetworkService()
+				if diff := cmp.Diff(tc.wantFindingService, gotSvc, protocmp.Transform()); diff != "" {
+					t.Errorf("ScanResults.ToProto() ScanFindings[0].NetworkService diff (-want +got):\n%s", diff)
+				}
 			}
 		})
 	}
